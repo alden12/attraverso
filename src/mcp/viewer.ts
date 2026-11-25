@@ -218,11 +218,16 @@ export function createViewerHost(
   ];
 
   /** Why this request may not write, or null to let it through. See `TOKEN_HEADER` for what each check stops. */
+  // The two checks every write passes, core's and an optional package's alike, so the two can't drift apart.
+  const writeRefusal = (request: IncomingMessage): string | null => {
+    if (request.headers[TOKEN_HEADER] !== token) return "missing or wrong write token";
+    if (!sameOrigin(request, bound)) return "cross-origin writes are refused";
+    return null;
+  };
   const refuseWrite = (request: IncomingMessage, write: (typeof WRITES)[number]): Reply | null => {
     if (request.method !== write.method) return json(405, { error: write.hint });
-    if (request.headers[TOKEN_HEADER] !== token) return json(403, { error: "missing or wrong write token" });
-    if (!sameOrigin(request, bound)) return json(403, { error: "cross-origin writes are refused" });
-    return null;
+    const refusal = writeRefusal(request);
+    return refusal === null ? null : json(403, { error: refusal });
   };
 
   // Live refresh (VIEW-7): the plan files' folders watched while a page listens, and the token pushed when it
@@ -486,13 +491,7 @@ export function createViewerHost(
           const extension = extensionFor(extensions, (request.url ?? "/").split("?")[0]!);
           if (extension !== undefined && addressedToUs(request, bound)) {
             const reads = request.method === "GET" || request.method === "HEAD";
-            const refusal = reads
-              ? null
-              : request.headers[TOKEN_HEADER] !== token
-                ? "missing or wrong write token"
-                : sameOrigin(request, bound)
-                  ? null
-                  : "cross-origin writes are refused";
+            const refusal = reads ? null : writeRefusal(request);
             if (refusal !== null) {
               response.writeHead(403, { "Content-Type": "text/plain" });
               response.end(refusal);
