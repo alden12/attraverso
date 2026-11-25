@@ -43,7 +43,7 @@ async function main(): Promise<void> {
     name: "attraverso",
     display_name: "Attraverso",
     version: pkg.version,
-    description: "Durable, structured project memory that Claude reads and writes: the plan, what happened, and the facts learned along the way.",
+    description: "A context manager for AI coding agents: the plan, its reasoning and its decisions, kept in your repo as YAML and served over MCP.",
     author: { name: "Alden Laslett", url: "https://github.com/alden12/attraverso" },
     server: {
       type: "node",

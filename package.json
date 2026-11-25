@@ -2,7 +2,7 @@
   "name": "attraverso",
   "version": "0.10.0-alpha.2",
   "private": true,
-  "description": "Durable, structured project memory that Claude reads and writes over MCP, stored as version-controlled YAML.",
+  "description": "A context manager for AI coding agents: the plan, its reasoning and its decisions, kept in your repo as YAML and served over MCP.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

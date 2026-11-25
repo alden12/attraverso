@@ -4,15 +4,16 @@
 
 # attraverso
 
-Durable, structured project memory for AI coding agents, over [MCP](https://modelcontextprotocol.io): the plan,
-the reasoning behind it and what was decided, kept in your repo and shown as a graph, a board and a calendar.
+A context manager for AI coding agents. It keeps the plan, the reasoning behind it and what was decided
+in your repo, hands the agent just the slice it needs over [MCP](https://modelcontextprotocol.io)
+(Model Context Protocol), and shows you all of it as a graph, a board and a calendar.
 
 ## Why
 
-An agent is good at working on a project and bad at remembering it three weeks later. The usual workaround is
-a `CLAUDE.md` file that grows unmaintainably, cannot be queried, and rots. Attraverso moves that state into a
-real store: the plan, the reasoning behind it, and the record of what was decided - retrieved as a
-budget-bounded slice rather than dumped into context wholesale.
+An agent's context window is small, and it forgets everything between sessions. The usual workaround is
+a `CLAUDE.md` file that grows unmaintainably, cannot be queried, and rots. Attraverso manages that context
+instead: everything worth remembering goes into a real store, and the agent gets back a budget-bounded
+slice of what matters now, with the rest a tool call away rather than dumped in wholesale.
 
 The plan lives as version-controlled YAML committed alongside your code, so it is reviewable in a pull request
 like any other file, and is rebuilt into an in-memory Postgres ([PGlite](https://pglite.dev)) on load.
