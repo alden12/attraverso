@@ -548,6 +548,7 @@ describe("uploads when the store cannot hold them (OPS-11)", () => {
 
 describe("an optional package served beside the plan (DIST-2.2)", () => {
   let origin: string;
+  let token: string;
   let close: () => Promise<void>;
   let stop: () => Promise<void>;
   let dir: string;
@@ -578,7 +579,9 @@ describe("an optional package served beside the plan (DIST-2.2)", () => {
       { ownerId: fresh.ownerId },
       { extensions: [pathToFileURL(join(dir, "echo.mjs")).href] },
     );
-    origin = new URL(await host.open("apm")).origin;
+    const opened = new URL(await host.open("apm"));
+    origin = opened.origin;
+    token = opened.searchParams.get("t") ?? "";
     stop = host.close;
   });
 
@@ -604,18 +607,21 @@ describe("an optional package served beside the plan (DIST-2.2)", () => {
     expect(JSON.parse((await send("/api/extensions")).body)).toEqual([{ path: "/echo/", label: "Echo" }]);
   });
 
-  it("answers its reads and same-origin writes, refusing a write from another origin and a rebound host", async () => {
+  it("answers its reads and writes with the token from this origin, refusing a write without it, from another origin, or to a rebound host", async () => {
+    const write = (headers: Record<string, string>) => send("/echo/api/reading", { method: "POST", headers, body: "hi" });
     expect(await send("/echo/page")).toEqual({ status: 200, body: "GET /echo/page " });
-    expect(await send("/echo/api/reading", { method: "POST", headers: { origin }, body: "hi" })).toEqual({ status: 200, body: "POST /echo/api/reading hi" });
-    expect((await send("/echo/api/reading", { method: "POST", headers: { origin: "http://evil.example" }, body: "hi" })).status).toBe(403);
-    // No Origin reads as same-origin, as it does for core (`sameOrigin`); the write token, core's other half, is not
-    // asked of a package's writes.
-    expect((await send("/echo/api/reading", { method: "POST", body: "hi" })).status).toBe(200);
+    expect(await write({ origin, "x-apm-token": token })).toEqual({ status: 200, body: "POST /echo/api/reading hi" });
+    expect((await write({ origin: "http://evil.example", "x-apm-token": token })).status).toBe(403);
+    // A package's writes take core's write token too, as core's own do.
+    expect((await write({ origin })).status).toBe(403);
+    expect((await write({ origin, "x-apm-token": "wrong" })).status).toBe(403);
+    // No Origin reads as same-origin, as it does for core (`sameOrigin`).
+    expect((await write({ "x-apm-token": token })).status).toBe(200);
     expect((await send("/echo/page", { headers: { host: "evil.example" } })).status).toBe(403);
   });
 
   it("is a 404 for what it leaves unanswered, never passed on to core's routes", async () => {
     expect((await send("/echo/skip")).status).toBe(404);
-    expect((await send("/echo/skip", { method: "POST", headers: { origin }, body: "x" })).status).toBe(404);
+    expect((await send("/echo/skip", { method: "POST", headers: { origin, "x-apm-token": token }, body: "x" })).status).toBe(404);
   });
 });

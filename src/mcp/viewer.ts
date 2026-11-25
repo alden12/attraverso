@@ -480,14 +480,22 @@ export function createViewerHost(
             return;
           }
           // An optional package's own paths go to it, after the same rebinding check as everything else, and with
-          // the same-origin check (not the write token) for anything but a read. Its paths are its own, so what it
-          // leaves unanswered is a 404 rather than core's: its body may already have been read.
+          // core's two write checks for anything but a read: the write token and the same origin, so a package's
+          // writes are guarded exactly as core's are. Its paths are its own, so what it leaves unanswered is a 404
+          // rather than core's: its body may already have been read.
           const extension = extensionFor(extensions, (request.url ?? "/").split("?")[0]!);
           if (extension !== undefined && addressedToUs(request, bound)) {
             const reads = request.method === "GET" || request.method === "HEAD";
-            if (!reads && !sameOrigin(request, bound)) {
+            const refusal = reads
+              ? null
+              : request.headers[TOKEN_HEADER] !== token
+                ? "missing or wrong write token"
+                : sameOrigin(request, bound)
+                  ? null
+                  : "cross-origin writes are refused";
+            if (refusal !== null) {
               response.writeHead(403, { "Content-Type": "text/plain" });
-              response.end("cross-origin writes are refused");
+              response.end(refusal);
               return;
             }
             void serveExtension(extension, request, response, `http://127.0.0.1:${bound}`)
