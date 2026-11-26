@@ -2,7 +2,7 @@
   "name": "attraverso",
   "version": "0.10.0-alpha.2",
   "private": true,
-  "description": "A context manager for AI coding agents: the plan, its reasoning and its decisions, kept in your repo as YAML and served over MCP.",
+  "description": "Context manager for AI agents: durable, structured project memory over MCP, version-controlled in your repo.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

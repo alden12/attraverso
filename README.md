@@ -4,9 +4,9 @@
 
 # attraverso
 
-A context manager for AI coding agents. It keeps the plan, the reasoning behind it and what was decided
-in your repo, hands the agent just the slice it needs over [MCP](https://modelcontextprotocol.io)
-(Model Context Protocol), and shows you all of it as a graph, a board and a calendar.
+Context manager for AI agents: durable, structured project memory over [MCP](https://modelcontextprotocol.io)
+(Model Context Protocol), version-controlled in your repo. It keeps the plan, the reasoning behind it and what
+was decided, hands the agent just the slice it needs, and shows you all of it as a graph, a board and a calendar.
 
 ## Why
 
