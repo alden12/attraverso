@@ -644,7 +644,8 @@ a.toolbtn {
   min-width: 0;
   position: relative; /* the notice below sits over the canvas rather than displacing it */
 }
-/* An optional package's page over the view (VIEW-74.1), under the pane. Hidden by visibility rather than display, so
+/* An optional package's page over the view (VIEW-74.1): beside the pane on a wide screen, where a shown page docks it,
+   and under it on a phone, where the pane floats. Hidden by visibility rather than display, so
    the frame's page keeps its scroll position and layout while a view shows. */
 .page-frame {
   position: absolute;
@@ -2006,10 +2007,10 @@ a.toolbtn {
 }
 /* On the board and the calendar the pane docks to the right (VIEW-46) rather than floating: the board scrolls both ways, and a pane
    over it hid whatever scrolled underneath, with no way to see past it. Docked, the board narrows beside it. A phone
-   keeps the floating pane, which has no room to share either way. */
+   keeps the floating pane, which has no room to share either way. A package's page docks it too, whatever the view
+   under it (`data-docked` in App.tsx), so the page sits beside the pane rather than under it. */
 @media (min-width: 701px) {
-  .body[data-view="board"] .pane,
-  .body[data-view="calendar"] .pane {
+  .body[data-docked="true"] .pane {
     position: relative;
     top: auto;
     right: auto;

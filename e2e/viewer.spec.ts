@@ -855,6 +855,74 @@ test.describe("an optional package's tab", () => {
     expect(await content.evaluate(() => window.scrollY)).toBe(1200);
   });
 
+  /** A store with an agreed order, since the demo fixture has none and an empty Next list never opens. */
+  const withNext = (page: Page) =>
+    page.route("**/api/store", (route) =>
+      route.fulfill({
+        json: {
+          path: "/tmp/one.apm.yaml",
+          store: {
+            projects: [
+              {
+                key: "apm",
+                name: "AI PM",
+                next: ["MCP-2", "MCP-1"],
+                items: [
+                  { ref: "MCP-1", area: "MCP", title: "the stdio server", status: "to-do" },
+                  { ref: "MCP-2", area: "MCP", title: "the tool boundary", status: "in-progress" },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    );
+  const nextPane = (page: Page) => page.locator('aside.detail[aria-label="Next"]');
+  /** The pane over a page is docked whatever view is under it, so the page ends where the pane begins rather than
+   *  running on under it, and the pane runs the main area's full height as a docked one does. */
+  const expectDockedBeside = async (page: Page) => {
+    const frame = (await page.locator("iframe.page-frame").boundingBox())!;
+    const pane = (await page.locator(".pane").boundingBox())!;
+    expect(Math.abs(frame.x + frame.width - pane.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(pane.height - frame.height)).toBeLessThanOrEqual(1);
+  };
+
+  test("keeps a Next list open over its page, and a row leaves the page for the item", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await withNext(page);
+    await page.goto("/#apm");
+    await expect(nextPane(page).locator(".next__item")).toHaveCount(2); // open on load on a wide screen
+    await page.getByRole("tab", { name: "Reviews" }).click();
+    await expect(page.locator("iframe.page-frame")).toBeVisible();
+    await expect(nextPane(page)).toBeVisible();
+    await expectDockedBeside(page);
+
+    await nextPane(page).locator(".next__item").first().click();
+    await expect(page.locator("iframe.page-frame")).toBeHidden();
+    await expect(page.getByRole("tab", { name: "graph" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".detail__id")).toHaveText("MCP-2");
+  });
+
+  test("does not bring a Next list the board was hiding over its page, and a row from one opened there goes to the board", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await withNext(page);
+    await page.goto("/#apm");
+    await expect(nextPane(page)).toBeVisible();
+    await page.getByRole("tab", { name: "board" }).click();
+    await expect(nextPane(page)).toHaveCount(0);
+    await page.getByRole("tab", { name: "Reviews" }).click();
+    await expect(page.locator("iframe.page-frame")).toBeVisible();
+    await expect(nextPane(page)).toHaveCount(0);
+
+    // Asked for over the page, it opens there, and its row leaves the page for the board under it.
+    await page.getByTitle("The order agreed with set_next").click();
+    await expectDockedBeside(page);
+    await nextPane(page).locator(".next__item").first().click();
+    await expect(page.locator("iframe.page-frame")).toBeHidden();
+    await expect(page.getByRole("grid", { name: "Board" })).toBeVisible();
+    await expect(page.locator(".detail__id")).toHaveText("MCP-2");
+  });
+
   test("is a tab in the bottom bar on a phone, showing its page the same way", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.goto("/#demo");

@@ -301,7 +301,11 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // changes navigates back to its first page, dropping whatever the reader had open in it.
   const [pageShown, setPageShown] = useState<string | null>(null);
   const [pagesOpened, setPagesOpened] = useState<ReadonlyMap<string, string>>(new Map());
+  // A Next list the board was hiding is closed on the way to a page rather than carried there: the board leaves
+  // `listShown` at "next" (its wide-screen default) and only suppresses the pane, so without this a page opened from
+  // the board would show a Next pane the reader never asked for over it. One opened over the page stays open.
   const showPage = (path: string) => {
+    if (view === "board" && pageShown === null && listShown === "next") setListShown(null);
     setPageShown(path);
     setPagesOpened((opened) => (opened.has(path) ? opened : new Map(opened).set(path, pageSrc(path))));
   };
@@ -364,7 +368,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   );
   // An empty next list has nothing to show, so asking for it shows nothing rather than an empty pane.
   // The board shows the agreed order as its first lane, so the pane would only repeat it there. Over a package's page
-  // it opens as context and settings do, a pane over the page.
+  // it opens as context and settings do, docked beside the page.
   const onBoard = view === "board" && pageShown === null;
   const listPane = listShown === "next" && (next.length === 0 || onBoard) ? null : listShown;
 
@@ -817,10 +821,16 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
       setHiddenAreas((set) => (set.has(item.area) ? toggle(set, item.area) : set));
     }
     // The board shows every visible item already, so it stays; the calendar shows only dated ones, so it gives way.
+    // A page over either is left for the view, so a jump list jumps to the item in the plan wherever it was opened:
+    // the view under a page is out of sight, so staying on the page for one and leaving it for another would be a
+    // difference the reader cannot see the reason for.
     if (view !== "board") {
       setView("graph");
       setPanTo(item.id);
-    } else setReveal({ ref: item.id, nonce: Date.now() });
+    } else {
+      if (pageShown !== null) setView("board");
+      setReveal({ ref: item.id, nonce: Date.now() });
+    }
     setSelectedId(item.id);
   };
 
@@ -1300,7 +1310,14 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
         )}
       </header>
 
-      <div className="body" data-pane={paneOpen ? "open" : undefined} data-view={view}>
+      {/* Docked on the board and the calendar (see `.body[data-docked]` in the styles), and over a package's page
+          whatever view is under it: the view is out of sight, so the pane over a page should not change shape with it,
+          and docked, the page narrows beside the pane rather than hiding under it. */}
+      <div
+        className="body"
+        data-pane={paneOpen ? "open" : undefined}
+        data-docked={pageShown !== null || view === "board" || view === "calendar"}
+      >
         <div className="graph">
           {/* Each package page opened so far, over the view: the one shown, and the rest hidden rather than unmounted,
               so a page keeps its place while a view shows (VIEW-74.1). The view stays mounted underneath for the same
