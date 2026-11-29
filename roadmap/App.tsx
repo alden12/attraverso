@@ -243,6 +243,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     setContextView(null);
     setAreaShown(null);
     setListShown(kind);
+    setNextHiddenByBoard(false);
   }
   /** Back from an item to where it was opened from. */
   const goBack = (from: NonNullable<typeof cameFrom>) => {
@@ -301,17 +302,21 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // changes navigates back to its first page, dropping whatever the reader had open in it.
   const [pageShown, setPageShown] = useState<string | null>(null);
   const [pagesOpened, setPagesOpened] = useState<ReadonlyMap<string, string>>(new Map());
-  // A Next list the board was hiding is closed on the way to a page rather than carried there: the board leaves
-  // `listShown` at "next" (its wide-screen default) and only suppresses the pane, so without this a page opened from
-  // the board would show a Next pane the reader never asked for over it. One opened over the page stays open.
+  // A Next list the board was hiding stays hidden over a page rather than carried there: the board leaves `listShown`
+  // at "next" (its wide-screen default) and only suppresses the pane, so a page opened from the board would otherwise
+  // show a Next pane the reader never asked for over it. Suppressed rather than closed, so the page leaves the list as
+  // the board did, and board, page, graph shows Next on the graph exactly as board, graph does. Asking for any list
+  // over the page (`openList`) or leaving it (`setView`) ends the suppression; one opened over the page stays open.
+  const [nextHiddenByBoard, setNextHiddenByBoard] = useState(false);
   const showPage = (path: string) => {
-    if (view === "board" && pageShown === null && listShown === "next") setListShown(null);
+    if (view === "board" && pageShown === null && listShown === "next") setNextHiddenByBoard(true);
     setPageShown(path);
     setPagesOpened((opened) => (opened.has(path) ? opened : new Map(opened).set(path, pageSrc(path))));
   };
   // Choosing a view, from its button or from an item's "show in", leaves a page for it.
   const setView = (target: View) => {
     setPageShown(null);
+    setNextHiddenByBoard(false);
     setViewShown(target);
   };
   const { extensionTabs = true } = useExtensions();
@@ -368,9 +373,10 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   );
   // An empty next list has nothing to show, so asking for it shows nothing rather than an empty pane.
   // The board shows the agreed order as its first lane, so the pane would only repeat it there. Over a package's page
-  // it opens as context and settings do, docked beside the page.
+  // it opens as context and settings do, docked beside the page, unless it is the board's suppressed one (`showPage`).
   const onBoard = view === "board" && pageShown === null;
-  const listPane = listShown === "next" && (next.length === 0 || onBoard) ? null : listShown;
+  const nextSuppressed = onBoard || (pageShown !== null && nextHiddenByBoard);
+  const listPane = listShown === "next" && (next.length === 0 || nextSuppressed) ? null : listShown;
 
   // The pane's width, dragged by its left edge and remembered in this browser: how much of the graph to give up
   // is a matter of screen and taste, not of the plan, so it is not saved anywhere shared.

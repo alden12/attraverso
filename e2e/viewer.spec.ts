@@ -913,6 +913,12 @@ test.describe("an optional package's tab", () => {
     await page.getByRole("tab", { name: "Reviews" }).click();
     await expect(page.locator("iframe.page-frame")).toBeVisible();
     await expect(nextPane(page)).toHaveCount(0);
+    // Hidden over the page, not closed: on to the graph, it shows there as it would going straight from the board.
+    await page.getByRole("tab", { name: "graph" }).click();
+    await expect(nextPane(page).locator(".next__item")).toHaveCount(2);
+    await page.getByRole("tab", { name: "board" }).click();
+    await page.getByRole("tab", { name: "Reviews" }).click();
+    await expect(nextPane(page)).toHaveCount(0);
 
     // Asked for over the page, it opens there, and its row leaves the page for the board under it.
     await page.getByTitle("The order agreed with set_next").click();
