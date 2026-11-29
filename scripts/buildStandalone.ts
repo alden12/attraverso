@@ -27,6 +27,13 @@ const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const outDir = join(repoRoot, "standalone");
 /** The published name (`DIST-5`). Italian for "through", and the one thing that was free everywhere. */
 const PACKAGE_NAME = "attraverso";
+/**
+ * The PR reviewer, which a prerelease brings along (VIEW-74.1): the only reason to install `attraverso@alpha` is to
+ * have it, so the alpha installs it rather than asking for a second install. The viewer finds it as any optional
+ * package (`OPTIONAL_EXTENSIONS`); nothing here imports it. Optional, so an install where it can't be had still gets
+ * attraverso. To go once the reviewer is built into the viewer (VIEW-74.2).
+ */
+const ALPHA_EXTRAS = { "@traverso/pr-reviewer": "^0.3.0" };
 // Found by resolution, not by path: in this package's own checkout PGlite is in `node_modules` beside it, but in
 // the development workspace it is hoisted to the root's, and a fixed path is right in only one of the two.
 // Its `exports` map does not expose `package.json`, so this resolves the main entry, which sits in `dist` beside
@@ -144,6 +151,7 @@ async function main(): Promise<void> {
         // Only the library's: the server bundle inlines everything and needs none of them. Taken from what the
         // library build actually imported, so the list cannot drift from the code (see `buildLibrary.ts`).
         dependencies,
+        ...(root.version.includes("-") ? { optionalDependencies: ALPHA_EXTRAS } : {}),
         engines: root.engines,
         // Everything in the directory ships: the WASM payload, the migrations and the viewer are all read
         // from disk at runtime, and a missing one is an ENOENT the user meets rather than the build does.
