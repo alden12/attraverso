@@ -296,12 +296,14 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   const [hostTabs, setHostTabs] = useState<HostTab[] | null>(null);
   // The tab whose page fills the main area in place of the view (VIEW-74.1), and every one opened so far: an opened
   // page stays mounted, only hidden, while a view shows, so coming back finds it as it was left, a review at the same
-  // place, which a frame keeps by itself.
+  // place, which a frame keeps by itself. Each keeps the `src` it was first opened with, rather than recomputing it
+  // in render: `pageSrc` reads the address bar, which a context section rewrites in place, and a frame whose `src`
+  // changes navigates back to its first page, dropping whatever the reader had open in it.
   const [pageShown, setPageShown] = useState<string | null>(null);
-  const [pagesOpened, setPagesOpened] = useState<string[]>([]);
+  const [pagesOpened, setPagesOpened] = useState<ReadonlyMap<string, string>>(new Map());
   const showPage = (path: string) => {
     setPageShown(path);
-    setPagesOpened((opened) => (opened.includes(path) ? opened : [...opened, path]));
+    setPagesOpened((opened) => (opened.has(path) ? opened : new Map(opened).set(path, pageSrc(path))));
   };
   // Choosing a view, from its button or from an item's "show in", leaves a page for it.
   const setView = (target: View) => {
@@ -1304,13 +1306,13 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               so a page keeps its place while a view shows (VIEW-74.1). The view stays mounted underneath for the same
               reason, its canvas keeping its zoom. */}
           {(hostTabs ?? [])
-            .filter((tab) => pagesOpened.includes(tab.path))
+            .filter((tab) => pagesOpened.has(tab.path))
             .map((tab) => (
               <iframe
                 key={tab.path}
                 className="page-frame"
                 title={tab.label}
-                src={pageSrc(tab.path)}
+                src={pagesOpened.get(tab.path)}
                 data-hidden={pageShown !== tab.path}
               />
             ))}

@@ -842,6 +842,9 @@ test.describe("an optional package's tab", () => {
     const content = page.frameLocator("iframe.page-frame").locator("body");
     await expect(content.getByText("Reviews")).toBeVisible();
     await content.evaluate(() => window.scrollTo(0, 1200));
+    // The viewer rewrites its address in place (a context section does, with `replaceState`), and the re-render
+    // after it must not hand the frame a new `src`, which would navigate it back to its first page.
+    await page.evaluate(() => window.history.replaceState(null, "", "/#demo/elsewhere"));
 
     await page.getByRole("tab", { name: "board" }).click();
     await expect(page.locator("iframe.page-frame")).toBeHidden();
