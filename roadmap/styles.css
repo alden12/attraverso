@@ -644,6 +644,20 @@ a.toolbtn {
   min-width: 0;
   position: relative; /* the notice below sits over the canvas rather than displacing it */
 }
+/* An optional package's page over the view (VIEW-74.1), under the pane. Hidden by visibility rather than display, so
+   the frame's page keeps its scroll position and layout while a view shows. */
+.page-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--bg);
+}
+.page-frame[data-hidden="true"] {
+  visibility: hidden;
+}
 
 /* Why the graph is empty: no project chosen, an unknown one asked for, or an empty store (VIEW-4). */
 .graph__notice {
@@ -1286,24 +1300,6 @@ a.toolbtn {
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
-}
-/* An optional package's page in the pane (`detail--frame`): the frame fills what the head leaves and scrolls itself,
-   so the pane doesn't scroll around it. An iframe has no content height for the floating pane to be "as tall as",
-   so without one of its own the pane shrank to the frame's default 150px; it takes the full height instead. Docked
-   (board, calendar) it is stretched already, and that rule sets the height back. */
-.pane:has(.detail--frame) {
-  height: calc(100% - 24px);
-}
-.detail--frame {
-  flex: 1;
-  overflow: hidden;
-}
-.detail__frame {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  border: 0;
-  background: var(--bg);
 }
 .detail__head {
   display: flex;

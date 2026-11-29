@@ -77,27 +77,11 @@ const GraphIcon = () => icon(<><circle cx="6" cy="6" r="2.5" /><circle cx="18" c
 const NARROW_SCREEN_PX = 700;
 const isNarrowScreen = (): boolean => typeof window !== "undefined" && window.innerWidth < NARROW_SCREEN_PX;
 /**
- * This viewer's URL with `pane` saying which optional package's tab the pane holds (its path), or with none: what a
- * tab's page is handed as `back`, and what the address bar holds while the pane shows it, so coming back by the page's
- * own link or by the browser's back button reopens the pane rather than only the plan. Only `pane` is touched, since
- * the query also holds the write token.
+ * An optional package's page as the main area shows it (VIEW-74.1), handed this viewer's URL as `back`, whose query
+ * carries the write token its own writes need.
  */
-const withPane = (path: string | null): string => {
-  const params = new URLSearchParams(window.location.search);
-  if (path === null) params.delete("pane");
-  else params.set("pane", path);
-  const search = params.toString();
-  return window.location.pathname + (search === "" ? "" : `?${search}`) + window.location.hash;
-};
-/** The tab a URL's `pane` names, opened on load on a wide screen; a phone opens a tab as a page of its own. */
-const paneOnLoad = (): ListKind | null => {
-  const path = new URLSearchParams(window.location.search).get("pane");
-  return path?.startsWith("/") && !isNarrowScreen() ? `tab:${path}` : null;
-};
-/** A host tab's link, pointed at its page with this viewer's own URL to come back to. */
-const withBack = (link: HTMLAnchorElement, path: string): void => {
-  link.href = `${path}?back=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`;
-};
+const pageSrc = (path: string): string =>
+  `${path}?back=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`;
 // Two branches meeting: the usual sign for a pull request.
 const HostTabIcon = () => icon(<><circle cx="6" cy="5" r="2" /><circle cx="6" cy="19" r="2" /><circle cx="18" cy="19" r="2" /><path d="M6 7v10M18 17V10a3 3 0 0 0-3-3h-4M13 5l-2 2 2 2" /></>);
 // A framed list of three rows, a small cell and a long one each, like Material's "view list": the agreed order.
@@ -125,11 +109,8 @@ const MoveIcon = () =>
 // Declared here rather than in `vite-env.d.ts`: the hosted viewer's build compiles this file with its own types.
 declare const __ATTRAVERSO_VERSION__: string | undefined;
 const VIEWER_VERSION: string | null = typeof __ATTRAVERSO_VERSION__ === "string" ? __ATTRAVERSO_VERSION__ : null;
-/**
- * What the pane's list slot can hold: the agreed order, the search, or an optional package's tab (`tab:` and its
- * path), which on a wide screen opens in the pane beside the plan rather than as a page of its own.
- */
-type ListKind = "next" | "search" | "view" | `tab:${string}`;
+/** What the pane's list slot can hold: the agreed order, the search, or the view settings. */
+type ListKind = "next" | "search" | "view";
 
 // Three dots stacked: the usual "more" menu.
 const MoreIcon = () => icon(<><circle cx="12" cy="5" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="12" cy="19" r="1.4" /></>);
@@ -196,13 +177,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // canvas is left to the graph. The pane holds one thing at a time (VIEW-30): an item, an area, context, or one of
   // these. The next list starts open on a wide screen, as its floating panel did: it answers "what did we agree?",
   // which someone back after three weeks is the least likely to know to ask. A narrow screen starts with the graph.
-  // A tab named by the URL's `pane` (coming back from it, `withPane`) is opened in place of the next list.
   const [listShown, setListShown] = useState<ListKind | null>(() =>
-    typeof window === "undefined"
-      ? "next"
-      : focus === null && !isNarrowScreen()
-        ? (paneOnLoad() ?? "next")
-        : null,
+    typeof window === "undefined" ? "next" : focus === null && !isNarrowScreen() ? "next" : null,
   );
   const [searchQuery, setSearchQuery] = useState("");
   // Where an item was opened from, so its pane can offer the way back: the list, the search as it was left, or the
@@ -315,11 +291,23 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     if (heading === null) setSelectedId(focus);
     else openContext(heading);
   }, [focus, openContext]);
-  const [view, setView] = usePreference<View>("attraverso.view", "graph", VIEWS);
-  // Tabs an optional package beside attraverso adds (a reviewer's PRs), from the host; none where there are none.
-  // Null until the host has answered, so a tab named by the URL's `pane` can wait for the list rather than be taken
-  // for one the host does not list.
+  const [view, setViewShown] = usePreference<View>("attraverso.view", "graph", VIEWS);
+  // Tabs an optional package beside attraverso adds (a reviewer's Reviews), from the host; none where there are none.
   const [hostTabs, setHostTabs] = useState<HostTab[] | null>(null);
+  // The tab whose page fills the main area in place of the view (VIEW-74.1), and every one opened so far: an opened
+  // page stays mounted, only hidden, while a view shows, so coming back finds it as it was left, a review at the same
+  // place, which a frame keeps by itself.
+  const [pageShown, setPageShown] = useState<string | null>(null);
+  const [pagesOpened, setPagesOpened] = useState<string[]>([]);
+  const showPage = (path: string) => {
+    setPageShown(path);
+    setPagesOpened((opened) => (opened.includes(path) ? opened : [...opened, path]));
+  };
+  // Choosing a view, from its button or from an item's "show in", leaves a page for it.
+  const setView = (target: View) => {
+    setPageShown(null);
+    setViewShown(target);
+  };
   const { extensionTabs = true } = useExtensions();
   useEffect(() => {
     if (extensionTabs) void fetchHostTabs().then(setHostTabs);
@@ -373,27 +361,10 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     [project, items],
   );
   // An empty next list has nothing to show, so asking for it shows nothing rather than an empty pane.
-  // The board shows the agreed order as its first lane, so the pane would only repeat it there.
-  // A tab is shown once the host lists it: until its list arrives there is nothing to put in the pane, which would
-  // otherwise open empty.
-  const paneTab = hostTabs?.find((tab) => listShown === `tab:${tab.path}`);
+  // The board shows the agreed order as its first lane, so the pane would only repeat it there, and a package's page
+  // has its own list (Alden, 2026-11-29: Next belongs to graph and calendar).
   const listPane =
-    (listShown === "next" && (next.length === 0 || view === "board")) || (listShown?.startsWith("tab:") && paneTab === undefined)
-      ? null
-      : listShown;
-  // The tab the pane holds, in the address bar (`withPane`), so the browser's back from one of its pages comes back to
-  // it. Kept from `listShown` rather than what is shown, so the wait for the host's list does not drop it.
-  const tabShown = listShown?.startsWith("tab:") ? listShown.slice("tab:".length) : null;
-  // A `pane` naming a tab the host does not list (a stale link, a package since removed) falls back to the next list
-  // once the host has answered, as a start with no `pane` would, rather than leaving the pane empty and the parameter
-  // in the address bar: the effect below drops it, since the pane no longer holds a tab.
-  useEffect(() => {
-    if (hostTabs !== null && tabShown !== null && paneTab === undefined) setListShown("next");
-  }, [hostTabs, tabShown, paneTab]);
-  useEffect(() => {
-    const wanted = withPane(tabShown);
-    if (wanted !== window.location.pathname + window.location.search + window.location.hash) history.replaceState(null, "", wanted);
-  }, [tabShown]);
+    listShown === "next" && (next.length === 0 || view === "board" || pageShown !== null) ? null : listShown;
 
   // The pane's width, dragged by its left edge and remembered in this browser: how much of the graph to give up
   // is a matter of screen and taste, not of the plan, so it is not saved anywhere shared.
@@ -1221,8 +1192,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 key={candidate}
                 className="toolbtn"
                 role="tab"
-                aria-selected={candidate === view}
-                data-on={candidate === view}
+                aria-selected={pageShown === null && candidate === view}
+                data-on={pageShown === null && candidate === view}
                 title={`Show the ${candidate}`}
                 onClick={() => setView(candidate)}
               >
@@ -1230,42 +1201,23 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 <span className="toolbtn__sub">{candidate}</span>
               </button>
             ))}
-            {/* On a phone, a page of the package's own, so it opens as one rather than switching a view in this page:
-                the pane would be the whole screen anyway. On a wide screen it is a toggle beside search instead. */}
-            {narrow && (hostTabs ?? []).map((tab) => (
-              <a
-                key={tab.path}
-                className="toolbtn"
-                href={tab.path}
-                // Where to come back to, set as the link is about to be used (a click of any button, which covers a
-                // new tab and the context menu, or a key): the hash moves with the project and the query holds the
-                // write token, so a link back to `/` would open a viewer that can't save.
-                onPointerDown={(event) => withBack(event.currentTarget, tab.path)}
-                onKeyDown={(event) => withBack(event.currentTarget, tab.path)}
-                title={`Open ${tab.label}`}
-              >
-                <span className="toolbtn__main">{HostTabIcon()}</span>
-                <span className="toolbtn__sub">{tab.label}</span>
-              </a>
-            ))}
-          </div>
-          {/* An optional package's tab on a wide screen: its page in the pane, beside whichever view is showing, so it
-              toggles like search rather than replacing the view. */}
-          {!narrow && (hostTabs ?? []).map((tab) => {
-            const kind: ListKind = `tab:${tab.path}`;
-            return (
+            {/* An optional package's page as a tab beside the views (VIEW-74.1): it fills the main area in their place,
+                on a phone as on a wide screen. */}
+            {(hostTabs ?? []).map((tab) => (
               <button
                 key={tab.path}
                 className="toolbtn"
-                data-on={listPane === kind}
-                title={`Show ${tab.label} beside the plan`}
-                onClick={() => (listPane === kind ? setListShown(null) : openList(kind))}
+                role="tab"
+                aria-selected={pageShown === tab.path}
+                data-on={pageShown === tab.path}
+                title={`Show ${tab.label}`}
+                onClick={() => showPage(tab.path)}
               >
                 <span className="toolbtn__main">{HostTabIcon()}</span>
                 <span className="toolbtn__sub">{tab.label}</span>
               </button>
-            );
-          })}
+            ))}
+          </div>
           {narrow && searchButton}
           {/* Every setting behind one gear (VIEW-37, VIEW-73): on a phone the toolbar was most of the screen, so they
               live in one dialog, what is shown first and what is set rarely below it, as the wide screen's pane has
@@ -1292,8 +1244,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               the rail; they are disabled when empty. */}
           {!narrow && (
             <div className="rail-foot">
-              {/* Not on the board, which has the agreed order as a lane of its own. */}
-              {view !== "board" && (
+              {/* Not on the board, which has the agreed order as a lane of its own, nor over a package's page. */}
+              {view !== "board" && pageShown === null && (
               <button
                 className="toolbtn"
                 data-on={listPane === "next"}
@@ -1348,6 +1300,20 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
 
       <div className="body" data-pane={paneOpen ? "open" : undefined} data-view={view}>
         <div className="graph">
+          {/* Each package page opened so far, over the view: the one shown, and the rest hidden rather than unmounted,
+              so a page keeps its place while a view shows (VIEW-74.1). The view stays mounted underneath for the same
+              reason, its canvas keeping its zoom. */}
+          {(hostTabs ?? [])
+            .filter((tab) => pagesOpened.includes(tab.path))
+            .map((tab) => (
+              <iframe
+                key={tab.path}
+                className="page-frame"
+                title={tab.label}
+                src={pageSrc(tab.path)}
+                data-hidden={pageShown !== tab.path}
+              />
+            ))}
           {/* Why the graph is empty, said out loud. Rendered over the (empty) canvas rather than instead of it,
               so the toolbar and its switcher stay put and the fix is one click away. */}
           {/* A host that can fill an empty plan says how, in place of the notice (VIEW-24). */}
@@ -1772,23 +1738,6 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 </li>
               ))}
             </ol>
-          </aside>
-        )}
-        {!selected && contextView === null && areaShown === null && paneTab !== undefined && (
-          <aside className="detail detail--frame" aria-label={paneTab.label}>
-            <div className="detail__head">
-              <span className="detail__id">{paneTab.label}</span>
-              <button className="detail__close" onClick={() => setListShown(null)} aria-label="Close">
-                ×
-              </button>
-            </div>
-            {/* The package's own page, told it is in a pane (`in=pane`) so it fits the width and opens its links in
-                the whole window; `back` is this viewer as it is with this pane open (`withPane`), so its way back reopens it. */}
-            <iframe
-              className="detail__frame"
-              title={paneTab.label}
-              src={`${paneTab.path}?in=pane&back=${encodeURIComponent(withPane(paneTab.path))}`}
-            />
           </aside>
         )}
         {!selected && contextView === null && areaShown === null && listPane === "search" && project !== null && (
