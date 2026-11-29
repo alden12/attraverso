@@ -363,10 +363,10 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     [project, items],
   );
   // An empty next list has nothing to show, so asking for it shows nothing rather than an empty pane.
-  // The board shows the agreed order as its first lane, so the pane would only repeat it there, and a package's page
-  // has its own list (Alden, 2026-11-29: Next belongs to graph and calendar).
-  const listPane =
-    listShown === "next" && (next.length === 0 || view === "board" || pageShown !== null) ? null : listShown;
+  // The board shows the agreed order as its first lane, so the pane would only repeat it there. Over a package's page
+  // it opens as context and settings do, a pane over the page.
+  const onBoard = view === "board" && pageShown === null;
+  const listPane = listShown === "next" && (next.length === 0 || onBoard) ? null : listShown;
 
   // The pane's width, dragged by its left edge and remembered in this browser: how much of the graph to give up
   // is a matter of screen and taste, not of the plan, so it is not saved anywhere shared.
@@ -1246,8 +1246,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               the rail; they are disabled when empty. */}
           {!narrow && (
             <div className="rail-foot">
-              {/* Not on the board, which has the agreed order as a lane of its own, nor over a package's page. */}
-              {view !== "board" && pageShown === null && (
+              {/* Not on the board, which has the agreed order as a lane of its own. */}
+              {!onBoard && (
               <button
                 className="toolbtn"
                 data-on={listPane === "next"}
