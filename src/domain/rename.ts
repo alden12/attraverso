@@ -111,11 +111,13 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
     if (outer) throw new Error(`${a.from} moves with ${outer.from} already; rename it in a second call once ${outer.from} has moved`);
   }
 
-  // The projects a retargeted scoped edge can belong to, for logging it there. Read before the transaction, since
+  // This project's key and owner, and the projects a retargeted scoped edge can belong to, for logging it there.
+  // Read before the transaction, since
   // the embedded engine has one connection and a read on `db` inside it would wait on the transaction itself; and
   // through `listProjects`, the resolver that mints their ids, rather than a cast on a row's.
-  const [self] = await db.select({ ownerId: projects.ownerId }).from(projects).where(eq(projects.id, input.projectId));
-  const ownProjects = new Map(self === undefined ? [] : (await listProjects(db, self.ownerId)).map((p) => [p.id as string, p.id] as const));
+  const [self] = await db.select({ key: projects.key, ownerId: projects.ownerId }).from(projects).where(eq(projects.id, input.projectId));
+  if (self === undefined) throw new Error("no such project");
+  const ownProjects = new Map((await listProjects(db, self.ownerId)).map((p) => [p.id as string, p.id] as const));
 
   return mutate(db, actor, async (tx) => {
     // The same lock `allocate` takes: a rename frees and takes refs, so it must not interleave with a create.
@@ -142,6 +144,8 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
       claimedBy.set(to, from);
     }
     const moving = new Set(map.keys());
+    /** A ref as it will be once this call is done. */
+    const after = (ref: string) => map.get(ref) ?? ref;
     const id = (ref: string) => byRef.get(ref)!.id;
 
     // A tombstone in a target's place may be taken over when its chain of renames ends at the item moving into it.
@@ -172,7 +176,13 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
       // Three causes, told apart, because "isn't in this project" sends a reader looking for an item that is there.
       if (moving.has(parent)) throw new Error(`${to} needs a parent ${parent}, which moves to ${map.get(parent)} in this call; target its new ref instead`);
       const row = byRef.get(parent);
-      if (row !== undefined && renamedTo(row) !== null) throw new Error(`${to} needs a parent ${parent}, which was renamed to ${endOf(parent)}; target that instead`);
+      // Only point on to where a chain of renames ends when that is a live item, followed through this call too, so
+      // the suggestion is one a retry accepts. A chain ending at a deleted row or cut short reads as not there.
+      if (row !== undefined && renamedTo(row) !== null) {
+        const end = endOf(parent);
+        const endRow = byRef.get(end);
+        if (endRow !== undefined && endRow.deletedAt === null) throw new Error(`${to} needs a parent ${parent}, which was renamed to ${after(end)}; target that instead`);
+      }
       if (row === undefined || row.deletedAt !== null) throw new Error(`${to} needs a parent ${parent}, which isn't in this project`);
     }
 
@@ -182,7 +192,6 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
     const rowById = new Map(all.map((row) => [row.id, row]));
     const movingIds = [...moving].map(id);
     const edges = await tx.select().from(dependencies).where(or(inArray(dependencies.itemId, movingIds), inArray(dependencies.dependsOnId, movingIds)));
-    const after = (ref: string) => map.get(ref) ?? ref;
     for (const edge of edges) {
       const item = rowById.get(edge.itemId);
       const target = rowById.get(edge.dependsOnId);
@@ -229,8 +238,7 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
     }
 
     // Other loaded projects of the same owner that name a moved ref through a scope.
-    const [project] = await tx.select({ key: projects.key, ownerId: projects.ownerId }).from(projects).where(eq(projects.id, input.projectId));
-    const owned = tx.select({ id: items.id }).from(items).innerJoin(projects, eq(items.projectId, projects.id)).where(eq(projects.ownerId, project!.ownerId));
+    const owned = tx.select({ id: items.id }).from(items).innerJoin(projects, eq(items.projectId, projects.id)).where(eq(projects.ownerId, self.ownerId));
     // Each retarget is logged in the project that owns the edge, so that project's history says why its dependency
     // changed.
     const edgeEvents: Omit<EventInput, "actor">[] = [];
@@ -238,13 +246,13 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
       const moved = await tx
         .update(scopedDependencies)
         .set({ targetRef: to })
-        .where(and(eq(scopedDependencies.targetProject, project!.key), eq(scopedDependencies.targetRef, from), inArray(scopedDependencies.itemId, owned)))
+        .where(and(eq(scopedDependencies.targetProject, self.key), eq(scopedDependencies.targetRef, from), inArray(scopedDependencies.itemId, owned)))
         .returning({ itemId: scopedDependencies.itemId });
       if (moved.length === 0) continue;
       const owners = await tx.select({ id: items.id, projectId: items.projectId }).from(items).where(inArray(items.id, moved.map((row) => row.itemId)));
       for (const owner of owners) {
-        const before = `${project!.key}:${from}`;
-        const target = `${project!.key}:${to}`;
+        const before = `${self.key}:${from}`;
+        const target = `${self.key}:${to}`;
         edgeEvents.push({ projectId: ownProjects.get(owner.projectId)!, entityType: "item", entityId: owner.id, kind: "dependency-retargeted", before: { dependsOn: before }, after: { dependsOn: target } });
       }
     }

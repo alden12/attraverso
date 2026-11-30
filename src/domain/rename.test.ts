@@ -7,7 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { freshDb } from "../db/testing";
 import { events, items, sourceReferences } from "../db/schema";
 import { createProject } from "./projects";
-import { createItem, editItem, getItem, getItemDetail, listItems } from "./items";
+import { createItem, deleteItem, editItem, getItem, getItemDetail, listItems } from "./items";
 import { addComment, listComments } from "./comments";
 import { getNext, setNext } from "./next";
 import { getLayout, setLayout } from "./layout";
@@ -146,6 +146,11 @@ describe("renaming refs", () => {
     await renameItems(db, { projectId: p.id, renames: [{ from: "TOOL-1", to: "TOOL-2" }] }, ACTOR);
     // A chain of two renames is followed to its end.
     await expect(renameItems(db, { projectId: p.id, renames: [{ from: "MCP-1", to: "MCP-2.5" }] }, ACTOR)).rejects.toThrow(/MCP-2, which was renamed to TOOL-2; target that instead/);
+    // The chain's end moving in the same call: the suggestion is where it is going, which a retry accepts.
+    await expect(renameItems(db, { projectId: p.id, renames: [{ from: "TOOL-2", to: "TOOL-3" }, { from: "MCP-1", to: "MCP-2.5" }] }, ACTOR)).rejects.toThrow(/MCP-2, which was renamed to TOOL-3; target that instead/);
+    // A chain ending at a deleted item suggests nothing, since that end would be refused too.
+    for (const ref of ["TOOL-2.1", "TOOL-2.2", "TOOL-2"]) await deleteItem(db, { projectId: p.id, ref }, ACTOR);
+    await expect(renameItems(db, { projectId: p.id, renames: [{ from: "MCP-1", to: "MCP-2.5" }] }, ACTOR)).rejects.toThrow(/MCP-2, which isn't in this project/);
     await expect(renameItems(db, { projectId: p.id, renames: [{ from: "MCP-1", to: "NOPE-1.4" }] }, ACTOR)).rejects.toThrow(/NOPE-1, which isn't in this project/);
     await close();
   });
