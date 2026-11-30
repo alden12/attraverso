@@ -10,6 +10,7 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { parse, stringify } from "yaml";
 import { clearAll, type Database, type Tx } from "../db/client";
+import { sortPath } from "../db/ids";
 import { areas, attachments, comments, contextSections, dependencies, items, layoutPositions, projectNext, projects, scopedDependencies, sourceReferences } from "../db/schema";
 import { ensureUserIn, LOCAL_IDENTITY } from "../domain/users";
 import { loadMeasurements, type MeasurementRecord } from "./measurementRecords";
@@ -181,6 +182,19 @@ type Comment = z.infer<typeof commentSchema>;
 const storeSchema = z.object({ projects: z.array(projectSchema) });
 
 export type Store = z.infer<typeof storeSchema>;
+
+/**
+ * Items whose `sort_path` doesn't agree with their ref's numbers (`MCP-31`). The importer takes both as written, so
+ * a hand rename that changed the ref and missed the path loads fine and then breaks the next allocation, which reads
+ * the highest path in an area: #156's text rename did exactly that, and `create_item` handed out a number already
+ * taken. `apm:check` reports these rather than the importer refusing them, so such a file still opens to be fixed.
+ */
+export const misnumberedItems = (store: Store): string[] =>
+  store.projects.flatMap((project) =>
+    project.items
+      .filter((item) => item.sort_path !== sortPath(item.ref))
+      .map((item) => `${project.key}: ${item.ref} has sort_path ${item.sort_path}, but its ref's is ${sortPath(item.ref)}`),
+  );
 
 /**
  * The store as a *plan*, with soft-deleted items and every reference to them removed (VIEW-15).

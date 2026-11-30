@@ -50,7 +50,7 @@ async function highestSibling(tx: Tx, where: SQL | undefined): Promise<number> {
 
 /** Advisory locks share one server-wide space, so ours are namespaced by a constant in the first of the two
  *  int4 keys. Arbitrary, only has to be ours and stay put. */
-const ALLOCATION_LOCK = 0x61706d31; // "apm1"
+export const ALLOCATION_LOCK = 0x61706d31; // "apm1"
 
 /** An item's ref, area and parent, however the caller chose to specify them. */
 interface Allocation {

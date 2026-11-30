@@ -25,6 +25,7 @@ import {
   assertDistinctProjects,
   canonicalForms,
   importStore,
+  misnumberedItems,
   orphanedReferences,
   parseReferences,
   parseStore,
@@ -88,6 +89,12 @@ async function main(): Promise<void> {
         "  Edited outside the tools, so the next save would rewrite it and bury its real change in the diff.\n" +
         "  Run `yarn apm:check --fix` and commit the result on its own.",
     );
+    process.exit(1);
+  }
+  // A ref and its sort path that disagree load fine, and then the next allocation in that area hands out a taken number.
+  const misnumbered = stores.flatMap(({ path, store }) => misnumberedItems(store).map((line) => `${shown(path)}: ${line}`));
+  if (misnumbered.length > 0) {
+    console.error(`store: MISNUMBERED\n${misnumbered.map((line) => `  - ${line}`).join("\n")}\n  Rename refs with rename_items, which moves the sort path with them.`);
     process.exit(1);
   }
   // Source references (CTX-13): what loading let through, and what only a parse of the prose can see.

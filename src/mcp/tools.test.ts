@@ -163,6 +163,21 @@ describe("the graph tools (MCP-16 to MCP-19)", () => {
     expect(result.isError).toBe(true);
     expect(said(result)).toContain("MCP-1.1");
   });
+
+  it("renames a ref with its sub-items, and the old ref says where it went (MCP-31)", async () => {
+    const result = await tools.get("rename_items")!({ project: "apm", renames: [{ from: "MCP-1", to: "TOOL-1" }] });
+    expect(said(result)).toContain("MCP-1 -> TOOL-1");
+    expect(said(result)).toContain("MCP-1.1 -> TOOL-1.1");
+    expect(said(result)).toContain("kept as tombstones, never reused: MCP-1, MCP-1.1");
+    expect(said(await tools.get("get_item")!({ project: "apm", ref: "MCP-1" }))).toContain("renamed to TOOL-1");
+    expect(said(await tools.get("list_items")!({ project: "apm" }))).toContain("TOOL-1.1");
+  });
+
+  it("gives a bad ref to rename the near-miss treatment", async () => {
+    const result = await tools.get("rename_items")!({ project: "apm", renames: [{ from: "MCP-9", to: "TOOL-2" }] });
+    expect(result.isError).toBe(true);
+    expect(said(result)).toContain("Available:");
+  });
 });
 
 describe("open_viewer", () => {

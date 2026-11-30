@@ -48,17 +48,20 @@ export async function recordEvent(tx: Tx, event: EventInput): Promise<void> {
  * and the `event` to record, so it is impossible to forget the log or to write it outside the transaction.
  * `actor` is threaded in once here, so the body supplies only the rest of the event.
  *
- * One event per call, deliberately: that fits every mutation today (a compound op composes several `mutate`
- * calls). Widen `event` to an array only if a single transaction ever needs to log more than one.
+ * Usually one event per call. A body may return several when one operation changes several entities that each
+ * need their own history, as renaming a subtree of items does (`MCP-31`): one row per item, sharing a
+ * correlation id so history and undo still see one operation. An empty list is refused, so the rule holds.
  */
 export async function mutate<T>(
   db: Database,
   actor: Actor,
-  body: (tx: Tx) => Promise<{ result: T; event: Omit<EventInput, "actor"> }>,
+  body: (tx: Tx) => Promise<{ result: T; event: Omit<EventInput, "actor"> | Omit<EventInput, "actor">[] }>,
 ): Promise<T> {
   return db.transaction(async (tx) => {
     const { result, event } = await body(tx);
-    await recordEvent(tx, { ...event, actor });
+    const list = Array.isArray(event) ? event : [event];
+    if (list.length === 0) throw new Error("a mutation must record at least one event");
+    for (const each of list) await recordEvent(tx, { ...each, actor });
     return result;
   });
 }

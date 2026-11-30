@@ -24,6 +24,7 @@ import { deleteSection, getSection, listSections, setSection, PROTOCOL_HEADING }
 import { expandPointers, liveSources, SOURCE_KINDS } from "../domain/references";
 import { fmtReferenceChanges, fmtSourcesWritten } from "./referenceReplies";
 import { codeDrift } from "./codeDrift";
+import { renameItems, renamedTo, type Renamed } from "../domain/rename";
 import { resumeProject, type ContextPack, type PackBoard } from "../domain/memory";
 import { setNext, type NextItem } from "../domain/next";
 import { listAreas, MAX_AREA_DESCRIPTION, MAX_AREA_NAME, setArea, type AreaSummary } from "../domain/areas";
@@ -240,11 +241,26 @@ const fmtHit = (h: SearchHit): string => {
 
 /** One item in full: the header line, its dependencies, then its body (the prose the viewer's detail pane
  *  shows). The parent is not printed separately - a dotted ref already names it (`MCP-3.1` -> `MCP-3`). */
+/** A rename's reply: what moved, what was left spent, and what else it touched, so nothing it did is a surprise. */
+function fmtRenamed(result: Renamed): string {
+  const lines = [`renamed ${result.moved.length} ${result.moved.length === 1 ? "item" : "items"}:`, ...result.moved.map(({ from, to }) => `  ${from} -> ${to}`)];
+  if (result.tombstones.length > 0) lines.push(`kept as tombstones, never reused: ${result.tombstones.join(", ")}`);
+  if (result.mentions.length > 0) {
+    const where = result.mentions.map((m) => ("item" in m ? m.item : "section" in m ? `context "${m.section}"` : `a comment${m.on ? ` on ${m.on}` : ""}`));
+    lines.push(`mentions rewritten in: ${where.join(", ")}`);
+  }
+  if (result.scopedEdges > 0) lines.push(`dependencies in other projects now naming the new refs: ${result.scopedEdges}`);
+  if (result.unplaced.length > 0) lines.push(`moved to another container, so the viewer places them afresh: ${result.unplaced.join(", ")}`);
+  return lines.join("\n");
+}
+
 function fmtItemDetail(detail: ItemDetail): string {
   const lines = [fmtItem(detail.item)];
   // A deleted item still resolves by ref on purpose: a body or comment that mentions it should read as
   // "deleted", not as a broken reference. Say so at the top, or the rest of the reply looks live.
-  if (detail.item.deletedAt !== null) lines.push(`deleted at ${detail.item.deletedAt} (kept for reference; the ref is not reused)`);
+  const movedTo = renamedTo(detail.item);
+  if (movedTo !== null) lines.push(`renamed to ${movedTo} at ${detail.item.deletedAt}: this ref is kept so it is never reused; read ${movedTo} for the item`);
+  else if (detail.item.deletedAt !== null) lines.push(`deleted at ${detail.item.deletedAt} (kept for reference; the ref is not reused)`);
   if (detail.deps.length > 0) lines.push(`depends on: ${detail.deps.join(", ")}`);
   if (detail.item.body) lines.push("", detail.item.body);
   // After the body: the body is the item's settled description, the comments are what happened while working
@@ -981,6 +997,31 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         const item = await deleteItem(db, { projectId: p.id, ref }, ACTOR);
         await store.persist();
         return text(`deleted ${fmtItem(item)}\nIt is out of the plan but not gone: the event log keeps it, and ${item.ref} will not be reused.`);
+      }),
+  );
+
+  server.registerTool(
+    "rename_items",
+    {
+      annotations: WRITE,
+      description:
+        "Rename items' refs: move them to another area, renumber them, nest one under another (to MCP-2.4) or lift one to the top level. " +
+        "Each item takes its sub-items with it, and keeps its comments, dependencies, place on Next and history. The list is applied at once, so two refs can swap. " +
+        "An old ref is kept as a tombstone, so it is never reused, and reading it says where the item went. " +
+        "Mentions of the renamed refs in this project's titles, bodies, comments and context are rewritten unless rewrite_mentions is false.",
+      inputSchema: {
+        project: z.string(),
+        renames: z.array(z.object({ from: z.string(), to: z.string() })).min(1).describe("Each item's current ref and its new one. Name only the top of a subtree; its sub-items follow."),
+        rewrite_mentions: z.boolean().optional(),
+      },
+    },
+    async ({ project, renames, rewrite_mentions }): Promise<CallToolResult> =>
+      guarded(async () => {
+        const p = await resolveProject(db, caller, project);
+        for (const { from } of renames) await resolveRef(db, p, from.trim());
+        const result = await renameItems(db, { projectId: p.id, renames, rewriteMentions: rewrite_mentions }, ACTOR);
+        await store.persist();
+        return text(fmtRenamed(result));
       }),
   );
 

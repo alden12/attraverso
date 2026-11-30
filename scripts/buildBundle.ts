@@ -91,6 +91,7 @@ const TOOLS = [
   { name: "get_item", description: "Read one item in full, with its comments." },
   { name: "edit_item", description: "Revise an item's title or body." },
   { name: "set_status", description: "Change an item's status." },
+  { name: "rename_items", description: "Move items to another area, renumber or re-nest them, keeping their history." },
   { name: "add_comment", description: "Add a short remark to an item as work happens." },
   { name: "list_comments", description: "Read comments back, newest first." },
   { name: "edit_comment", description: "Revise a comment." },
