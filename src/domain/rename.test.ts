@@ -114,6 +114,42 @@ describe("renaming refs", () => {
     await close();
   });
 
+  it("refuses two rows landing on one ref, where one is a descendant carried by another rename", async () => {
+    const { db, close, p } = await board();
+    const both = /MCP-2.1 and DATA-1 would both become TOOL-1.1|DATA-1 and MCP-2.1 would both become TOOL-1.1/;
+    await expect(renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }, { from: "DATA-1", to: "TOOL-1.1" }] }, ACTOR)).rejects.toThrow(both);
+    // The same with the order of the list reversed, and with the carried descendant a level deeper.
+    await expect(renameItems(db, { projectId: p.id, renames: [{ from: "DATA-1", to: "TOOL-1.1" }, { from: "MCP-2", to: "TOOL-1" }] }, ACTOR)).rejects.toThrow(both);
+    await createItem(db, { projectId: p.id, parent: "MCP-2.1", title: "list" }, ACTOR); // MCP-2.1.1
+    await expect(renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }, { from: "MCP-1", to: "TOOL-1.1.1" }] }, ACTOR)).rejects.toThrow(/MCP-2.1.1 and MCP-1 would both become TOOL-1.1.1|MCP-1 and MCP-2.1.1 would both become TOOL-1.1.1/);
+    expect(await refs(db, p.id)).toEqual(["DATA-1:schema", "MCP-1:server", "MCP-2:tools", "MCP-2.1:read tools", "MCP-2.1.1:list", "MCP-2.2:write tools"]);
+    await close();
+  });
+
+  it("refuses a rename that would nest an item and its dependency, in either direction", async () => {
+    const { db, close, p } = await board();
+    const nesting = /would be related by nesting.*remove DATA-1's dependency on MCP-2.1 first/;
+    // A dependent moved under what it depends on, and the dependency moved under its dependent.
+    await expect(renameItems(db, { projectId: p.id, renames: [{ from: "DATA-1", to: "MCP-2.1.1" }] }, ACTOR)).rejects.toThrow(nesting);
+    await expect(renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "DATA-1.1" }] }, ACTOR)).rejects.toThrow(nesting);
+    // Both ends moving in one call, and a parent moved under its own child's dependency.
+    await expect(renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }, { from: "DATA-1", to: "TOOL-1.1.1" }] }, ACTOR)).rejects.toThrow(/TOOL-1.1.1 and TOOL-1.1 would be related by nesting/);
+    await expect(renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "MCP-1.1" }] }, ACTOR)).rejects.toThrow(/remove MCP-2.2's dependency on MCP-1 first/);
+    expect(await refs(db, p.id)).toEqual(["DATA-1:schema", "MCP-1:server", "MCP-2:tools", "MCP-2.1:read tools", "MCP-2.2:write tools"]);
+    await close();
+  });
+
+  it("says why a target's parent can't hold it: moving away, renamed, or not there", async () => {
+    const { db, close, p } = await board();
+    await expect(renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }, { from: "MCP-1", to: "MCP-2.5" }] }, ACTOR)).rejects.toThrow(/MCP-2, which moves to TOOL-1 in this call; target its new ref instead/);
+    await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }] }, ACTOR);
+    await renameItems(db, { projectId: p.id, renames: [{ from: "TOOL-1", to: "TOOL-2" }] }, ACTOR);
+    // A chain of two renames is followed to its end.
+    await expect(renameItems(db, { projectId: p.id, renames: [{ from: "MCP-1", to: "MCP-2.5" }] }, ACTOR)).rejects.toThrow(/MCP-2, which was renamed to TOOL-2; target that instead/);
+    await expect(renameItems(db, { projectId: p.id, renames: [{ from: "MCP-1", to: "NOPE-1.4" }] }, ACTOR)).rejects.toThrow(/NOPE-1, which isn't in this project/);
+    await close();
+  });
+
   it("rewrites mentions in this project's prose, and the quotes its sources vouched for", async () => {
     const { db, close, p } = await board();
     await editItem(db, { projectId: p.id, ref: "DATA-1", body: "Built on MCP-2 and MCP-2.1 [ref a1]; not MCP-21, nor apm:MCP-2." , sources: { a1: { source: "user", detail: "Alden" } } }, ACTOR);
@@ -145,6 +181,12 @@ describe("renaming refs", () => {
     const result = await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }] }, ACTOR);
     expect(result.scopedEdges).toBe(1);
     expect(await dependencyRefs(db, (await getItem(db, cloud.id, "OPS-1"))!.id)).toEqual(["apm:TOOL-1.1"]);
+    // Logged in the project that owns the edge, under the rename's correlation id.
+    const ops = (await getItem(db, cloud.id, "OPS-1"))!;
+    const [logged] = await db.select().from(events).where(and(eq(events.projectId, cloud.id), eq(events.kind, "dependency-retargeted")));
+    expect(logged?.entityId).toBe(ops.id);
+    const [renamed] = await db.select().from(events).where(and(eq(events.projectId, p.id), eq(events.kind, "renamed")));
+    expect(logged?.correlationId).toBe(renamed?.correlationId);
     await close();
   });
 

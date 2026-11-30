@@ -239,8 +239,6 @@ const fmtHit = (h: SearchHit): string => {
   return `${where}\n  ${h.snippet}`;
 };
 
-/** One item in full: the header line, its dependencies, then its body (the prose the viewer's detail pane
- *  shows). The parent is not printed separately - a dotted ref already names it (`MCP-3.1` -> `MCP-3`). */
 /** A rename's reply: what moved, what was left spent, and what else it touched, so nothing it did is a surprise. */
 function fmtRenamed(result: Renamed): string {
   const lines = [`renamed ${result.moved.length} ${result.moved.length === 1 ? "item" : "items"}:`, ...result.moved.map(({ from, to }) => `  ${from} -> ${to}`)];
@@ -254,6 +252,8 @@ function fmtRenamed(result: Renamed): string {
   return lines.join("\n");
 }
 
+/** One item in full: the header line, its dependencies, then its body (the prose the viewer's detail pane
+ *  shows). The parent is not printed separately - a dotted ref already names it (`MCP-3.1` -> `MCP-3`). */
 function fmtItemDetail(detail: ItemDetail): string {
   const lines = [fmtItem(detail.item)];
   // A deleted item still resolves by ref on purpose: a body or comment that mentions it should read as

@@ -24,13 +24,14 @@
  * what an alias (an old ref resolving to its new one) will be read from. A tombstone is the one deleted row a rename
  * may take over, when following its chain ends at the item being renamed, so a rename can be undone.
  */
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Database, Tx } from "../db/client";
 import { sortPath, timestamp, uuidv7 } from "../db/ids";
-import { comments, contextSections, items, layoutPositions, projects, scopedDependencies, sourceReferences } from "../db/schema";
+import { comments, contextSections, dependencies, items, layoutPositions, projects, scopedDependencies, sourceReferences } from "../db/schema";
 import { mutate, type Actor, type EventInput } from "./events";
 import { ALLOCATION_LOCK, type Item } from "./items";
 import type { OwnedProjectId } from "./owned";
+import { listProjects } from "./projects";
 import { areaOf, isNestedUnder, isRef, parentRef } from "../../scripts/tickets";
 
 export interface Rename {
@@ -61,6 +62,9 @@ export interface Renamed {
 }
 
 const TOMBSTONE = /^Renamed to (\S+)$/;
+
+/** How far a chain of tombstones is followed. A rename never makes a cycle, but a hand edit can, and must not hang one. */
+const MAX_RENAME_CHAIN = 50;
 
 /** The ref a tombstone points on to, or null when the row is not one. */
 export const renamedTo = (item: Pick<Item, "title" | "deletedAt">): string | null =>
@@ -107,6 +111,12 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
     if (outer) throw new Error(`${a.from} moves with ${outer.from} already; rename it in a second call once ${outer.from} has moved`);
   }
 
+  // The projects a retargeted scoped edge can belong to, for logging it there. Read before the transaction, since
+  // the embedded engine has one connection and a read on `db` inside it would wait on the transaction itself; and
+  // through `listProjects`, the resolver that mints their ids, rather than a cast on a row's.
+  const [self] = await db.select({ ownerId: projects.ownerId }).from(projects).where(eq(projects.id, input.projectId));
+  const ownProjects = new Map(self === undefined ? [] : (await listProjects(db, self.ownerId)).map((p) => [p.id as string, p.id] as const));
+
   return mutate(db, actor, async (tx) => {
     // The same lock `allocate` takes: a rename frees and takes refs, so it must not interleave with a create.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${ALLOCATION_LOCK}, hashtext(${input.projectId}))`);
@@ -122,13 +132,22 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
         if (item.ref === from || isNestedUnder(from, item.ref)) map.set(item.ref, `${to}${item.ref.slice(from.length)}`);
       }
     }
+    // The named targets were checked for duplicates above, but a descendant's new ref is only known here, and it can
+    // land on another rename's target (`MCP-2` to `TOOL-1` carries `MCP-2.1` onto a `TOOL-1.1` named for `DATA-1`).
+    // Two rows on one new ref would leave one of them stranded on its temporary ref below.
+    const claimedBy = new Map<string, string>();
+    for (const [from, to] of map) {
+      const other = claimedBy.get(to);
+      if (other !== undefined) throw new Error(`${other} and ${from} would both become ${to}`);
+      claimedBy.set(to, from);
+    }
     const moving = new Set(map.keys());
     const id = (ref: string) => byRef.get(ref)!.id;
 
     // A tombstone in a target's place may be taken over when its chain of renames ends at the item moving into it.
     const endOf = (ref: string): string => {
       let at = ref;
-      for (let hops = 0; hops < 50; hops += 1) {
+      for (let hops = 0; hops < MAX_RENAME_CHAIN; hops += 1) {
         const row = byRef.get(at);
         const next = row === undefined ? null : renamedTo(row);
         if (next === null) return at;
@@ -150,8 +169,28 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
     for (const to of newRefs) {
       const parent = parentRef(to);
       if (parent === null || newRefs.has(parent)) continue;
+      // Three causes, told apart, because "isn't in this project" sends a reader looking for an item that is there.
+      if (moving.has(parent)) throw new Error(`${to} needs a parent ${parent}, which moves to ${map.get(parent)} in this call; target its new ref instead`);
       const row = byRef.get(parent);
-      if (row === undefined || row.deletedAt !== null || moving.has(parent)) throw new Error(`${to} needs a parent ${parent}, which isn't in this project`);
+      if (row !== undefined && renamedTo(row) !== null) throw new Error(`${to} needs a parent ${parent}, which was renamed to ${endOf(parent)}; target that instead`);
+      if (row === undefined || row.deletedAt !== null) throw new Error(`${to} needs a parent ${parent}, which isn't in this project`);
+    }
+
+    // `dependencies.ts` refuses an edge between an item and its own ancestor or descendant, since nesting already
+    // says it and the viewer never draws one. A rename changes nesting without touching edges, so it could make that
+    // state too: check every live edge with a moving end against both ends' refs as they will be.
+    const rowById = new Map(all.map((row) => [row.id, row]));
+    const movingIds = [...moving].map(id);
+    const edges = await tx.select().from(dependencies).where(or(inArray(dependencies.itemId, movingIds), inArray(dependencies.dependsOnId, movingIds)));
+    const after = (ref: string) => map.get(ref) ?? ref;
+    for (const edge of edges) {
+      const item = rowById.get(edge.itemId);
+      const target = rowById.get(edge.dependsOnId);
+      if (item === undefined || target === undefined || item.deletedAt !== null || target.deletedAt !== null) continue;
+      const [a, b] = [after(item.ref), after(target.ref)];
+      if (isNestedUnder(a, b) || isNestedUnder(b, a)) {
+        throw new Error(`${a} and ${b} would be related by nesting, so a dependency between them would never be drawn: remove ${item.ref}'s dependency on ${target.ref} first`);
+      }
     }
 
     // Through temporary refs first, so a swap never puts two items on one ref; then each to its new place, parents
@@ -192,15 +231,24 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
     // Other loaded projects of the same owner that name a moved ref through a scope.
     const [project] = await tx.select({ key: projects.key, ownerId: projects.ownerId }).from(projects).where(eq(projects.id, input.projectId));
     const owned = tx.select({ id: items.id }).from(items).innerJoin(projects, eq(items.projectId, projects.id)).where(eq(projects.ownerId, project!.ownerId));
-    let scopedEdges = 0;
+    // Each retarget is logged in the project that owns the edge, so that project's history says why its dependency
+    // changed.
+    const edgeEvents: Omit<EventInput, "actor">[] = [];
     for (const [from, to] of map) {
       const moved = await tx
         .update(scopedDependencies)
         .set({ targetRef: to })
         .where(and(eq(scopedDependencies.targetProject, project!.key), eq(scopedDependencies.targetRef, from), inArray(scopedDependencies.itemId, owned)))
         .returning({ itemId: scopedDependencies.itemId });
-      scopedEdges += moved.length;
+      if (moved.length === 0) continue;
+      const owners = await tx.select({ id: items.id, projectId: items.projectId }).from(items).where(inArray(items.id, moved.map((row) => row.itemId)));
+      for (const owner of owners) {
+        const before = `${project!.key}:${from}`;
+        const target = `${project!.key}:${to}`;
+        edgeEvents.push({ projectId: ownProjects.get(owner.projectId)!, entityType: "item", entityId: owner.id, kind: "dependency-retargeted", before: { dependsOn: before }, after: { dependsOn: target } });
+      }
     }
+    const scopedEdges = edgeEvents.length;
 
     // The map keeps a moved item's place while it stays in the same container (a renumber); one that changed
     // container has a position relative to the old one, which means nothing in the new, so it goes and the viewer
@@ -255,6 +303,7 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
       event: [
         ...moved.map(({ from, to }) => ({ projectId: input.projectId, entityType: "item", entityId: idOfNew.get(to)!, kind: "renamed", correlationId, before: { ref: from }, after: { ref: to } })),
         ...proseEvents.map((event) => ({ ...event, correlationId })),
+        ...edgeEvents.map((event) => ({ ...event, correlationId })),
       ],
     };
   });
