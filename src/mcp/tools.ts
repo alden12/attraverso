@@ -132,7 +132,7 @@ const DEPS = z
   .array(z.string())
   .describe(
     "Refs this item depends on (must be done first). Replaces the whole set; pass [] to clear it. " +
-      "A ref may name another project, as `key:REF` (e.g. `apm:DIST-1`), which is how an edge survives a plan " +
+      "A ref may name another project, as `key:REF` (e.g. `other:AREA-1`), which is how an edge survives a plan " +
       "split across store files; it stays valid when that project is not loaded.",
   )
   .optional();
@@ -784,14 +784,14 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
     {
       annotations: WRITE,
       description:
-        "Create a item. Give exactly one of `area` (allocates the next ref in it, e.g. MCP-7), `parent` " +
-        "(allocates the next sub-item beneath that ref, e.g. MCP-3.2), or `ref` (takes that exact ref, for " +
+        "Create a item. Give exactly one of `area` (allocates the next ref in it, e.g. AREA-7), `parent` " +
+        "(allocates the next sub-item beneath that ref, e.g. AREA-3.2), or `ref` (takes that exact ref, for " +
         "migrating an existing id scheme or for referring to it before it exists).",
       inputSchema: {
         project: z.string(),
         area: z.string().describe('The ref prefix to allocate under, e.g. "MCP".').optional(),
         parent: z.string().describe("Create as the next sub-item of this ref. Nesting comes from the ref itself.").optional(),
-        ref: z.string().describe("Take exactly this ref (e.g. MCP-7 or MCP-3.2) instead of allocating the next one.").optional(),
+        ref: z.string().describe("Take exactly this ref (e.g. AREA-7 or AREA-3.2) instead of allocating the next one.").optional(),
         title: z.string(),
         body: z.string().describe("The item's description, in markdown.").optional(),
         status: z.enum(STATUS_VALUES).describe("Defaults to to-do.").optional(),
@@ -844,7 +844,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         total: z.number().int().describe("Items in the project as a whole, before any filter."),
         items: z.array(
           z.object({
-            id: z.string().describe('The ref, e.g. "MCP-3" or "MCP-3.1".'),
+            id: z.string().describe('The ref, e.g. "AREA-3" or "AREA-3.1".'),
             area: z.string(),
             status: z.enum(STATUS_VALUES),
             title: z.string(),
@@ -1005,7 +1005,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
     {
       annotations: WRITE,
       description:
-        "Rename items' refs: move them to another area, renumber them, nest one under another (to MCP-2.4) or lift one to the top level. " +
+        "Rename items' refs: move them to another area, renumber them, nest one under another (a child ref, such as AREA-2.4) or lift one to the top level. " +
         "Each item takes its sub-items with it, and keeps its comments, dependencies, place on Next and history. The list is applied at once, so two refs can swap. " +
         "An old ref is kept as a tombstone, so it is never reused, and reading it says where the item went. " +
         "Mentions of the renamed refs in this project's titles, bodies, comments and context are rewritten unless rewrite_mentions is false.",
@@ -1244,7 +1244,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
       inputSchema: {
         project: z.string(),
         comment: z.string().describe(`A remark about the item, in a sentence or two. Markdown, up to ${MAX_BODY} characters.`),
-        ref: z.string().describe("The item this comment is about, e.g. MCP-3. Required."),
+        ref: z.string().describe("The item this comment is about, e.g. AREA-3. Required."),
         audience: z.enum(AUDIENCES).optional().describe('Defaults to "user".'),
       },
     },

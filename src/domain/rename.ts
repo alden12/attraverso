@@ -97,7 +97,7 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
   const renames = input.renames.map(({ from, to }) => ({ from: from.trim(), to: to.trim() }));
   if (renames.length === 0) throw new Error("nothing to rename: give at least one { from, to }");
   for (const { from, to } of renames) {
-    if (!isRef(to)) throw new Error(`"${to}" is not a valid ref: expected an area prefix and dotted numbers, like MCP-3 or MCP-3.1`);
+    if (!isRef(to)) throw new Error(`"${to}" is not a valid ref: expected an area prefix and dotted numbers, like AREA-3 or AREA-3.1`);
     if (from === to) throw new Error(`${from} is renamed to itself`);
     if (isNestedUnder(from, to)) throw new Error(`${from} can't move under itself (to ${to})`);
   }

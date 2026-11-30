@@ -92,7 +92,7 @@ async function allocate(tx: Tx, projectId: OwnedProjectId, input: NewItem): Prom
 
   if (input.ref !== undefined) {
     const ref = input.ref.trim();
-    if (!isRef(ref)) throw new Error(`"${ref}" is not a valid ref: expected an area prefix and dotted numbers, like MCP-3 or MCP-3.1`);
+    if (!isRef(ref)) throw new Error(`"${ref}" is not a valid ref: expected an area prefix and dotted numbers, like AREA-3 or AREA-3.1`);
     const clash = await byRef(tx, projectId, ref);
     if (clash !== null) throw new Error(`ref "${ref}" is already taken by: ${clash.title}`);
     const parent = parentRef(ref);
