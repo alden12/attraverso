@@ -17,6 +17,7 @@ import { loadMeasurements, type MeasurementRecord } from "./measurementRecords";
 import { NOT_ACTIONABLE } from "../domain/next";
 import { YAML_FORMAT } from "./format";
 import { splitScope } from "../../scripts/tickets";
+import { contextAsItems } from "./contextItems";
 
 const areaSchema = z.object({
   key: z.string(),
@@ -134,12 +135,12 @@ const projectSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   archived_at: z.string().optional(),
-  // Context sections as a readable heading -> content map. Identity is the heading (unique per project), so
-  // no id or timestamps ride along - they read as prose and stay stable across a round trip. Insertion order
-  // is the display order, which YAML preserves.
+  // The ref of the item holding the project's protocol (`CTX-19.2`), which `get_project` puts first.
+  protocol: z.string().optional(),
+  // Context sections, from before they became context items (`CTX-19.2`): a heading -> prose map, and their
+  // source references keyed by heading. Read indefinitely and never written, as `notes:` is, because a plan
+  // file is committed history; `contextAsItems` turns them into items as the plan loads.
   context: z.record(z.string(), z.string()).optional(),
-  // Source references in context sections (`CTX-13`), keyed by the section's heading, since a heading is a
-  // section's identity here and its id is regenerated on every load. An item's own references nest under it.
   context_references: z.record(z.string(), referencesSchema).optional(),
   areas: z.array(areaSchema),
   items: z.array(itemSchema),
@@ -370,6 +371,7 @@ export async function exportStore(db: Database, ownerId: string): Promise<Store>
       created_at: p.createdAt,
       updated_at: p.updatedAt,
       archived_at: opt(p.archivedAt),
+      protocol: p.protocolItemId !== null ? idToRef.get(p.protocolItemId) : undefined,
       context: sectionRows.length > 0 ? context : undefined,
       context_references: Object.keys(contextReferences).length > 0 ? contextReferences : undefined,
       comments: fmtComments(projectComments),
@@ -541,7 +543,9 @@ async function insertStore(tx: Tx, store: Store, owner?: string): Promise<void> 
   // local account; `adoptStore` passes the caller's, which is the only difference between loading a store and
   // importing someone's (`VIEW-24`).
   const ownerId = owner ?? (await ensureUserIn(tx, LOCAL_IDENTITY)).id;
-  for (const p of store.projects) {
+  for (const plan of store.projects) {
+    // Sections in an older plan file become context items here, so every way a plan comes in converts alike.
+    const p = contextAsItems(plan);
     await tx.insert(projects).values({
       id: p.id,
       ownerId,
@@ -571,6 +575,10 @@ async function insertStore(tx: Tx, store: Store, owner?: string): Promise<void> 
     }
 
     const refToId = new Map(p.items.map((i) => [i.ref, i.id]));
+    // The protocol's item, by ref (`CTX-19.2`). A ref the file does not have is left unset rather than refused,
+    // as a dependency on a missing ref is: the file still loads, and `get_project` simply has no protocol.
+    const protocolItemId = p.protocol !== undefined ? refToId.get(p.protocol) : undefined;
+    if (protocolItemId !== undefined) await tx.update(projects).set({ protocolItemId }).where(eq(projects.id, p.id));
     // Inserted in `sort_path` order, so a parent (MCP-3, `000003`) always precedes its child (MCP-3.1,
     // `000003.000001`) - the parent's path is a prefix of the child's - and the self-referencing FK is
     // satisfied without deferral.

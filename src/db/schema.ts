@@ -151,6 +151,13 @@ export const projects = pgTable(
     type: text("type").notNull(), // "software" | "learning" | ... deliberately open
     direction: text("direction"), // the running north star; revised in place, history via events
     status: text("status").notNull(),
+    // The item holding the project's protocol (`CTX-19.2`), its session-operating instructions, which
+    // `get_project` puts first and `delete_item` refuses. An item like any other, found by this rather than
+    // by a reserved title or area, so it can live wherever its project wants it. Set null if the item ever
+    // goes, rather than taking the project with it. No foreign key, because `items` already references
+    // `projects`, and the cycle would make every insert order matter; the domain keeps it pointing at a live
+    // item, and the importer sets it only after the items are in.
+    protocolItemId: text("protocol_item_id"),
     createdAt: text("created_at").notNull().$defaultFn(timestamp),
     updatedAt: text("updated_at").notNull().$defaultFn(timestamp),
     archivedAt: text("archived_at"),
