@@ -215,7 +215,10 @@ export const misnumberedItems = (store: Store): string[] =>
  */
 export function asPlan(store: Store): Store {
   return {
-    projects: (store.projects ?? []).map((project) => {
+    projects: (store.projects ?? []).map((raw) => {
+      // An older file's sections as the context items they are now (`CTX-19.2`), for a feed built straight from
+      // the YAML (the dev server's) as for one built from the database, which converted them on load.
+      const project = contextAsItems(raw);
       const live = (project.items ?? []).filter((item) => item.deleted_at === undefined);
       const present = new Set(live.map((item) => item.ref));
       // The agreed order carries only *actionable* items - the same `NOT_ACTIONABLE` rule `getNext` applies on

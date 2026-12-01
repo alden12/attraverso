@@ -7,28 +7,20 @@ const item = (id: string, deps: string[] = []): RoadmapItem => {
   return { id, area: id.split("-")[0]!, status: "to-do", title: id, deps, parent };
 };
 
-describe("what a selection dims (VIEW-35)", () => {
+describe("a selection marks itself and dims nothing (VIEW-76)", () => {
   // VIEW-1 frames VIEW-1.1 (no dependencies at all) and VIEW-1.2; VIEW-2.1 depends on VIEW-1.2.
   const items = [item("VIEW-1"), item("VIEW-1.1"), item("VIEW-1.2"), item("VIEW-2"), item("VIEW-2.1", ["VIEW-1.2"]), item("VIEW-3")];
-  const dimmed = (selected: string) =>
-    Object.fromEntries(
-      buildGraph(items, ["VIEW"], {}, "area", selected, new Set())
-        .filter((node) => node.type === "item" || node.type === "ticket")
-        .map((node) => [node.id, (node.data as { dimmed: boolean }).dimmed]),
-    );
+  const nodes = (selected: string) =>
+    buildGraph(items, ["VIEW"], {}, "area", selected, new Set()).filter((node) => node.type === "item" || node.type === "ticket");
 
-  it("never dims the selection, even one with no dependencies to light it", () => {
-    expect(dimmed("VIEW-1.1")["VIEW-1.1"]).toBe(false);
+  it("marks only the selection as selected", () => {
+    expect(nodes("VIEW-1.2").filter((node) => (node.data as { selected: boolean }).selected).map((node) => node.id)).toEqual(["VIEW-1.2"]);
   });
 
-  it("never dims a box holding the selection or one of its neighbours", () => {
-    const result = dimmed("VIEW-1.2");
-    expect(result).toMatchObject({ "VIEW-1": false, "VIEW-1.2": false, "VIEW-2": false, "VIEW-2.1": false });
-  });
-
-  it("still dims what the selection has nothing to do with", () => {
-    const result = dimmed("VIEW-1.2");
-    expect(result).toMatchObject({ "VIEW-1.1": true, "VIEW-3": true });
+  it("leaves every other card as it was: nothing is faded, related or not", () => {
+    // Fading the rest made anything but the selection hard to read while an item was open, which is most of
+    // the time spent on the graph; and the boxes greying out around a selection (VIEW-35, VIEW-70) went with it.
+    for (const node of nodes("VIEW-1.2")) expect(node.data).not.toHaveProperty("dimmed");
   });
 });
 

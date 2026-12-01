@@ -3,17 +3,33 @@ projects:
     name: Demo plan
     type: software
     status: active
-    id: 01a1e12c-17d6-73e2-81be-d0f8e2bf8282
-    created_at: 2026-11-15T21:45:25.718Z
-    updated_at: 2026-11-15T21:45:25.718Z
-    context:
-      Goals: |-
-        Ship a **demo** plan the suite can render.
-
-        One section of prose, so the pane has markdown to show [ref gl1].
-      protocol: Read the next list first.
+    id: 01a233c5-7638-764d-8a73-ee8e3368f911
+    created_at: 2026-12-01T22:41:48.600Z
+    updated_at: 2026-12-01T22:41:48.600Z
+    protocol: ABOUT-2
     areas: []
     items:
+      - ref: ABOUT-1
+        area: ABOUT
+        title: Goals
+        status: context
+        sort_path: "000001"
+        body: |-
+          Ship a **demo** plan the suite can render.
+
+          One section of prose, so the pane has markdown to show [ref gl1].
+        id: 01a233c5-7680-7116-8e0a-04c275caabd1
+        created_at: 2026-12-01T22:41:48.672Z
+        updated_at: 2026-12-01T22:41:48.672Z
+      - ref: ABOUT-2
+        area: ABOUT
+        title: How to work on this project
+        status: context
+        sort_path: "000002"
+        body: Read the next list first.
+        id: 01a233c5-7684-732e-83a8-8745955a213d
+        created_at: 2026-12-01T22:41:48.676Z
+        updated_at: 2026-12-01T22:41:48.676Z
       - ref: DATA-1
         area: DATA
         title: Storage foundation
@@ -22,18 +38,18 @@ projects:
         deps:
           - PLAT-1
         body: Drizzle ORM over PGlite locally and server Postgres in the cloud, behind one small interface.
-        id: 01a1e12c-17f7-7148-bc70-b19f074d20a5
-        created_at: 2026-11-15T21:45:25.751Z
-        updated_at: 2026-11-15T21:45:25.835Z
-        closed_at: 2026-11-15T21:45:25.835Z
+        id: 01a233c5-7652-7173-9796-c0e16d3ef7d0
+        created_at: 2026-12-01T22:41:48.626Z
+        updated_at: 2026-12-01T22:41:48.661Z
+        closed_at: 2026-12-01T22:41:48.661Z
       - ref: DATA-2
         area: DATA
         title: Migrations
         status: to-do
         sort_path: "000002"
-        id: 01a1e12c-1804-75ce-ba14-c3712ff153a5
-        created_at: 2026-11-15T21:45:25.764Z
-        updated_at: 2026-11-15T21:45:25.764Z
+        id: 01a233c5-7658-7137-89d5-b5219a90cbaf
+        created_at: 2026-12-01T22:41:48.632Z
+        updated_at: 2026-12-01T22:41:48.632Z
       - ref: DATA-3
         area: DATA
         title: The plan as YAML
@@ -43,9 +59,9 @@ projects:
           - DATA-1
           - DATA-2
         body: Deterministic export, so a change is a one-line diff.
-        id: 01a1e12c-1808-71ae-afd9-31af21c18422
-        created_at: 2026-11-15T21:45:25.768Z
-        updated_at: 2026-11-15T21:45:25.838Z
+        id: 01a233c5-7659-75dd-9d3f-bcc257451431
+        created_at: 2026-12-01T22:41:48.633Z
+        updated_at: 2026-12-01T22:41:48.662Z
       - ref: DATA-4
         area: DATA
         title: Full-text search
@@ -53,9 +69,9 @@ projects:
         sort_path: "000004"
         deps:
           - DATA-1
-        id: 01a1e12c-1812-76ff-985d-2c8e9009c341
-        created_at: 2026-11-15T21:45:25.778Z
-        updated_at: 2026-11-15T21:45:25.778Z
+        id: 01a233c5-765d-763f-aab7-d9a5a7050d2c
+        created_at: 2026-12-01T22:41:48.637Z
+        updated_at: 2026-12-01T22:41:48.637Z
       - ref: DATA-5
         area: DATA
         title: Round-trip the plan
@@ -64,18 +80,18 @@ projects:
         deps:
           - DATA-3
         body: Export, import and export again, byte for byte.
-        id: 01a1e12c-181d-7133-988d-0d6a1ef49797
-        created_at: 2026-11-15T21:45:25.789Z
-        updated_at: 2026-11-15T21:45:25.789Z
+        id: 01a233c5-7661-762d-af8b-19725793f4a8
+        created_at: 2026-12-01T22:41:48.641Z
+        updated_at: 2026-12-01T22:41:48.641Z
       - ref: DATA-6
         area: DATA
         title: A ticket that was withdrawn
         status: to-do
         sort_path: "000006"
-        id: 01a1e12c-1825-7166-bc35-959732a53179
-        created_at: 2026-11-15T21:45:25.797Z
-        updated_at: 2026-11-15T21:45:25.845Z
-        deleted_at: 2026-11-15T21:45:25.845Z
+        id: 01a233c5-7664-72ef-8d28-c1c0b9c2d5ca
+        created_at: 2026-12-01T22:41:48.644Z
+        updated_at: 2026-12-01T22:41:48.666Z
+        deleted_at: 2026-12-01T22:41:48.666Z
       - ref: MCP-1
         area: MCP
         title: Serve the tools over stdio
@@ -85,36 +101,36 @@ projects:
           - DATA-1
           - other:OPS-1
           - other:OPS-2
-        id: 01a1e12c-183c-73fb-b057-305de2b3e552
-        created_at: 2026-11-15T21:45:25.820Z
-        updated_at: 2026-11-15T21:45:25.820Z
+        id: 01a233c5-766d-7122-aa83-8bda9b50e8e5
+        created_at: 2026-12-01T22:41:48.653Z
+        updated_at: 2026-12-01T22:41:48.653Z
       - ref: PLAT-1
         area: PLAT
         title: Scaffold the repo
         status: done
         sort_path: "000001"
         body: A TypeScript project with vite, vitest and one `verify` [ref ts1]. The node version is 22 [ref nv1].
-        id: 01a1e12c-17da-7390-bb2c-70d7efa9a44c
-        created_at: 2026-11-15T21:45:25.722Z
-        updated_at: 2026-11-15T21:45:25.832Z
-        closed_at: 2026-11-15T21:45:25.832Z
+        id: 01a233c5-763a-7517-9c7c-42fc1e23656b
+        created_at: 2026-12-01T22:41:48.602Z
+        updated_at: 2026-12-01T22:41:48.659Z
+        closed_at: 2026-12-01T22:41:48.659Z
       - ref: PLAT-2
         area: PLAT
         title: Run CI on every pull request
         status: to-do
         sort_path: "000002"
-        id: 01a1e12c-17f3-732d-9fd3-9b977f6d5bae
-        created_at: 2026-11-15T21:45:25.747Z
-        updated_at: 2026-11-15T21:45:25.747Z
+        id: 01a233c5-7651-733c-a4d7-544c99872728
+        created_at: 2026-12-01T22:41:48.625Z
+        updated_at: 2026-12-01T22:41:48.625Z
       - ref: VIEW-1
         area: VIEW
         title: The graph viewer
         status: to-do
         sort_path: "000001"
         body: "A parent: its children are drawn inside its box."
-        id: 01a1e12c-1829-7364-b424-5b1d336b1d2a
-        created_at: 2026-11-15T21:45:25.801Z
-        updated_at: 2026-11-15T21:45:25.801Z
+        id: 01a233c5-7666-742a-aed2-b7ab8f4af17a
+        created_at: 2026-12-01T22:41:48.646Z
+        updated_at: 2026-12-01T22:41:48.646Z
       - ref: VIEW-1.1
         area: VIEW
         title: Lay out the graph
@@ -123,18 +139,18 @@ projects:
         parent: VIEW-1
         deps:
           - DATA-3
-        id: 01a1e12c-182d-77bc-bed6-4b420b41b88d
-        created_at: 2026-11-15T21:45:25.805Z
-        updated_at: 2026-11-15T21:45:25.841Z
+        id: 01a233c5-7668-7195-8ac4-39e9d8d6b1b0
+        created_at: 2026-12-01T22:41:48.648Z
+        updated_at: 2026-12-01T22:41:48.663Z
       - ref: VIEW-1.2
         area: VIEW
         title: Show an item's prose
         status: to-do
         sort_path: "000001.000002"
         parent: VIEW-1
-        id: 01a1e12c-1839-72de-9dd1-ee968f425930
-        created_at: 2026-11-15T21:45:25.817Z
-        updated_at: 2026-11-15T21:45:25.817Z
+        id: 01a233c5-766c-7728-991e-3c8249233539
+        created_at: 2026-12-01T22:41:48.652Z
+        updated_at: 2026-12-01T22:41:48.652Z
         comments:
           - body: Moved to the pane so the graph stays readable.
             audience: user

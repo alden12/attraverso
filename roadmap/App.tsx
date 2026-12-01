@@ -20,7 +20,7 @@ import { Metrics } from "./Metrics";
 // The plan is fetched at runtime and handed in by `main.tsx` (VIEW-11), so this component renders whichever
 // store was served to it rather than one baked into the bundle, and whichever project of it the URL asked
 // for (VIEW-4).
-import { canWrite, emptyViewNotice, saveLayout, SECTION_PREFIX, sectionInFocus, setInNext, type Plan, type Selection } from "./store";
+import { canWrite, emptyViewNotice, saveLayout, sectionInFocus, setInNext, type Plan, type Selection } from "./store";
 import { useExtensions } from "./extensions";
 import { areasOf, STATUSES, type Status, splitScope } from "../scripts/tickets";
 import { areaColours, buildGraph, buildEdges, filteredOut, memoryOf, remembered, type ColourMode, type LayoutMemory, type RoadmapNode } from "./graph";
@@ -216,20 +216,33 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // A context section in the hash (`#apm/context:protocol`) opens that section instead (VIEW-30).
   const [selectedId, setSelectedId] = useState<string | null>(sectionInFocus(focus) === null ? focus : null);
   /**
-   * The context sections in the right-hand pane (VIEW-30): null when closed, `{ heading: null }` for the list of
-   * headings, or one section open. **The pane holds one thing at a time**, an item or context, so opening one
-   * closes the other: two pieces of state each believing they own the pane is the fight VIEW-30 warns about.
+   * The list of context items in the right-hand pane (VIEW-30, CTX-19.2): null when closed. **The pane holds one
+   * thing at a time**, an item or context, so opening one closes the other: two pieces of state each believing
+   * they own the pane is the fight VIEW-30 warns about. A context item opens as the item it is, in the item pane.
    */
-  const [contextView, setContextView] = useState<{ heading: string | null } | null>(() => {
-    const heading = sectionInFocus(focus);
-    return heading === null ? null : { heading };
-  });
-  const openContext = useCallback((heading: string | null) => {
-    setSelectedId(null);
-    setAreaShown(null);
-    setListShown(null);
-    setContextView({ heading });
-  }, []);
+  const [contextView, setContextView] = useState<{ heading: null } | null>(null);
+  const contextList = project?.context;
+  const openContext = useCallback(
+    (heading: string | null) => {
+      // A heading (an old `#apm/context:<heading>` link, from before sections were items) opens the context item
+      // it now is: `protocol` names the protocol, anything else its title or ref.
+      const entry = heading === null ? undefined : contextList?.find((candidate) => (heading === "protocol" ? candidate.protocol : candidate.title === heading || candidate.ref === heading));
+      setAreaShown(null);
+      setListShown(null);
+      if (entry !== undefined) {
+        setContextView(null);
+        setSelectedId(entry.ref);
+        // An old section link is tidied away once it has opened its item, so the address does not keep naming
+        // something that is now an item. `replaceState`, since a hash change remounts the viewer (main.tsx).
+        const hash = window.location.hash;
+        if (sectionInFocus(decodeURIComponent(hash.slice(hash.indexOf("/") + 1))) !== null) history.replaceState(null, "", hash.slice(0, hash.indexOf("/")));
+        return;
+      }
+      setSelectedId(null);
+      setContextView({ heading: null });
+    },
+    [contextList],
+  );
   // An area in the pane (VIEW-49), by key: the third thing it can hold, under the same one-at-a-time rule.
   const [areaShown, setAreaShown] = useState<string | null>(null);
   const openArea = useCallback((area: string) => {
@@ -257,18 +270,6 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     setAreaShown(null);
     setListShown(null);
   }, [selectedId]);
-  // An open section is in the URL, so a link to "the storage model" can be shared the way a link to a project can.
-  // `replaceState`, not an assignment, because a hash change remounts the viewer (main.tsx) and would close it.
-  const sectionShown = contextView?.heading ?? null;
-  useEffect(() => {
-    if (project === null) return;
-    const base = `#${encodeURIComponent(project.key)}`;
-    const wanted = sectionShown === null ? null : `${base}/${encodeURIComponent(SECTION_PREFIX + sectionShown)}`;
-    const current = window.location.hash;
-    if (wanted !== null && current !== wanted) history.replaceState(null, "", wanted);
-    // Only tidy a section link away; an item link someone arrived on is left as it was.
-    if (wanted === null && sectionInFocus(decodeURIComponent(current.slice(base.length + 1))) !== null) history.replaceState(null, "", base);
-  }, [sectionShown, project]);
   // Collapsed areas (VIEW-34): each is a summary box until opened, and the map closes up around it through the
   // same re-layout from memory a filter uses. Open by default, so the map is the whole plan until you fold
   // something away.
@@ -799,7 +800,6 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
    * someone who picked it wants to see it. A context section opens in the pane.
    */
   const pickHit = (hit: SearchHit) => {
-    if (hit.source === "context") return openContext(hit.id);
     const item = hit.ref === null ? undefined : items.find((candidate) => candidate.id === hit.ref);
     if (item === undefined) return;
     goToItem(item);
@@ -1316,14 +1316,11 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
         )}
       </header>
 
-      {/* Docked on the board and the calendar (see `.body[data-docked]` in the styles), and over a package's page
-          whatever view is under it: the view is out of sight, so the pane over a page should not change shape with it,
-          and docked, the page narrows beside the pane rather than hiding under it. */}
-      <div
-        className="body"
-        data-pane={paneOpen ? "open" : undefined}
-        data-docked={pageShown !== null || view === "board" || view === "calendar"}
-      >
+      {/* The pane docks on a wide screen, in every view (see `.body[data-docked]` in the styles): the view narrows
+          beside it rather than hiding under it. The graph floated it until VIEW-76, which only helped a pane short
+          enough to leave canvas showing beside it, rarely the case, and made every camera move allow for a pane
+          over part of the canvas (VIEW-69); docked, the canvas is just the part you can see. */}
+      <div className="body" data-pane={paneOpen ? "open" : undefined} data-docked="true">
         <div className="graph">
           {/* Each package page opened so far, over the view: the one shown, and the rest hidden rather than unmounted,
               so a page keeps its place while a view shows (VIEW-74.1). The view stays mounted underneath for the same
@@ -1781,41 +1778,23 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
           <aside className="detail" aria-label="Context">
             <div className="detail__head">
               <div>
-                {contextView.heading !== null && (
-                  <button className="detail__close detail__back" onClick={() => setContextView({ heading: null })} aria-label="Back to Context" title="Back to Context">
-                    ‹
-                  </button>
-                )}
                 <span className="detail__id">Context</span>
               </div>
               <button className="detail__close" onClick={() => setContextView(null)} aria-label="Close">
                 ×
               </button>
             </div>
-            {contextView.heading === null ? (
-              // The table of contents, never every body at once: a heading is cheap to scan and a body is long,
-              // which is why `get_project` names headings and opens one on demand.
-              <ul className="context__list">
-                {project.context.map((section) => (
-                  <li key={section.heading}>
-                    <button className="context__item" onClick={() => setContextView({ heading: section.heading })}>
-                      {section.heading}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <>
-                <h2 className="detail__title">{contextView.heading}</h2>
-                {/* The item body's renderer, so a section reads the same wherever it is shown. */}
-                <div className="detail__doc">
-                  {(() => {
-                    const section = project.context.find((candidate) => candidate.heading === contextView.heading);
-                    return section === undefined ? <p>This section no longer exists.</p> : <ReferencedBody body={section.content} references={section.references} />;
-                  })()}
-                </div>
-              </>
-            )}
+            {/* The table of contents, never every body at once: a title is cheap to scan and a body is long, which is
+                why `get_project` names them and opens one on demand. A tree by ref, and each opens as the item it is. */}
+            <ul className="context__list">
+              {project.context.map((entry) => (
+                <li key={entry.ref} style={{ paddingLeft: `${entry.depth * 14}px` }}>
+                  <button className="context__item" onClick={() => openContext(entry.ref)}>
+                    <span className="context__ref">{entry.ref}</span> {entry.title}
+                  </button>
+                </li>
+              ))}
+            </ul>
           </aside>
         )}
           </div>

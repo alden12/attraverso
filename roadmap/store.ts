@@ -262,11 +262,8 @@ interface StoreProject {
   items: StoreItem[];
   /** The graph layout's memory (`VIEW-23.1`), node id -> "x,y", as the plan file holds it. */
   layout?: Record<string, string>;
-  /** Context sections, heading -> markdown, in the order the project chose (`VIEW-30`). */
-  context?: Record<string, string>;
-  /** Source references in those sections (`CTX-13`), heading -> pointer key -> its sources, as the plan file holds
-   *  them. In the bulk feed beside the sections they explain, unlike an item's, which come with its body. */
-  context_references?: Record<string, Record<string, { source: string; detail: string; text: string; at: string; retired?: string }[]>>;
+  /** The ref of the item holding the project's protocol (`CTX-19.2`). */
+  protocol?: string;
   /** The `areas` rows: a name and maybe a description, for the areas that have one (`VIEW-49`). */
   areas?: { key: string; name: string; description?: string }[];
 }
@@ -318,8 +315,8 @@ export interface ProjectPlan {
   /** Metric summaries by item ref. Project-level readings are under the empty key, which nothing renders
    *  yet - the detail pane is per-item, and a home for those is the standalone view METRIC-4 is unsure about. */
   metrics: Map<string, MetricSummary[]>;
-  /** The project's context sections (`VIEW-30`), `protocol` first and the rest in the project's own order. */
-  context: ContextSection[];
+  /** The project's context items (`CTX-19.2`), the protocol first and the rest by ref, for the context pane. */
+  context: ContextEntry[];
   /** Its plan file relative to the repo (`packages/cloud/attraverso.yaml`), or null where there is no file. */
   file: string | null;
   /** Each area's name and description, by key, where the plan records them (`VIEW-49`). Most areas have none,
@@ -330,28 +327,25 @@ export interface ProjectPlan {
   areaOrder: string[];
 }
 
-export interface ContextSection {
-  heading: string;
-  content: string;
-  /** The live sources behind the section's pointers (`CTX-13`). */
-  references: ItemReference[];
+/** A context item as the context pane lists it (`CTX-19.2`): what the project knows rather than has to do. */
+export interface ContextEntry {
+  ref: string;
+  title: string;
+  /** How deep it nests, from its ref, so the pane can indent it as a tree. */
+  depth: number;
+  /** Whether it is the project's protocol, which leads the list as `get_project` leads with it. */
+  protocol: boolean;
 }
 
 /**
- * The sections in reading order: `protocol` first, as the context pack puts it (`CTX-9` makes it the one read
- * every session), then the rest as the project ordered them. Not special-cased out: it is a section like any
- * other, it just leads.
+ * The context items in reading order: the protocol first, as the context pack puts it (`CTX-9` makes it the one
+ * read every session), then the rest by ref, the order the plan holds them in.
  */
-export const orderSections = (context: Record<string, string>, references: StoreProject["context_references"] = {}): ContextSection[] =>
-  Object.entries(context)
-    .map(([heading, content]) => ({
-      heading,
-      content,
-      references: Object.entries(references[heading] ?? {}).flatMap(([key, rows]) =>
-        rows.filter((row) => row.retired === undefined).map((row) => ({ key, source: row.source, detail: row.detail, text: row.text, at: row.at })),
-      ),
-    }))
-    .sort((a, b) => Number(b.heading === "protocol") - Number(a.heading === "protocol"));
+export const contextEntries = (items: readonly { ref: string; title: string; status: string }[], protocol?: string): ContextEntry[] =>
+  items
+    .filter((item) => item.status === "context")
+    .map((item) => ({ ref: item.ref, title: item.title, depth: item.ref.split(".").length - 1, protocol: item.ref === protocol }))
+    .sort((a, b) => Number(b.protocol) - Number(a.protocol));
 
 /** Every project in the served store. The viewer holds them all and switches between them client-side, because
  *  they all belong to the same person: one viewer left open, not one per project. */
@@ -419,7 +413,7 @@ export async function fetchPlan(): Promise<Plan> {
         }),
       ),
       metrics: groupBy(metrics?.[project.key] ?? [], (m) => m.ref ?? ""),
-      context: orderSections(project.context ?? {}, project.context_references),
+      context: contextEntries(project.items, project.protocol),
       file: files?.[project.key] ?? null,
       areaInfo: Object.fromEntries((project.areas ?? []).map((area) => [area.key, { name: area.name, description: area.description }])),
       areaOrder: areasOldestFirst(project.items),

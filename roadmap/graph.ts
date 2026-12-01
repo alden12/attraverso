@@ -11,7 +11,6 @@ export interface ItemNodeData extends Record<string, unknown> {
   colour: string;
   statusColour: string;
   selected: boolean;
-  dimmed: boolean;
   /** This ticket has a dependency edge not drawn at rest (a filtered-out or satisfied cross-group link), so its
    *  handle carries a hint: `In` on the target (left) side, `Out` on the source (right) side. */
   hiddenLinkIn: boolean;
@@ -27,7 +26,6 @@ export interface TicketNodeData extends Record<string, unknown> {
   statusColour: string;
   count: number;
   selected: boolean;
-  dimmed: boolean;
   hiddenLinkIn: boolean;
   hiddenLinkOut: boolean;
 }
@@ -61,7 +59,6 @@ export type AreaNode = Node<AreaNodeData, "area">;
 export interface GhostNodeData extends Record<string, unknown> {
   project: string;
   ref: string;
-  dimmed: boolean;
 }
 export type GhostNode = Node<GhostNodeData, "ghost">;
 
@@ -786,7 +783,7 @@ function orderAreasByLinkage(built: BuiltArea[], items: RoadmapItem[]): BuiltAre
  * With no memory (a first open, or a reset) the starting frame is the dependency flow inside a box and the
  * skyline-packed area boxes, with dependency-linked areas ordered adjacent. Dependency edges are drawn at the
  * ticket level and flow forward (dep -> dependent). `colourMode` chooses the item hue; `selectedId` drives the
- * selection glow, neighbour highlight, and dimming.
+ * selection glow and the lit edges.
  *
  * The layout always covers the FULL item set; filtering marks nodes `hidden` (via `hiddenIds`) rather than
  * removing them, so a filter change never re-flows the map - visible nodes keep their exact positions.
@@ -818,28 +815,9 @@ export function buildGraph(
     if (!visibleIds.has(link.dependent)) continue;
     dependentsByGhost.set(link.ghostId, [...(dependentsByGhost.get(link.ghostId) ?? []), link.dependent]);
   }
-  const ghostEdges = [...dependentsByGhost].flatMap(([ghostId, dependents]) =>
-    dependents.map((dependent) => ({ source: ghostId, target: dependent })),
-  );
 
-  // What a selection leaves lit: the selection itself, what it links to, and every box holding any of those.
-  // Placeholders join it, or selecting an item would dim everything except the one edge leaving the graph,
-  // which is the opposite of what selection is for. The selection is added in its own right rather than
-  // arriving as an edge's endpoint, because an item with no dependencies has no edges, and it used to dim along
-  // with everything else (`VIEW-35`). And the boxes, because a box is a node too: left out, the box framing the
-  // selection greyed out around the very cards it was showing.
-  const parentOf = new Map(items.map((item) => [item.id, item.parent]));
-  const neighbours = selectedId
-    ? new Set(
-        [selectedId, ...[...depEdges, ...ghostEdges].filter((edge) => edge.source === selectedId || edge.target === selectedId).flatMap((edge) => [edge.source, edge.target])].flatMap(
-          (id) => {
-            const lit = [id];
-            for (let parent = parentOf.get(id); parent; parent = parentOf.get(parent)) lit.push(parent);
-            return lit;
-          },
-        ),
-      )
-    : null;
+  // A selection marks its own card and lights its edges, and dims nothing else (VIEW-76): with the rest faded, it
+  // was hard to read anything but the selection while an item was open, which is most of the time spent here.
 
   // A ticket carries a "hidden connection" hint on a handle when it has an edge not drawn at rest - because the
   // other end is filtered out (`hiddenIds`), or because it is a satisfied cross-group link (its source is done,
@@ -863,7 +841,6 @@ export function buildGraph(
     colour: hueOf(item),
     statusColour: STATUSES[item.status]?.colour ?? "#94a3b8",
     selected: item.id === selectedId,
-    dimmed: neighbours ? !neighbours.has(item.id) : false,
     hiddenLinkIn: hiddenLinkIn.has(item.id),
     hiddenLinkOut: hiddenLinkOut.has(item.id),
   });
@@ -939,7 +916,7 @@ export function buildGraph(
           position: { x: PAD_X, y: AREA_PAD_TOP + index * (GHOST_HEIGHT + GHOST_GAP) },
           // Hidden with the last item that referenced it, matching the rule for an area box.
           hidden: (dependentsByGhost.get(ghostId) ?? []).every((id) => hiddenIds.has(id)),
-          data: { project, ref, dimmed: neighbours ? !neighbours.has(ghostId) : false },
+          data: { project, ref },
           style: { width: ITEM_WIDTH, height: GHOST_HEIGHT },
           zIndex: 3,
         } satisfies GhostNode;
@@ -1113,7 +1090,7 @@ export function buildEdges(
           stroke: lit ? "#cbd5e1" : "#7c8aa0",
           strokeWidth: lit ? 2.5 : 1.2,
           strokeDasharray: "6 5",
-          opacity: lit ? 1 : selectedId ? 0.08 : 0.4,
+          opacity: lit ? 1 : 0.4, // a selection lights its own edges, and leaves the rest as they were (VIEW-76)
         },
       };
     });
@@ -1145,7 +1122,7 @@ export function buildEdges(
             stroke: lit ? hueOf(item) : "#7c8aa0",
             strokeWidth: lit ? 2.5 : crossArea ? 1.2 : 1.5,
             strokeDasharray: crossArea ? "6 5" : undefined, // dashed: reads at a glance as a cross-group link
-            opacity: lit ? 1 : selectedId ? (crossArea ? 0.08 : 0.12) : crossArea ? 0.4 : 0.6,
+            opacity: lit ? 1 : crossArea ? 0.4 : 0.6,
           },
         };
       }),

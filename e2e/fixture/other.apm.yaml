@@ -3,9 +3,9 @@ projects:
     name: The other half
     type: software
     status: active
-    id: 01a1e12c-17bb-741f-8d9e-feb974fdc486
-    created_at: 2026-11-15T21:45:25.691Z
-    updated_at: 2026-11-15T21:45:25.691Z
+    id: 01a233c5-762b-70ca-afaa-ce82363401f8
+    created_at: 2026-12-01T22:41:48.587Z
+    updated_at: 2026-12-01T22:41:48.587Z
     areas: []
     items:
       - ref: OPS-1
@@ -13,14 +13,14 @@ projects:
         title: Host the server
         status: to-do
         sort_path: "000001"
-        id: 01a1e12c-17c3-754f-8a1b-31d2bbfa9c39
-        created_at: 2026-11-15T21:45:25.699Z
-        updated_at: 2026-11-15T21:45:25.699Z
+        id: 01a233c5-762f-7585-bf4f-7390ea55adba
+        created_at: 2026-12-01T22:41:48.591Z
+        updated_at: 2026-12-01T22:41:48.591Z
       - ref: OPS-2
         area: OPS
         title: Sign people in
         status: to-do
         sort_path: "000002"
-        id: 01a1e12c-17d3-74f2-83ac-af7ae0fcb280
-        created_at: 2026-11-15T21:45:25.715Z
-        updated_at: 2026-11-15T21:45:25.715Z
+        id: 01a233c5-7636-7377-a913-e914663c3561
+        created_at: 2026-12-01T22:41:48.598Z
+        updated_at: 2026-12-01T22:41:48.598Z

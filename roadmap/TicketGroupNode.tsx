@@ -5,13 +5,12 @@ import type { TicketNode } from "./graph";
 /** A parent ticket: a titled box (id + status glyph + title) that frames its sub-tickets. Selectable like a
  *  leaf card (opens its doc block), and shows the selection glow / dimming. */
 export function TicketGroupNode({ data }: NodeProps<TicketNode>) {
-  const { item, colour, statusColour, count, selected, dimmed, hiddenLinkIn, hiddenLinkOut } = data;
+  const { item, colour, statusColour, count, selected, hiddenLinkIn, hiddenLinkOut } = data;
   const status = STATUSES[item.status];
   return (
     <div
       className="ticket-box"
       data-selected={selected}
-      data-dimmed={dimmed}
       style={{ "--area": colour } as React.CSSProperties}
     >
       <NodeResizer

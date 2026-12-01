@@ -175,8 +175,10 @@ test.describe("the served store", () => {
 
   test("zooms to an area from the view menu, showing it first if it was hidden (VIEW-36)", async ({ page }) => {
     await expect(page.locator(".item-node").first()).toBeVisible();
-    const canvas = (await page.locator(".react-flow").boundingBox())!;
+    // The canvas as it is when measured: the settings pane docks beside it (VIEW-76), so it is narrower once that
+    // is open, and centred means centred in what is visible.
     const offCentre = async () => {
+      const canvas = (await page.locator(".react-flow").boundingBox())!;
       const frame = await page.locator('.react-flow__node[data-id="area:PLAT"]').boundingBox();
       if (frame === null) return Infinity;
       return Math.round(Math.abs(frame.x + frame.width / 2 - (canvas.x + canvas.width / 2)) + Math.abs(frame.y + frame.height / 2 - (canvas.y + canvas.height / 2)));
@@ -247,12 +249,13 @@ test.describe("the served store", () => {
     await expect(page.locator("aside.detail .detail__id")).toHaveText(open[0]!.ref);
   });
 
-  test("floats the pane only as tall as it needs, and remembers a width dragged by its edge (VIEW-50)", async ({ page }) => {
+  test("docks the pane beside the graph, and remembers a width dragged by its edge (VIEW-50, VIEW-76)", async ({ page }) => {
     await page.locator(".item-node", { hasText: "DATA-1" }).first().click();
     await expect(page.locator(".detail__doc")).toContainText("Drizzle ORM over");
     const pane = page.locator(".pane");
+    // Beside the graph, not over it: the canvas ends where the pane begins, so nothing hides under it.
     const canvas = (await page.locator(".graph").boundingBox())!;
-    expect((await pane.boundingBox())!.height).toBeLessThan(canvas.height - 100); // the graph below it stays in view
+    expect(Math.abs(canvas.x + canvas.width - (await pane.boundingBox())!.x)).toBeLessThan(2);
 
     const handle = (await page.locator(".pane__resize").boundingBox())!;
     const before = (await pane.boundingBox())!.width;
@@ -1029,22 +1032,22 @@ test.describe("the project's context sections (VIEW-30)", () => {
   const button = (page: Page) => page.locator(".topbar .toolbtn", { hasText: "context" });
   const pane = (page: Page) => page.locator('aside.detail[aria-label="Context"]');
 
-  test("lists the headings, protocol first, and opens one in the pane with a link to it", async ({ page }) => {
+  test("lists the context items, protocol first, and opens one as the item it is (CTX-19.2)", async ({ page }) => {
     await expect(button(page)).toBeEnabled();
     await button(page).click();
-    await expect(pane(page).locator(".context__item")).toHaveText(["protocol", "Goals"]);
+    await expect(pane(page).locator(".context__item")).toHaveText(["ABOUT-2 How to work on this project", "ABOUT-1 Goals"]);
 
     await pane(page).locator(".context__item", { hasText: "Goals" }).click();
-    await expect(pane(page).locator(".detail__title")).toHaveText("Goals");
-    await expect(pane(page).locator(".detail__doc strong")).toHaveText("demo"); // rendered as markdown
-    expect(decodeURIComponent(new URL(page.url()).hash)).toBe("#demo/context:Goals");
+    const item = page.locator("aside.detail");
+    await expect(item.locator(".detail__title")).toHaveText("Goals");
+    await expect(item.locator(".detail__doc strong")).toHaveText("demo"); // rendered as markdown
+    await expect(item.locator(".detail__id")).toHaveText("ABOUT-1");
+  });
 
-    // The link opens the same section on its own.
-    await page.reload();
-    await expect(pane(page).locator(".detail__title")).toHaveText("Goals");
-
-    await pane(page).getByRole("button", { name: "Back to Context" }).click();
-    await expect(pane(page).locator(".context__item")).toHaveCount(2);
+  test("opens an old section link as the context item it became, and tidies the address", async ({ page }) => {
+    await page.goto("/#demo/context:Goals");
+    await expect(page.locator("aside.detail .detail__title")).toHaveText("Goals");
+    await expect.poll(() => decodeURIComponent(new URL(page.url()).hash)).not.toContain("context:");
   });
 
   test("shares the pane with items: opening one closes the other", async ({ page }) => {
@@ -1100,11 +1103,12 @@ test.describe("searching the plan (VIEW-25)", () => {
     await expect(page.locator("aside.detail .detail__title")).toHaveText("Scaffold the repo");
   });
 
-  test("opens a context section from a hit in it", async ({ page }) => {
+  test("opens a context item from a hit in it", async ({ page }) => {
     await page.keyboard.press("/");
     await box(page).fill("demo pla");
     await hits(page).filter({ hasText: "Goals" }).first().click();
-    await expect(page.locator('aside.detail[aria-label="Context"] .detail__title')).toHaveText("Goals");
+    // A context item is an item (CTX-19.2), so its hit opens it in the item pane like any other.
+    await expect(page.locator("aside.detail .detail__title")).toHaveText("Goals");
   });
 });
 
@@ -1299,7 +1303,7 @@ test.describe("source references in the pane (CTX-13)", () => {
     await expect(first).toBeFocused();
   });
 
-  test("shows a context section's references the same way", async ({ page }) => {
+  test("shows a context item's references the same way, from an old section link too", async ({ page }) => {
     await page.addInitScript(() => window.localStorage.clear());
     await page.goto("/#demo/context:Goals");
     const doc = page.locator(".detail__doc");

@@ -14,9 +14,9 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { GhostNode } from "./graph";
 
 export function GhostNodeView({ data }: NodeProps<GhostNode>) {
-  const { project, ref, dimmed } = data;
+  const { project, ref } = data;
   return (
-    <div className="ghost-node" data-dimmed={dimmed} title={`${ref} lives in the ${project} project, which is not open here`}>
+    <div className="ghost-node" title={`${ref} lives in the ${project} project, which is not open here`}>
       <span className="ghost-node__ref">{ref}</span>
       <Handle type="source" position={Position.Right} />
     </div>

@@ -1120,9 +1120,6 @@ a.toolbtn {
     0 0 0 1px var(--area),
     0 6px 22px rgba(0, 0, 0, 0.45);
 }
-.ticket-box[data-dimmed="true"] {
-  opacity: 0.34;
-}
 .ticket-box__title {
   display: flex;
   align-items: center;
@@ -1171,9 +1168,6 @@ a.toolbtn {
   box-shadow:
     0 0 0 1px var(--area),
     0 6px 22px rgba(0, 0, 0, 0.45);
-}
-.item-node[data-dimmed="true"] {
-  opacity: 0.32;
 }
 .item-node__rail {
   width: 4px;
@@ -1672,9 +1666,6 @@ a.toolbtn {
   font-variant-numeric: tabular-nums;
   cursor: default;
 }
-.ghost-node[data-dimmed="true"] {
-  opacity: 0.35;
-}
 .ghost-node__ref {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2005,10 +1996,9 @@ a.toolbtn {
     padding-inline: 7px;
   }
 }
-/* On the board and the calendar the pane docks to the right (VIEW-46) rather than floating: the board scrolls both ways, and a pane
-   over it hid whatever scrolled underneath, with no way to see past it. Docked, the board narrows beside it. A phone
-   keeps the floating pane, which has no room to share either way. A package's page docks it too, whatever the view
-   under it (`data-docked` in App.tsx), so the page sits beside the pane rather than under it. */
+/* On a wide screen the pane docks to the right (VIEW-46, VIEW-76) rather than floating, in every view: a pane over
+   the board hid whatever scrolled underneath, and over the graph it hid part of the canvas the camera then had to
+   allow for. Docked, the view narrows beside it. A phone keeps the floating pane, which has no room to share. */
 @media (min-width: 701px) {
   .body[data-docked="true"] .pane {
     position: relative;

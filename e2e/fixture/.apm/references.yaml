@@ -1,26 +1,25 @@
 demo:
   items:
+    ABOUT-1:
+      gl1:
+        - source: docs
+          detail: e2e/fixture/build.ts
+          text: One section of prose, so the pane has markdown to show
+          id: 01a233c5-7682-7219-bb64-4731c14416a1
+          at: 2026-12-01T22:41:48.673Z
+          actor: fixture
     PLAT-1:
       nv1:
         - source: user
           detail: we are on node 20
           text: The node version is 20
-          id: 01a1e12c-17df-704f-bd55-b4679162f13b
-          at: 2026-11-15T21:45:25.727Z
+          id: 01a233c5-763e-74cc-9dda-ddd350d21ebe
+          at: 2026-12-01T22:41:48.603Z
           actor: fixture
       ts1:
         - source: docs
           detail: package.json
           text: A TypeScript project with vite, vitest and one `verify`
-          id: 01a1e12c-17df-704f-bd55-b178ae2b71cb
-          at: 2026-11-15T21:45:25.727Z
-          actor: fixture
-  context:
-    Goals:
-      gl1:
-        - source: docs
-          detail: e2e/fixture/build.ts
-          text: One section of prose, so the pane has markdown to show
-          id: 01a1e12c-1862-77e8-8b90-628cb3f25fbe
-          at: 2026-11-15T21:45:25.858Z
+          id: 01a233c5-763e-74cc-9dda-d8fed560af00
+          at: 2026-12-01T22:41:48.603Z
           actor: fixture
