@@ -3,8 +3,8 @@ import { STATUSES } from "../scripts/tickets";
 import type { ItemNode } from "./graph";
 
 /** One roadmap item as a card: a hued rail (the primary colour - status or area), the id + status glyph
- *  (always in the status hue), and the title (struck through for a done item). Selected nodes glow; nodes
- *  unrelated to the selection dim back. */
+ *  (always in the status hue), and the title (struck through for a done item). A selected node glows; nothing
+ *  else changes, since the pane beside the graph is what shows the selection's neighbours. */
 export function ItemNodeView({ data }: NodeProps<ItemNode>) {
   const { item, colour, statusColour, selected, hiddenLinkIn, hiddenLinkOut } = data;
   const status = STATUSES[item.status];

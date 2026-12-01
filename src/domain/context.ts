@@ -11,7 +11,8 @@
  * context item's title:
  *
  * - **Reading by title refuses an ambiguous one** rather than picking: titles are not unique the way headings were,
- *   and returning the wrong item's prose would be worse than an error naming both. A ref works too.
+ *   and returning the wrong item's prose would be worse than an error naming both. A ref works too, and writing to
+ *   a ref that is not a live context item is refused rather than taken for a new title.
  * - **`protocol` still names the protocol**, whatever its title, because that is how every session has asked for it.
  *   The protocol is found through `projects.protocol_item_id`, not by a reserved title or area.
  * - **Writing a title nobody has creates the item in `ABOUT`** (`CONTEXT_AREA`), the default home for project-wide
@@ -21,13 +22,13 @@
  */
 import { and, asc, eq, isNull } from "drizzle-orm";
 import type { Database } from "../db/client";
-import { maybeOne } from "../db/rows";
+import { maybeOne, one } from "../db/rows";
 import { items, projects } from "../db/schema";
 import { isRef } from "../../scripts/tickets";
 import { CONTEXT_AREA, PROTOCOL_HEADING, PROTOCOL_TITLE } from "../serialise/contextItems";
 import type { OwnedProjectId } from "./owned";
-import type { Actor } from "./events";
-import { createItem, deleteItem, editItem, type Item } from "./items";
+import { mutate, type Actor } from "./events";
+import { createItem, deleteItem, editItem, insertItem, type CreatedItem, type Item, type NewItem } from "./items";
 import type { AddedSource, ReferenceChange, SourcesInput } from "./references";
 
 export { CONTEXT_AREA, PROTOCOL_HEADING, PROTOCOL_TITLE };
@@ -109,11 +110,32 @@ export async function setSection(db: Database, input: SetSection, actor: Actor):
     const edited = await editItem(db, { projectId: input.projectId, ref: existing.ref, body: input.content, sources: input.sources }, actor);
     return { ...asSection(edited), referenceChanges: edited.referenceChanges, addedSources: edited.addedSources, clearedSources: edited.clearedSources };
   }
-  // A new protocol is a new project's, seeded by `createProject`, which then points the project at it.
-  const title = input.heading === PROTOCOL_HEADING ? PROTOCOL_TITLE : input.heading;
-  const created = await createItem(db, { projectId: input.projectId, area: CONTEXT_AREA, title, body: input.content, status: "context", sources: input.sources }, actor);
-  if (input.heading === PROTOCOL_HEADING) await db.update(projects).set({ protocolItemId: created.id }).where(eq(projects.id, input.projectId));
+  // A ref names an item that exists, so one that resolves to nothing is a mistake (a ticket's ref, a typo, a context
+  // item renamed since it was read), never a title: creating `ABOUT-n` titled "MCP-3" would answer it with a
+  // duplicate and a success message.
+  if (isRef(input.heading)) throw new Error(`no context item ${input.heading}: set_context edits a context item by its ref, and creates one only by title`);
+  const fields = { projectId: input.projectId, area: CONTEXT_AREA, body: input.content, status: "context", sources: input.sources };
+  const created =
+    input.heading === PROTOCOL_HEADING
+      ? await createProtocol(db, { ...fields, title: PROTOCOL_TITLE }, actor)
+      : await createItem(db, { ...fields, title: input.heading }, actor);
   return { ...asSection(created), referenceChanges: [], addedSources: created.addedSources, clearedSources: created.clearedSources };
+}
+
+/**
+ * Create the protocol item and point the project at it, in one transaction with an event for each: a protocol
+ * item nothing points at is invisible to `get_project`, and the next write of `protocol` would create a second
+ * one. That matters most against server Postgres, where no rebuild from the file would ever repair it. A new
+ * project's, seeded by `createProjectWithDefaults`, or one whose protocol was deleted by hand in the file.
+ */
+async function createProtocol(db: Database, input: NewItem, actor: Actor): Promise<CreatedItem> {
+  return mutate(db, actor, async (tx) => {
+    const { result, event } = await insertItem(tx, input, actor);
+    const before = one(await tx.select({ protocolItemId: projects.protocolItemId }).from(projects).where(eq(projects.id, input.projectId)));
+    await tx.update(projects).set({ protocolItemId: result.id }).where(eq(projects.id, input.projectId));
+    const pointer = { projectId: input.projectId, entityType: "project", entityId: input.projectId, kind: "protocol-changed", before, after: { protocolItemId: result.id } };
+    return { result, event: [event, pointer] };
+  });
 }
 
 /** Delete one by title, as `delete_item` would (the protocol is refused there). Throws if there is no such item. */

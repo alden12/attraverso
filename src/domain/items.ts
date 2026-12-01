@@ -11,7 +11,7 @@ import { sortPath, timestamp } from "../db/ids";
 import { one, maybeOne } from "../db/rows";
 import { dependencies, items, projects } from "../db/schema";
 import type { OwnedProjectId } from "./owned";
-import { mutate, type Actor } from "./events";
+import { mutate, type Actor, type EventInput } from "./events";
 import { dependencyRefs, setDependencies } from "./dependencies";
 import { listComments, type Comment } from "./comments";
 import { addSources, liveSources, NO_SOURCES, referenceChanges, retireRemovedPointers, type AddedSource, type ReferenceChange, type SourcesInput } from "./references";
@@ -143,32 +143,41 @@ export interface NewItem {
   sources?: SourcesInput;
 }
 
-export async function createItem(db: Database, input: NewItem, actor: Actor): Promise<Item & { addedSources: AddedSource[]; clearedSources: string[] }> {
+export type CreatedItem = Item & { addedSources: AddedSource[]; clearedSources: string[] };
+
+export async function createItem(db: Database, input: NewItem, actor: Actor): Promise<CreatedItem> {
+  return mutate(db, actor, (tx) => insertItem(tx, input, actor));
+}
+
+/**
+ * `createItem`'s body, inside a transaction someone else opened: the item and the event to record, for a domain
+ * operation that creates an item as one step of something larger and must commit it with the rest (the protocol,
+ * whose project pointer is set in the same transaction). Everything else calls `createItem`.
+ */
+export async function insertItem(tx: Tx, input: NewItem, actor: Actor): Promise<{ result: CreatedItem; event: Omit<EventInput, "actor"> }> {
   const status = input.status ?? "to-do";
   assertStatus(status);
   const startOn = input.start ?? null;
   const dueOn = input.due ?? null;
   assertDates(startOn, dueOn);
-  return mutate(db, actor, async (tx) => {
-    const { ref, path, area, parentId } = await allocate(tx, input.projectId, input);
-    const item = one(
-      await tx
-        .insert(items)
-        // Pointers are stored bare (`CTX-13`): an expanded `[ref k: ...]` copied from a reply is display, not data.
-        .values({ projectId: input.projectId, ref, areaKey: area, sortPath: path, parentId, title: input.title, body: input.body === undefined ? null : bareForm(input.body), status, startOn, dueOn })
-        .returning(),
-    );
-    // After the insert, so a pair of tickets created together can reference each other and so the cycle check
-    // sees the finished row rather than a graph the new item is not in yet.
-    if (input.deps && input.deps.length > 0) await setDependencies(tx, item, input.deps);
-    const { added: addedSources, cleared: clearedSources } =
-      input.sources === undefined ? NO_SOURCES : await addSources(tx, input.projectId, { itemId: item.id }, item.body ?? "", input.sources, actor);
-    // The sources ride in the event, as `retiredReferences` does on an edit, so the audit trail has them (`CTX-13`).
-    return {
-      result: { ...item, addedSources, clearedSources },
-      event: { projectId: input.projectId, entityType: "item", entityId: item.id, kind: "created", after: addedSources.length > 0 ? { ...item, addedSources } : item },
-    };
-  });
+  const { ref, path, area, parentId } = await allocate(tx, input.projectId, input);
+  const item = one(
+    await tx
+      .insert(items)
+      // Pointers are stored bare (`CTX-13`): an expanded `[ref k: ...]` copied from a reply is display, not data.
+      .values({ projectId: input.projectId, ref, areaKey: area, sortPath: path, parentId, title: input.title, body: input.body === undefined ? null : bareForm(input.body), status, startOn, dueOn })
+      .returning(),
+  );
+  // After the insert, so a pair of tickets created together can reference each other and so the cycle check
+  // sees the finished row rather than a graph the new item is not in yet.
+  if (input.deps && input.deps.length > 0) await setDependencies(tx, item, input.deps);
+  const { added: addedSources, cleared: clearedSources } =
+    input.sources === undefined ? NO_SOURCES : await addSources(tx, input.projectId, { itemId: item.id }, item.body ?? "", input.sources, actor);
+  // The sources ride in the event, as `retiredReferences` does on an edit, so the audit trail has them (`CTX-13`).
+  return {
+    result: { ...item, addedSources, clearedSources },
+    event: { projectId: input.projectId, entityType: "item", entityId: item.id, kind: "created", after: addedSources.length > 0 ? { ...item, addedSources } : item },
+  };
 }
 
 export interface ItemFilter {

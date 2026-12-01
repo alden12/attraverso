@@ -352,7 +352,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   );
   // An empty next list has nothing to show, so asking for it shows nothing rather than an empty pane.
   // The board shows the agreed order as its first lane, so the pane would only repeat it there. Over a package's page
-  // it opens as context and settings do, docked beside the page, unless it is the board's suppressed one (`showPage`).
+  // it opens docked beside the page as any pane does, unless it is the board's suppressed one (`showPage`).
   const onBoard = view === "board" && pageShown === null;
   const nextSuppressed = onBoard || (pageShown !== null && nextHiddenByBoard);
   const listPane = listShown === "next" && (next.length === 0 || nextSuppressed) ? null : listShown;
@@ -774,7 +774,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
    * A search hit, picked (VIEW-25). An item - or a comment, which picks the item it is about - is selected where
    * it sits and panned to, so its dependencies and its box stay in view: the graph's value is the structure
    * around a node. A hit the filters hide brings back its status and its area rather than doing nothing, since
-   * someone who picked it wants to see it. A context section opens in the pane.
+   * someone who picked it wants to see it.
    */
   const pickHit = (hit: SearchHit) => {
     const item = hit.ref === null ? undefined : items.find((candidate) => candidate.id === hit.ref);
@@ -1253,11 +1253,11 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
         )}
       </header>
 
-      {/* The pane docks on a wide screen, in every view (see `.body[data-docked]` in the styles): the view narrows
+      {/* The pane docks on a wide screen, in every view (see `.body .pane` in the styles): the view narrows
           beside it rather than hiding under it. The graph floated it until VIEW-76, which only helped a pane short
           enough to leave canvas showing beside it, rarely the case, and made every camera move allow for a pane
           over part of the canvas (VIEW-69); docked, the canvas is just the part you can see. */}
-      <div className="body" data-pane={paneOpen ? "open" : undefined} data-docked="true">
+      <div className="body" data-pane={paneOpen ? "open" : undefined}>
         <div className="graph">
           {/* Each package page opened so far, over the view: the one shown, and the rest hidden rather than unmounted,
               so a page keeps its place while a view shows (VIEW-74.1). The view stays mounted underneath for the same
@@ -1511,8 +1511,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
           )}
         </div>
 
-        {/* The pane floats over the canvas's top right rather than taking a column of its own, and is only as tall
-            as what it holds, so a short one (the next list, an area) leaves the graph below it in view. */}
+        {/* The pane docks beside the view on a wide screen and floats over it on a phone, which has no room to
+            share; floating, it is only as tall as what it holds, so a short one leaves the view below it showing. */}
         {paneOpen && (
           <div className="pane" ref={paneRef} style={{ width: paneWidth }}>
             <div className="pane__resize" onPointerDown={startResize} title="Drag to resize" aria-hidden="true" />

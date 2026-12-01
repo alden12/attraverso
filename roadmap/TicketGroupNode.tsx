@@ -3,7 +3,7 @@ import { STATUSES } from "../scripts/tickets";
 import type { TicketNode } from "./graph";
 
 /** A parent ticket: a titled box (id + status glyph + title) that frames its sub-tickets. Selectable like a
- *  leaf card (opens its doc block), and shows the selection glow / dimming. */
+ *  leaf card (opens its doc block), and glows when selected. */
 export function TicketGroupNode({ data }: NodeProps<TicketNode>) {
   const { item, colour, statusColour, count, selected, hiddenLinkIn, hiddenLinkOut } = data;
   const status = STATUSES[item.status];

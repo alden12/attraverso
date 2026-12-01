@@ -37,7 +37,7 @@
  * never fires, so everything that matters is written when it happens.
  */
 import { and, asc, eq, isNull, notInArray } from "drizzle-orm";
-import { CLOSED_STATUSES } from "../../scripts/tickets";
+import { CLOSED_STATUSES, parentRef } from "../../scripts/tickets";
 import type { Database } from "../db/client";
 import { maybeOne } from "../db/rows";
 import { items, projects } from "../db/schema";
@@ -95,12 +95,22 @@ export interface ContextPack {
   project: { key: string; name: string; type: string; direction: string | null };
   /** The protocol item, its body in full (`CTX-19.2`). Null for a project that has none. */
   protocol: { ref: string; title: string; content: string } | null;
-  /** Every *other* context item, named only, as a tree (`depth` from its ref). A table of contents, read with
-   *  `get_item`. */
+  /** Every *other* context item, named only, as a tree. A table of contents, read with `get_item`. `depth` counts
+   *  the item's ancestors that are listed here too, not the dots in its ref: context nests freely under open work,
+   *  and an `MCP-3.1` whose `MCP-3` is a ticket indented by its ref would sit under whatever context item happened
+   *  to be listed above it, reading as that one's child. */
   contextItems: { ref: string; title: string; depth: number }[];
   board: PackBoard;
   /** What the pack deliberately does not carry, so the reply can name it and say how to reach it. */
   held: { sections: number; comments: number };
+}
+
+/** How many of a ref's ancestors are in `listed`: its depth in a tree drawn of those refs alone. Listed in ref order,
+ *  each counted ancestor is above it, so the indent always lands under a real parent. */
+function listedAncestors(ref: string, listed: ReadonlySet<string>): number {
+  let depth = 0;
+  for (let up = parentRef(ref); up !== null; up = parentRef(up)) if (listed.has(up)) depth++;
+  return depth;
 }
 
 export async function resumeProject(db: Database, projectId: OwnedProjectId): Promise<ContextPack> {
@@ -109,6 +119,7 @@ export async function resumeProject(db: Database, projectId: OwnedProjectId): Pr
 
   const protocol = await protocolItem(db, projectId);
   const rest = (await listSections(db, projectId)).filter((s) => s.id !== protocol?.id);
+  const listed = new Set(rest.map((s) => s.ref));
   // Open = not done or `context` (`CLOSED_STATUSES`), not soft-deleted. Ordered like the board (area, then
   // sort_path), which is the same order `list_items` returns - the pack and the tool must not disagree about
   // what the board is.
@@ -126,7 +137,7 @@ export async function resumeProject(db: Database, projectId: OwnedProjectId): Pr
   return {
     project: { key: project.key, name: project.name, type: project.type, direction: project.direction },
     protocol: protocol === null ? null : { ref: protocol.ref, title: protocol.title, content: protocol.body ?? "" },
-    contextItems: rest.map((s) => ({ ref: s.ref, title: s.heading, depth: s.ref.split(".").length - 1 })),
+    contextItems: rest.map((s) => ({ ref: s.ref, title: s.heading, depth: listedAncestors(s.ref, listed) })),
     board: open.length <= FULL_BOARD_LIMIT ? { kind: "full", items: open } : await trimBoard(db, projectId, open),
     // A count, not the rows: it is one integer that turns "nothing is shown" into "31 comments are not shown,
     // here is the tool". Cheap enough to run on the first call of every session.

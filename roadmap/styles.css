@@ -1272,10 +1272,11 @@ a.toolbtn {
 }
 
 /* Detail panel -------------------------------------------------------------- */
-/* The pane floats over the canvas's top right (VIEW-50), only as tall as what it holds, so a short one leaves the
-   graph below it in view; a long one stops short of the bottom and scrolls. Its width is dragged by the left edge
-   and set inline. Never wider than the screen: on a phone a fixed width pushed the close button out of reach. The
-   phone's real shape for it is a bottom sheet (VIEW-38.3). */
+/* The pane as it floats over the canvas's top right on a phone (VIEW-50; a wide screen docks it, see `.body .pane`
+   below), only as tall as what it holds, so a short one leaves the graph below it in view; a long one stops short
+   of the bottom and scrolls. Its width is dragged by the left edge and set inline. Never wider than the screen: on
+   a phone a fixed width pushed the close button out of reach. The phone's real shape for it is a bottom sheet
+   (VIEW-38.3). */
 .pane {
   position: absolute;
   z-index: 20;
@@ -2020,7 +2021,7 @@ a.toolbtn {
    the board hid whatever scrolled underneath, and over the graph it hid part of the canvas the camera then had to
    allow for. Docked, the view narrows beside it. A phone keeps the floating pane, which has no room to share. */
 @media (min-width: 701px) {
-  .body[data-docked="true"] .pane {
+  .body .pane {
     position: relative;
     top: auto;
     right: auto;

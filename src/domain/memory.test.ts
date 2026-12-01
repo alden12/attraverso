@@ -88,6 +88,38 @@ describe("context items through the section interface (CTX-19.2)", () => {
     await expect(deleteSection(db, p.id, PROTOCOL_HEADING, ACTOR)).rejects.toThrow(/protocol, which can't be deleted/);
     await close();
   });
+
+  it("points the project at a new protocol in the item's own transaction, and logs that it did", async () => {
+    // Against server Postgres nothing rebuilds the pointer from the file, so an item committed without it would be
+    // a protocol `get_project` never shows, and the next write of `protocol` would make a second one.
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    const created = await setSection(db, { projectId: p.id, heading: PROTOCOL_HEADING, content: "open with get_project" }, ACTOR);
+    const log = await db.select().from(events).where(eq(events.projectId, p.id));
+    const pointer = log.find((e) => e.kind === "protocol-changed");
+    expect(pointer).toMatchObject({ entityType: "project", entityId: p.id });
+    expect(JSON.parse(pointer!.after!)).toEqual({ protocolItemId: created.id });
+    // One operation: the item's creation and the pointer share its transaction, so they commit or fail together.
+    expect(log.find((e) => e.kind === "created" && e.entityId === created.id)).toBeDefined();
+    // A second write edits that one rather than creating another.
+    await setSection(db, { projectId: p.id, heading: PROTOCOL_HEADING, content: "revised" }, ACTOR);
+    expect((await listSections(db, p.id)).map((s) => s.ref)).toEqual(["ABOUT-1"]);
+    await close();
+  });
+
+  it("writes to a ref only when it names a live context item, and never creates one titled with a ref", async () => {
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    await setSection(db, { projectId: p.id, heading: "Goals", content: "a" }, ACTOR);
+    await createItem(db, { projectId: p.id, area: "MCP", title: "server" }, ACTOR);
+    // An existing context item, by ref: edited.
+    expect(await setSection(db, { projectId: p.id, heading: "ABOUT-1", content: "a2" }, ACTOR)).toMatchObject({ ref: "ABOUT-1", heading: "Goals", content: "a2" });
+    // A ticket's ref, a missing ref, and a nested one: refused, and nothing was created.
+    for (const ref of ["MCP-1", "ABOUT-9", "ABOUT-1.1"])
+      await expect(setSection(db, { projectId: p.id, heading: ref, content: "x" }, ACTOR)).rejects.toThrow(`no context item ${ref}`);
+    expect((await listSections(db, p.id)).map((s) => s.ref)).toEqual(["ABOUT-1"]);
+    await close();
+  });
 });
 
 describe("resume", () => {
@@ -179,6 +211,28 @@ describe("resume", () => {
     // The protocol is not repeated here, and the rest are named by ref.
     expect(pack.contextItems.map((item) => `${item.ref} ${item.title}`)).toEqual(["ABOUT-1 Goals", "ABOUT-3 The storage model"]);
     expect(JSON.stringify(pack)).not.toContain("reach B1"); // no other section's content rides along
+    await close();
+  });
+
+  it("indents a context item only under a listed ancestor, so one beneath open work is not drawn under a neighbour", async () => {
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    await createItem(db, { projectId: p.id, area: "MCP", title: "Tool surface", status: "context" }, ACTOR); // MCP-1
+    await createItem(db, { projectId: p.id, area: "MCP", title: "server" }, ACTOR); // MCP-2, open
+    await createItem(db, { projectId: p.id, parent: "MCP-2", title: "How the server boots", status: "context" }, ACTOR); // MCP-2.1
+    await createItem(db, { projectId: p.id, parent: "MCP-1", title: "Naming", status: "context" }, ACTOR); // MCP-1.1
+    await createItem(db, { projectId: p.id, parent: "MCP-1.1", title: "open sub-task" }, ACTOR); // MCP-1.1.1, open
+    await createItem(db, { projectId: p.id, parent: "MCP-1.1.1", title: "Prefixes", status: "context" }, ACTOR); // MCP-1.1.1.1
+
+    const pack = await resumeProject(db, p.id);
+    expect(pack.contextItems.map((item) => [item.ref, item.depth])).toEqual([
+      ["MCP-1", 0],
+      ["MCP-1.1", 1],
+      // Its parent is open, its grandparent listed: under MCP-1.1, one level down from it.
+      ["MCP-1.1.1.1", 2],
+      // Its parent MCP-2 is open, so it is top level rather than a child of MCP-1.1.1.1 above it.
+      ["MCP-2.1", 0],
+    ]);
     await close();
   });
 
