@@ -9,6 +9,7 @@ import { events, items, sourceReferences } from "../db/schema";
 import { createProject } from "./projects";
 import { createItem, deleteItem, editItem, getItem, getItemDetail, listItems } from "./items";
 import { addComment, listComments } from "./comments";
+import { getSection, setSection } from "./context";
 import { getNext, setNext } from "./next";
 import { getLayout, setLayout } from "./layout";
 import { renameItems, renamedTo, rewriteRefs } from "./rename";
@@ -167,6 +168,34 @@ describe("renaming refs", () => {
     const [quote] = await db.select().from(sourceReferences).where(and(eq(sourceReferences.projectId, p.id), eq(sourceReferences.key, "a1")));
     expect(quote?.quotedText).not.toMatch(/MCP-2\b/);
     expect(result.mentions).toEqual(expect.arrayContaining([{ item: "DATA-1", times: 2 }, expect.objectContaining({ on: "MCP-1", times: 1 })]));
+    await close();
+  });
+
+  it("reports a comment on a moved item by its new ref, and leaves prose that doesn't mention one untouched", async () => {
+    const { db, close, p } = await board();
+    // On MCP-2.2, which moves with MCP-2: the reply has to name where the item went, not where it was.
+    await addComment(db, { projectId: p.id, itemId: (await getItem(db, p.id, "MCP-2.2"))!.id, body: "blocked on MCP-2.1" }, ACTOR);
+    await addComment(db, { projectId: p.id, itemId: (await getItem(db, p.id, "MCP-1"))!.id, body: "nothing to do with it; MCP-21 is another item" }, ACTOR);
+
+    const result = await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }] }, ACTOR);
+
+    expect(result.mentions).toEqual([expect.objectContaining({ on: "TOOL-1.2", times: 1 })]);
+    expect((await getItemDetail(db, p.id, "TOOL-1.2"))?.comments.map((c) => c.body)).toEqual(["blocked on TOOL-1.1"]);
+    // Found by the SQL filter (it contains `MCP-2`), then left alone by `rewriteRefs`: a superset, never a false rewrite.
+    expect((await getItemDetail(db, p.id, "MCP-1"))?.comments.map((c) => c.body)).toEqual(["nothing to do with it; MCP-21 is another item"]);
+    await close();
+  });
+
+  it("rewrites a mention in a context section", async () => {
+    const { db, close, p } = await board();
+    await setSection(db, { projectId: p.id, heading: "Architecture", content: "The tools live under MCP-2, the server under MCP-1." }, ACTOR);
+    await setSection(db, { projectId: p.id, heading: "Unrelated", content: "Nothing about tools here." }, ACTOR);
+
+    const result = await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }] }, ACTOR);
+
+    expect(await getSection(db, p.id, "Architecture")).toMatchObject({ content: "The tools live under TOOL-1, the server under MCP-1." });
+    expect(await getSection(db, p.id, "Unrelated")).toMatchObject({ content: "Nothing about tools here." });
+    expect(result.mentions).toEqual([{ section: "Architecture", times: 1 }]);
     await close();
   });
 
