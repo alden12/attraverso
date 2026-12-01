@@ -29,7 +29,7 @@ describe("projects", () => {
     const p = await createProjectWithDefaults(db, { key: "es", name: "Spanish", type: "learning", ownerId }, ACTOR);
     const sections = await listSections(db, p.id);
     // A context item in ABOUT, the project's protocol (CTX-19.2).
-    expect(sections.map((s) => [s.ref, s.heading])).toEqual([["ABOUT-1", "How to work on this project"]]);
+    expect(sections.map((s) => [s.ref, s.heading])).toEqual([["ABOUT-1", "Protocol: How to work on this project"]]);
     expect(sections[0]?.content).toMatch(/markdown/i); // the protocol states the body/context format
     // and it carries the onboarding interview, marked so a session knows to run it and then remove it
     expect(sections[0]?.content).toMatch(/not filled in yet/i);

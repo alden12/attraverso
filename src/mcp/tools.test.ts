@@ -537,7 +537,7 @@ describe("get_project is an index, not the plan (CTX-4)", () => {
       .join("\n");
     expect(pack).toContain(headings);
     // The protocol in full, under its title and ref, because CTX-9 makes it read-every-session.
-    expect(pack).toContain("## How to work on this project (ABOUT-1)");
+    expect(pack).toContain("## Protocol: How to work on this project (ABOUT-1)");
     expect(pack).toContain(DEFAULT_PROTOCOL.content.slice(0, 80));
     // ...while every other section is named and not carried, and no item body rides along.
     expect(pack).toContain("The storage model");

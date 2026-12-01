@@ -84,7 +84,7 @@ describe("context items through the section interface (CTX-19.2)", () => {
     const { db, ownerId, close } = await freshDb();
     const p = await project(db, ownerId);
     await setSection(db, { projectId: p.id, heading: PROTOCOL_HEADING, content: "open with get_project" }, ACTOR);
-    expect(await getSection(db, p.id, PROTOCOL_HEADING)).toMatchObject({ ref: "ABOUT-1", heading: "How to work on this project" });
+    expect(await getSection(db, p.id, PROTOCOL_HEADING)).toMatchObject({ ref: "ABOUT-1", heading: "Protocol: How to work on this project" });
     await expect(deleteSection(db, p.id, PROTOCOL_HEADING, ACTOR)).rejects.toThrow(/protocol, which can't be deleted/);
     await close();
   });
@@ -175,7 +175,7 @@ describe("resume", () => {
     await setSection(db, { projectId: p.id, heading: "The storage model", content: "PGlite, rebuilt from YAML" }, ACTOR);
 
     const pack = await resumeProject(db, p.id);
-    expect(pack.protocol).toEqual({ ref: "ABOUT-2", title: "How to work on this project", content: "how to run a session" });
+    expect(pack.protocol).toEqual({ ref: "ABOUT-2", title: "Protocol: How to work on this project", content: "how to run a session" });
     // The protocol is not repeated here, and the rest are named by ref.
     expect(pack.contextItems.map((item) => `${item.ref} ${item.title}`)).toEqual(["ABOUT-1 Goals", "ABOUT-3 The storage model"]);
     expect(JSON.stringify(pack)).not.toContain("reach B1"); // no other section's content rides along

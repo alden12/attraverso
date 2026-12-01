@@ -86,8 +86,6 @@ const pageSrc = (path: string): string =>
 const HostTabIcon = () => icon(<><circle cx="6" cy="5" r="2" /><circle cx="6" cy="19" r="2" /><circle cx="18" cy="19" r="2" /><path d="M6 7v10M18 17V10a3 3 0 0 0-3-3h-4M13 5l-2 2 2 2" /></>);
 // A framed list of three rows, a small cell and a long one each, like Material's "view list": the agreed order.
 const NextIcon = () => icon(<><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M8.5 4v16M3 9.33h18M3 14.67h18" /></>);
-// A page with lines on it: the project's written context.
-const ContextIcon = () => icon(<><path d="M6 3h9l4 4v14H6z" /><path d="M15 3v4h4M9 12h7M9 16h7" /></>);
 const CaretIcon = () => icon(<path d="M6 9l6 6 6-6" />);
 // A cog: every setting, at the sidebar's foot. Feather's "settings" icon (MIT).
 const GearIcon = () =>
@@ -114,6 +112,8 @@ type ListKind = "next" | "search" | "view";
 
 // Three dots stacked: the usual "more" menu.
 const MoreIcon = () => icon(<><circle cx="12" cy="5" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="12" cy="19" r="1.4" /></>);
+// A circular arrow: start again.
+const ResetIcon = () => icon(<><path d="M4 12a8 8 0 1 0 2.3-5.6" /><path d="M4 4v4h4" /></>);
 const MapIcon = () => icon(<><path d="M9 4l-6 2v14l6-2 6 2 6-2V4l-6 2-6-2z" /><path d="M9 4v14M15 6v14" /></>);
 
 /**
@@ -174,12 +174,11 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   const [menu, setMenu] = useState<"view" | null>(null);
   const settingsOpen = menu === "view";
   // The next list and the search box, in the right-hand pane with everything else you open over the graph, so the
-  // canvas is left to the graph. The pane holds one thing at a time (VIEW-30): an item, an area, context, or one of
-  // these. The next list starts open on a wide screen, as its floating panel did: it answers "what did we agree?",
-  // which someone back after three weeks is the least likely to know to ask. A narrow screen starts with the graph.
-  const [listShown, setListShown] = useState<ListKind | null>(() =>
-    typeof window === "undefined" ? "next" : focus === null && !isNarrowScreen() ? "next" : null,
-  );
+  // canvas is left to the graph. The pane holds one thing at a time (VIEW-30): an item, an area, or one of
+  // these. Every screen starts with the graph alone and the pane closed: the next button in the sidebar opens the
+  // agreed order. It started open on a wide screen until 2026-12-01, which cost the map a third of its width on
+  // every load for a list that is one click away.
+  const [listShown, setListShown] = useState<ListKind | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   // Where an item was opened from, so its pane can offer the way back: the list, the search as it was left, or the
   // area. Opening it from the graph itself leaves nothing to go back to.
@@ -208,52 +207,55 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // area to read it is exactly what made it draggable, so a group still moved by accident. A mode is one rule with
   // a visible state. Off on every load rather than remembered: left on from last week, it is the accident again.
   const [moving, setMoving] = useState(false);
+  // The reset button's "are you sure?": a small popover beside it rather than a browser dialog, since it is
+  // one click from the canvas and forgets every position. Escape or a click anywhere else declines.
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  useEffect(() => {
+    if (!confirmingReset) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !(event.target as Element | null)?.closest(".reset-confirm, .reset-control")) setConfirmingReset(false);
+    };
+    window.addEventListener("keydown", close);
+    window.addEventListener("pointerdown", close);
+    return () => {
+      window.removeEventListener("keydown", close);
+      window.removeEventListener("pointerdown", close);
+    };
+  }, [confirmingReset]);
   // An item the board should scroll to and open the lane of (VIEW-46): set by a search hit or a jump-list row, and
   // a fresh object each time so picking the same item twice still scrolls back to it.
   const [reveal, setReveal] = useState<{ ref: string; nonce: number } | null>(null);
   // Seeded from the URL (`#apm/CAL-1`), which is how the calendar opens another project's item: it switches
   // project, which remounts this, so the item has to arrive with the new mount.
-  // A context section in the hash (`#apm/context:protocol`) opens that section instead (VIEW-30).
+  // An old context section link (`#apm/context:protocol`) opens the context item it became instead (CTX-19.2).
   const [selectedId, setSelectedId] = useState<string | null>(sectionInFocus(focus) === null ? focus : null);
   /**
-   * The list of context items in the right-hand pane (VIEW-30, CTX-19.2): null when closed. **The pane holds one
-   * thing at a time**, an item or context, so opening one closes the other: two pieces of state each believing
-   * they own the pane is the fight VIEW-30 warns about. A context item opens as the item it is, in the item pane.
+   * An old `#apm/context:<heading>` link, from before context sections were items (CTX-19.2), opens the context item
+   * it now is: `protocol` names the protocol, anything else its title or ref. Context items have no pane or button of
+   * their own any more: they are items, so the graph, search and an item's links reach them like any other.
    */
-  const [contextView, setContextView] = useState<{ heading: null } | null>(null);
   const contextList = project?.context;
   const openContext = useCallback(
-    (heading: string | null) => {
-      // A heading (an old `#apm/context:<heading>` link, from before sections were items) opens the context item
-      // it now is: `protocol` names the protocol, anything else its title or ref.
-      const entry = heading === null ? undefined : contextList?.find((candidate) => (heading === "protocol" ? candidate.protocol : candidate.title === heading || candidate.ref === heading));
-      setAreaShown(null);
-      setListShown(null);
-      if (entry !== undefined) {
-        setContextView(null);
-        setSelectedId(entry.ref);
-        // An old section link is tidied away once it has opened its item, so the address does not keep naming
-        // something that is now an item. `replaceState`, since a hash change remounts the viewer (main.tsx).
-        const hash = window.location.hash;
-        if (sectionInFocus(decodeURIComponent(hash.slice(hash.indexOf("/") + 1))) !== null) history.replaceState(null, "", hash.slice(0, hash.indexOf("/")));
-        return;
-      }
-      setSelectedId(null);
-      setContextView({ heading: null });
+    (heading: string) => {
+      const entry = contextList?.find((candidate) => (heading === "protocol" ? candidate.protocol : candidate.title === heading || candidate.ref === heading));
+      if (entry === undefined) return;
+      setSelectedId(entry.ref);
+      // The old link is tidied away once it has opened its item, so the address does not keep naming a section.
+      // `replaceState`, since a hash change remounts the viewer (main.tsx).
+      const hash = window.location.hash;
+      history.replaceState(null, "", hash.slice(0, hash.indexOf("/")));
     },
     [contextList],
   );
-  // An area in the pane (VIEW-49), by key: the third thing it can hold, under the same one-at-a-time rule.
+  // An area in the pane (VIEW-49), by key: the second thing it can hold, under the same one-at-a-time rule.
   const [areaShown, setAreaShown] = useState<string | null>(null);
   const openArea = useCallback((area: string) => {
     setSelectedId(null);
-    setContextView(null);
     setListShown(null);
     setAreaShown(area);
   }, []);
   function openList(kind: ListKind) {
     setSelectedId(null);
-    setContextView(null);
     setAreaShown(null);
     setListShown(kind);
     setNextHiddenByBoard(false);
@@ -266,7 +268,6 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   };
   useEffect(() => {
     if (selectedId === null) return;
-    setContextView(null);
     setAreaShown(null);
     setListShown(null);
   }, [selectedId]);
@@ -582,7 +583,6 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   );
 
   const resetLayout = useCallback(() => {
-    if (!window.confirm("Lay the map out afresh? Everything moves, including anything you arranged by hand.")) return;
     clearLayout(scope);
     memory.current = {};
     resizedSizes.current = {};
@@ -698,7 +698,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   }, [moving]);
 
   const selected = selectedId ? (items.find((item) => item.id === selectedId) ?? null) : null;
-  const paneOpen = selected !== null || contextView !== null || areaShown !== null || listPane !== null;
+  const paneOpen = selected !== null || areaShown !== null || listPane !== null;
   // Whether the pane's content runs on below its bottom edge, for the fade that says so. Watched rather than
   // computed, since the answer changes with scrolling, with an item's details arriving, with a section opening
   // and with a resize; the scroller is looked up each time, because what the pane holds swaps it for another.
@@ -889,37 +889,10 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     [project, view, allProjects, items, hiddenStatuses, hiddenAreas],
   );
 
-  // The project's context sections (VIEW-30): floating over the graph's top left, and in the board's corner, where
-  // the row it would float in is the board's own column heads.
-  const contextFab = project !== null && project.context.length > 0 && (
-    <button
-      className="next-fab"
-      data-on={contextView !== null}
-      onClick={() => (contextView === null ? openContext(null) : setContextView(null))}
-      title="The project's context sections: what it is, and how it is worked on"
-    >
-      <span className="next-fab__label">Context</span>
-      <span className="chip__count">{project.context.length}</span>
-    </button>
-  );
-
   // The project switcher on a wide screen (VIEW-73), floating with the other controls at the canvas's top left and in
   // the board's corner, the same shape as they are: the project's name, and a dropdown when there is more than one,
   // the real <select> laid over it invisibly (`.picker__native`) so the browser's own list opens. A phone keeps the
   // switcher in its top bar; the sidebar's logo is a switcher too, for the calendar, which has no room for this.
-  // Lay the map out afresh: in the phone's kebab menu, and beside expand and collapse in the settings pane.
-  const resetButton = (
-    <button
-      className="chip"
-      onClick={() => {
-        setMenu(null);
-        resetLayout();
-      }}
-      title="Lay the map out afresh, forgetting where everything was"
-    >
-      reset layout
-    </button>
-  );
   // What the view settings hold (VIEW-37): the filters and layout controls, in a dialog on a phone and in the
   // right-hand pane on a wide screen.
   const viewSettings = (
@@ -1052,7 +1025,6 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                   collapse all
                 </button>
               )}
-              {view === "graph" && resetButton}
               </div>
     </>
   );
@@ -1256,9 +1228,9 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               <span className="toolbtn__sub">settings</span>
             </button>
           )}
-          {/* The sidebar's foot on a wide screen (VIEW-73): the agreed order and the context sections, which open in the
+          {/* The sidebar's foot on a wide screen (VIEW-73): the agreed order, which opens in the
               right-hand pane, and one gear for every setting, opening there too (what is shown first, what is set
-              rarely below it). The canvas keeps only the project switcher. Next and context carry no counts, which cluttered
+              rarely below it). The canvas keeps only the project switcher. Next carries no count, which cluttered
               the rail; they are disabled when empty. */}
           {!narrow && (
             <div className="rail-foot">
@@ -1277,18 +1249,6 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 <span className="toolbtn__sub">next</span>
               </button>
               )}
-              <button
-                className="toolbtn"
-                data-on={contextView !== null}
-                disabled={project === null || project.context.length === 0}
-                title="The project's context sections: what it is, and how it is worked on"
-                onClick={() => (contextView === null ? openContext(null) : setContextView(null))}
-              >
-                <span className="toolbtn__main">
-                  <ContextIcon />
-                </span>
-                <span className="toolbtn__sub">context</span>
-              </button>
               <button
                 className="toolbtn"
                 data-on={listPane === "view"}
@@ -1398,14 +1358,11 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               )}
             </div>
           )}
-          {/* Open by default: this is the answer to "what now", which is the question someone opens the viewer
-              with. Dismissible rather than hidden - see the state above. */}
           {/* Collapsed, the agreed order is a button floating where the panel was, rather than a toolbar chip: it
               keeps the count on screen, so closing the panel does not hide that an order exists, and it costs the
               toolbar nothing. */}
-          {/* The floating controls at the canvas's top left, in one row: the agreed order, and beside it the
-              project's context sections (VIEW-30), which open in the right-hand pane rather than here, since a
-              section is too long to read in a panel this size. */}
+          {/* The floating controls at the canvas's top left, in one row: the project switcher and, on a phone, the
+              agreed order. */}
           {/* Not on the board, which has the agreed order as a lane of its own and these in its corner. On a wide screen
               the project switcher leads the row (the sidebar keeps only the logo), so the row is there with no
               project chosen too, which is when the switcher is needed. */}
@@ -1422,7 +1379,6 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               Next<span className="chip__count">{next.length}</span>
             </button>
           )}
-          {narrow && contextFab}
           </div>
           )}
           {view === "board" && project !== null ? (
@@ -1430,7 +1386,6 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               corner={
                 <>
                   {projectFab}
-                  {narrow && contextFab}
                 </>
               }
               group={boardGroup}
@@ -1542,6 +1497,38 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                   >
                     <MoveIcon />
                   </ControlButton>
+                  {/* Lay the map out afresh, with the other ways of handling it, under move mode. One click from the
+                      canvas rather than inside the settings, so it asks first, beside the button: it forgets every
+                      position, and getting them back means git. */}
+                  <div className="reset-control">
+                    <ControlButton
+                      onClick={() => setConfirmingReset(!confirmingReset)}
+                      title="Reset the layout: lay the map out afresh"
+                      aria-label="Reset layout"
+                      aria-expanded={confirmingReset}
+                    >
+                      <ResetIcon />
+                    </ControlButton>
+                    {confirmingReset && (
+                      <div className="reset-confirm" role="group" aria-label="Reset layout?">
+                        <span>Reset layout?</span>
+                        <button
+                          className="reset-confirm__yes"
+                          aria-label="Reset"
+                          title="Lay the map out afresh, forgetting where everything was"
+                          onClick={() => {
+                            setConfirmingReset(false);
+                            resetLayout();
+                          }}
+                        >
+                          ✓
+                        </button>
+                        <button className="reset-confirm__no" aria-label="Cancel" title="Keep the layout" onClick={() => setConfirmingReset(false)}>
+                          ✕
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </Controls>
               </ReactFlow>
           )}
@@ -1696,7 +1683,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
             {loaded !== null && <Comments comments={loaded.comments} {...sectionProps("comments")} />}
           </aside>
         )}
-        {!selected && contextView === null && areaShown !== null && project !== null && (
+        {!selected && areaShown !== null && project !== null && (
           <AreaPane
             area={areaShown}
             name={project.areaInfo[areaShown]?.name}
@@ -1713,7 +1700,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
             onClose={() => setAreaShown(null)}
           />
         )}
-        {!selected && contextView === null && areaShown === null && listPane === "view" && (
+        {!selected && areaShown === null && listPane === "view" && (
           <aside className="detail" aria-label="Settings">
             <div className="detail__head">
               <span className="detail__id">Settings</span>
@@ -1728,7 +1715,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
             </div>
           </aside>
         )}
-        {!selected && contextView === null && areaShown === null && listPane === "next" && (
+        {!selected && areaShown === null && listPane === "next" && (
           <aside className="detail" aria-label="Next">
             <div className="detail__head">
               <span className="detail__id">Next</span>
@@ -1762,7 +1749,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
             </ol>
           </aside>
         )}
-        {!selected && contextView === null && areaShown === null && listPane === "search" && project !== null && (
+        {!selected && areaShown === null && listPane === "search" && project !== null && (
           <Search
             projectKey={project.key}
             colours={colours}
@@ -1773,29 +1760,6 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
             onPick={pickHit}
             onClose={() => setListShown(null)}
           />
-        )}
-        {!selected && contextView !== null && project !== null && (
-          <aside className="detail" aria-label="Context">
-            <div className="detail__head">
-              <div>
-                <span className="detail__id">Context</span>
-              </div>
-              <button className="detail__close" onClick={() => setContextView(null)} aria-label="Close">
-                ×
-              </button>
-            </div>
-            {/* The table of contents, never every body at once: a title is cheap to scan and a body is long, which is
-                why `get_project` names them and opens one on demand. A tree by ref, and each opens as the item it is. */}
-            <ul className="context__list">
-              {project.context.map((entry) => (
-                <li key={entry.ref} style={{ paddingLeft: `${entry.depth * 14}px` }}>
-                  <button className="context__item" onClick={() => openContext(entry.ref)}>
-                    <span className="context__ref">{entry.ref}</span> {entry.title}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </aside>
         )}
           </div>
         )}

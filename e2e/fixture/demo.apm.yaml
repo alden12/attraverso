@@ -23,7 +23,7 @@ projects:
         updated_at: 2026-12-01T22:41:48.672Z
       - ref: ABOUT-2
         area: ABOUT
-        title: How to work on this project
+        title: "Protocol: How to work on this project"
         status: context
         sort_path: "000002"
         body: Read the next list first.

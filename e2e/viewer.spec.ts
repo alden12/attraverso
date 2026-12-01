@@ -388,8 +388,11 @@ test.describe("several projects in one store", () => {
     await page.goto("/");
     await expect(page.locator(".react-flow__node").first()).toBeVisible();
 
-    // Open on load in the right-hand pane, in the order agreed rather than the order the items are in.
+    // Closed on load, and the sidebar's button opens it in the right-hand pane, in the order agreed rather than the
+    // order the items are in.
     const list = page.locator('aside.detail[aria-label="Next"]');
+    await expect(list).toHaveCount(0);
+    await page.locator(".topbar .toolbtn", { hasText: "next" }).click();
     await expect(list.locator(".next__item")).toHaveCount(2);
     await expect(list.locator(".next__item").first()).toContainText("MCP-2");
 
@@ -894,7 +897,8 @@ test.describe("an optional package's tab", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await withNext(page);
     await page.goto("/#apm");
-    await expect(nextPane(page).locator(".next__item")).toHaveCount(2); // open on load on a wide screen
+    await page.locator(".topbar .toolbtn", { hasText: "next" }).click();
+    await expect(nextPane(page).locator(".next__item")).toHaveCount(2);
     await page.getByRole("tab", { name: "Reviews" }).click();
     await expect(page.locator("iframe.page-frame")).toBeVisible();
     await expect(nextPane(page)).toBeVisible();
@@ -910,6 +914,7 @@ test.describe("an optional package's tab", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await withNext(page);
     await page.goto("/#apm");
+    await page.locator(".topbar .toolbtn", { hasText: "next" }).click();
     await expect(nextPane(page)).toBeVisible();
     await page.getByRole("tab", { name: "board" }).click();
     await expect(nextPane(page)).toHaveCount(0);
@@ -1022,44 +1027,59 @@ test.describe("moving cards (VIEW-41, VIEW-54)", () => {
   });
 });
 
-test.describe("the project's context sections (VIEW-30)", () => {
+test.describe("context items (CTX-19.2)", () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => window.localStorage.clear());
-    await page.goto("/#demo");
-    await expect(page.locator(".react-flow__node").first()).toBeVisible();
   });
 
-  const button = (page: Page) => page.locator(".topbar .toolbtn", { hasText: "context" });
-  const pane = (page: Page) => page.locator('aside.detail[aria-label="Context"]');
-
-  test("lists the context items, protocol first, and opens one as the item it is (CTX-19.2)", async ({ page }) => {
-    await expect(button(page)).toBeEnabled();
-    await button(page).click();
-    await expect(pane(page).locator(".context__item")).toHaveText(["ABOUT-2 How to work on this project", "ABOUT-1 Goals"]);
-
-    await pane(page).locator(".context__item", { hasText: "Goals" }).click();
-    const item = page.locator("aside.detail");
-    await expect(item.locator(".detail__title")).toHaveText("Goals");
-    await expect(item.locator(".detail__doc strong")).toHaveText("demo"); // rendered as markdown
-    await expect(item.locator(".detail__id")).toHaveText("ABOUT-1");
+  test("has no pane or button of its own: context items are items", async ({ page }) => {
+    await page.goto("/#demo");
+    await expect(page.locator(".react-flow__node").first()).toBeVisible();
+    await expect(page.locator(".toolbtn", { hasText: "context" })).toHaveCount(0);
+    await expect(page.locator(".next-fab", { hasText: "Context" })).toHaveCount(0);
   });
 
   test("opens an old section link as the context item it became, and tidies the address", async ({ page }) => {
     await page.goto("/#demo/context:Goals");
-    await expect(page.locator("aside.detail .detail__title")).toHaveText("Goals");
+    const item = page.locator("aside.detail");
+    await expect(item.locator(".detail__title")).toHaveText("Goals");
+    await expect(item.locator(".detail__doc strong")).toHaveText("demo"); // rendered as markdown
+    await expect(item.locator(".detail__id")).toHaveText("ABOUT-1");
     await expect.poll(() => decodeURIComponent(new URL(page.url()).hash)).not.toContain("context:");
   });
 
-  test("shares the pane with items: opening one closes the other", async ({ page }) => {
-    await button(page).click();
-    await expect(pane(page)).toBeVisible();
-    await page.locator(".react-flow__node-item").first().click();
-    await expect(pane(page)).toHaveCount(0);
-    await expect(page.locator("aside.detail .detail__title")).toBeVisible();
+  test("opens an old protocol link as the protocol, whatever its title", async ({ page }) => {
+    await page.goto("/#demo/context:protocol");
+    await expect(page.locator("aside.detail .detail__title")).toHaveText("Protocol: How to work on this project");
+  });
+});
 
-    await button(page).click();
-    await expect(pane(page)).toBeVisible();
-    await expect(page.locator("aside.detail")).toHaveCount(1);
+test.describe("resetting the layout from the graph's controls", () => {
+  test("asks beside the button, and does nothing when declined", async ({ page }) => {
+    let dialogs = 0;
+    page.on("dialog", (dialog) => {
+      dialogs++;
+      void dialog.dismiss();
+    });
+    await page.addInitScript(() => window.localStorage.clear());
+    await page.goto("/#demo");
+    await expect(page.locator(".react-flow__node").first()).toBeVisible();
+    const controls = page.locator(".react-flow__controls");
+    const confirm = controls.getByRole("group", { name: "Reset layout?" });
+    await controls.getByRole("button", { name: "Reset layout" }).click();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirm).toHaveCount(0);
+
+    await controls.getByRole("button", { name: "Reset layout" }).click();
+    await page.keyboard.press("Escape");
+    await expect(confirm).toHaveCount(0);
+
+    await controls.getByRole("button", { name: "Reset layout" }).click();
+    await confirm.getByRole("button", { name: "Reset" }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(page.locator(".react-flow__node").first()).toBeVisible();
+    expect(dialogs).toBe(0); // no browser dialog, the popover alone
   });
 });
 

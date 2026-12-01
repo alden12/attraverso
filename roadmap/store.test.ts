@@ -55,7 +55,7 @@ describe("context items (VIEW-30, CTX-19.2)", () => {
   it("lists only context items, the protocol first and the rest by ref, nested by depth", () => {
     const items = [
       { ref: "ABOUT-2", title: "Goal", status: "context" },
-      { ref: "ABOUT-3", title: "How to work on this project", status: "context" },
+      { ref: "ABOUT-3", title: "Protocol: How to work on this project", status: "context" },
       { ref: "DATA-1", title: "schema", status: "to-do" },
       { ref: "DATA-2", title: "The storage model", status: "context" },
       { ref: "DATA-2.1", title: "Why YAML", status: "context" },

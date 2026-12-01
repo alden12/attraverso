@@ -27,7 +27,7 @@ import type { Store } from "./plan";
 export const CONTEXT_AREA = "ABOUT";
 
 /** The protocol's title as an item: the heading it had was a reserved word, not a title. */
-export const PROTOCOL_TITLE = "How to work on this project";
+export const PROTOCOL_TITLE = "Protocol: How to work on this project";
 
 /** The heading the protocol had as a section (`CTX-9`), still how an old plan file names it. */
 export const PROTOCOL_HEADING = "protocol";
