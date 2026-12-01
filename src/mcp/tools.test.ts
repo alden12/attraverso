@@ -18,8 +18,8 @@ import type { Database } from "../db/client";
 import { createItem, listItems, setStatus } from "../domain/items";
 import { FULL_BOARD_LIMIT } from "../domain/memory";
 import type { OwnedProjectId } from "../domain/owned";
-import { createProjectWithDefaults } from "../domain/projects";
-import { PROTOCOL_HEADING, setSection } from "../domain/context";
+import { createProjectWithDefaults, DEFAULT_PROTOCOL } from "../domain/projects";
+import { setSection } from "../domain/context";
 import { addComment, SHORT_ID } from "../domain/comments";
 import { INSTRUCTIONS, registerTools } from "./tools";
 
@@ -72,21 +72,22 @@ describe("not-found errors answer the question", () => {
     // resolves first so the reply can say what it might have been instead.
     const result = await tools.get("set_status")!({ project: "apm", ref: "MCP-9", status: "done" });
     expect(result.isError).toBe(true);
-    expect(said(result)).toBe('no item "MCP-9" in apm. Available: DATA-1, MCP-1.');
+    // The protocol and the storage model are context items (CTX-19.2), so refs like any other.
+    expect(said(result)).toBe('no item "MCP-9" in apm. Available: ABOUT-1, ABOUT-2, DATA-1, MCP-1.');
 
     const edited = await tools.get("edit_item")!({ project: "apm", ref: "MCP-9", title: "x" });
-    expect(said(edited)).toContain("Available: DATA-1, MCP-1");
+    expect(said(edited)).toContain("Available: ABOUT-1, ABOUT-2, DATA-1, MCP-1");
   });
 
   it("names the refs on a read too, and on a comment filed against one", async () => {
-    expect(said(await tools.get("get_item")!({ project: "apm", ref: "MCP-9" }))).toContain("Available: DATA-1, MCP-1");
+    expect(said(await tools.get("get_item")!({ project: "apm", ref: "MCP-9" }))).toContain("Available: ABOUT-1, ABOUT-2, DATA-1, MCP-1");
     expect(said(await tools.get("add_comment")!({ project: "apm", comment: "hm", ref: "MCP-9" }))).toContain("Available:");
   });
 
   it("names the context headings, which are free text and the easiest thing to half-remember", async () => {
     const result = await tools.get("get_context")!({ project: "apm", heading: "storage" });
     expect(result.isError).toBe(true);
-    expect(said(result)).toContain('no context section "storage" in apm');
+    expect(said(result)).toContain('no context item "storage" in apm');
     expect(said(result)).toContain("The storage model");
   });
 
@@ -121,7 +122,7 @@ describe("the graph tools (MCP-16 to MCP-19)", () => {
     // The domain can only say the ref is unknown; the tool resolves first so the reply can say what it meant.
     const result = await tools.get("edit_item")!({ project: "apm", ref: "MCP-1", deps: ["MCP-9"] });
     expect(result.isError).toBe(true);
-    expect(said(result)).toContain("Available: MCP-1, MCP-2, MCP-3");
+    expect(said(result)).toContain("Available: ABOUT-1, MCP-1, MCP-2, MCP-3");
   });
 
   it("lets a dependency name another project, even one this store has never heard of (PROJ-11)", async () => {
@@ -137,7 +138,7 @@ describe("the graph tools (MCP-16 to MCP-19)", () => {
   it("still gives a bad local ref the near-miss treatment when a scoped one sits beside it", async () => {
     const result = await tools.get("edit_item")!({ project: "apm", ref: "MCP-3", deps: ["apm-cloud:OPS-4", "MCP-9"] });
     expect(result.isError).toBe(true);
-    expect(said(result)).toContain("Available: MCP-1, MCP-2, MCP-3");
+    expect(said(result)).toContain("Available: ABOUT-1, MCP-1, MCP-2, MCP-3");
   });
 
   it("says clearing the deps happened, rather than replying as if nothing changed", async () => {
@@ -217,13 +218,13 @@ describe("replies that state derived state (MCP-20, MCP-21, CTX-11)", () => {
   });
 
   it("leads a listing with a count, so a stale one carried in a comment is contradicted", async () => {
-    expect(said(await tools.get("list_items")!({ project: "apm" }))).toMatch(/^3 items in apm\n/);
+    expect(said(await tools.get("list_items")!({ project: "apm" }))).toMatch(/^6 items in apm\n/); // three, and the protocol, Thesis and Licensing as context items (CTX-19.2)
   });
 
   it("says what was filtered and what the whole is, since only the pair is safe to write down", async () => {
     const filtered = said(await tools.get("list_items")!({ project: "apm", status: "done" }));
-    expect(filtered).toMatch(/^1 done item of 3 in apm\n/); // singular, and the unfiltered total rides along
-    expect(said(await tools.get("list_items")!({ project: "apm", area: "NOPE" }))).toBe("0 NOPE items of 3 in apm - nothing matches");
+    expect(filtered).toMatch(/^1 done item of 6 in apm\n/); // singular, and the unfiltered total rides along
+    expect(said(await tools.get("list_items")!({ project: "apm", area: "NOPE" }))).toBe("0 NOPE items of 6 in apm - nothing matches");
   });
 
   it("stamps the build on the two replies that are otherwise identical whether it is current or an hour stale", async () => {
@@ -235,18 +236,15 @@ describe("replies that state derived state (MCP-20, MCP-21, CTX-11)", () => {
     }
   });
 
-  it("places a context section and echoes the resulting order back", async () => {
+  it("writes a context item by title, says its ref, and says placement is ignored now (CTX-19.2)", async () => {
+    // Context sections became items: order is the refs', and an item moves with rename_items, so `after` is
+    // accepted from older conversations and said to do nothing rather than silently dropped.
     const reply = said(await tools.get("set_context")!({ project: "apm", heading: "Goal", content: "g", after: "" }));
-    // The order is derived state that this call changed, so the reply states it rather than only confirming.
-    expect(reply).toContain("order: Goal -> protocol -> Thesis -> Licensing");
-    const moved = said(await tools.get("set_context")!({ project: "apm", heading: "Licensing", content: "l", after: "Thesis" }));
-    expect(moved).toContain("order: Goal -> protocol -> Thesis -> Licensing");
-  });
-
-  it("refuses an anchor that does not exist rather than quietly appending", async () => {
-    const result = await tools.get("set_context")!({ project: "apm", heading: "New", content: "n", after: "Nope" });
-    expect(result.isError).toBe(true);
-    expect(said(result)).toContain('no context section "Nope"');
+    expect(reply).toContain('set context item ABOUT-4 "Goal"');
+    expect(reply).toContain("`after` is ignored now");
+    const revised = said(await tools.get("set_context")!({ project: "apm", heading: "Licensing", content: "l2" }));
+    expect(revised).toContain('set context item ABOUT-3 "Licensing"');
+    expect(revised).not.toContain("ignored");
   });
 });
 
@@ -381,7 +379,7 @@ describe("search_plan (MCP-24)", () => {
 
   it("finds a context section by its prose, not only its heading", async () => {
     const reply = said(await tools.get("search_plan")!({ project: "apm", query: "rebuilt from the YAML" }));
-    expect(reply).toContain("[context] The storage model");
+    expect(reply).toContain("ABOUT-2 [item] The storage model"); // a context item since CTX-19.2
   });
 
   it("answers a miss as an answer, not an error", async () => {
@@ -416,7 +414,7 @@ describe("list_items returns the board as records (MCP-26)", () => {
     const result = await tools.get("list_items")!({ project: "apm" });
     const items = (result.structuredContent as { items: Record<string, unknown>[] }).items;
 
-    expect(items.map((t) => t.id)).toEqual(["DATA-1", "DATA-1.1", "MCP-1"]);
+    expect(items.map((t) => t.id)).toEqual(["ABOUT-1", "DATA-1", "DATA-1.1", "MCP-1"]); // ABOUT-1 is the protocol (CTX-19.2)
     // Edges, which is the one field a consumer cannot derive from a ref.
     expect(items.find((t) => t.id === "MCP-1")?.deps).toEqual(["DATA-1"]);
     // Nesting, which it can - but should not have to re-implement.
@@ -435,7 +433,7 @@ describe("list_items returns the board as records (MCP-26)", () => {
     // no caller of listItems has ever read one, so it is not selected. Asserted on the domain call rather than
     // through the tool, because the tool could hide an over-fetch by simply not printing it.
     const rows = await listItems(db, { projectId: project.id });
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(2); // and the protocol, an item since CTX-19.2
     expect(Object.keys(rows[0]!)).not.toContain("body");
     expect(JSON.stringify(rows)).not.toContain("SENTINEL");
   });
@@ -451,7 +449,7 @@ describe("list_items returns the board as records (MCP-26)", () => {
     const structured = result.structuredContent as { total: number; items: unknown[] };
     // "1 item" and "1 of 2" are different facts and only the second is safe to write down (MCP-21).
     expect(structured.items).toHaveLength(1);
-    expect(structured.total).toBe(2);
+    expect(structured.total).toBe(3); // with the protocol, an item since CTX-19.2
   });
 });
 
@@ -525,18 +523,22 @@ describe("get_project is an index, not the plan (CTX-4)", () => {
 
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
 
-    // Items exactly as list_items renders them, headings exactly as list_context does.
-    expect(pack).toContain(said(await tools.get("list_items")!({ project: "apm" })).split("\n").slice(1).join("\n"));
-    // list_context lists every heading; the pack's table of contents omits `protocol`, which it already
-    // carried in full. Same formatter, one deliberate subtraction.
+    // Open items exactly as list_items renders them; the context items (CTX-19.2) are left off the board, as done is.
+    const board = said(await tools.get("list_items")!({ project: "apm" }))
+      .split("\n")
+      .slice(1)
+      .filter((line) => !line.includes("[context]"));
+    expect(pack).toContain(board.join("\n"));
+    // Context items as list_context names them; the pack's table of contents omits the protocol, which it
+    // already carried in full. Same form, one deliberate subtraction.
     const headings = said(await tools.get("list_context")!({ project: "apm" }))
       .split("\n")
-      .filter((line) => line !== `- ${PROTOCOL_HEADING}`)
+      .filter((line) => !line.startsWith("- ABOUT-1 "))
       .join("\n");
     expect(pack).toContain(headings);
-    // The protocol in full, because CTX-9 makes it read-every-session. Read through get_context, which is
-    // now the only tool for it: get_protocol was sugar over exactly this call and was removed with the rename.
-    expect(pack).toContain(said(await tools.get("get_context")!({ project: "apm", heading: PROTOCOL_HEADING })).slice(6, 80));
+    // The protocol in full, under its title and ref, because CTX-9 makes it read-every-session.
+    expect(pack).toContain("## How to work on this project (ABOUT-1)");
+    expect(pack).toContain(DEFAULT_PROTOCOL.content.slice(0, 80));
     // ...while every other section is named and not carried, and no item body rides along.
     expect(pack).toContain("The storage model");
     expect(pack).not.toContain("PGlite, rebuilt from YAML");
@@ -557,7 +559,7 @@ describe("get_project is an index, not the plan (CTX-4)", () => {
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
     expect(pack).toContain("2 comments");
     expect(pack).toContain("list_comments");
-    expect(pack).toContain("get_context");
+    expect(pack).toContain("get_item"); // context items are read like any other (CTX-19.2)
     expect(pack).toContain("search_plan");
     expect(pack).not.toContain("zzz-"); // the comments themselves are gone, not merely shortened
   });
@@ -809,8 +811,12 @@ describe("list_areas returns records", () => {
     const result = await tools.get("list_areas")!({ project: "apm" });
     // `name` is null rather than the key repeated back: an area nobody has named should read as unnamed, not
     // as one whose name happens to be its prefix.
-    expect((result.structuredContent as { areas: unknown[] }).areas).toEqual([{ key: "MCP", name: null, description: null, open: 1, total: 2 }]);
-    expect(said(result)).toContain("MCP    1 open of 2");  // padded into a column, since this is scanned
+    expect((result.structuredContent as { areas: unknown[] }).areas).toEqual([
+      // The protocol's area, named when it is seeded (CTX-19.2); a context item is not open work.
+      { key: "ABOUT", name: "About", description: expect.any(String), open: 0, total: 1 },
+      { key: "MCP", name: null, description: null, open: 1, total: 2 },
+    ]);
+    expect(said(result)).toMatch(/MCP +1 open of 2/); // padded into a column, since this is scanned
   });
 });
 
@@ -959,7 +965,7 @@ describe("listing a window of dates (CAL-2)", () => {
 
   it("lists what overlaps a week, in date order, and leaves undated items out", async () => {
     const week = await tools.get("list_items")!({ project: "apm", from: "2026-11-02", to: "2026-11-08" });
-    expect(said(week)).toMatch(/^3 items dated 2026-11-02 to 2026-11-08 of 5 in apm/);
+    expect(said(week)).toMatch(/^3 items dated 2026-11-02 to 2026-11-08 of 6 in apm/);
     expect((week.structuredContent as { items: { title: string }[] }).items.map((i) => i.title)).toEqual(["spans into the week", "kicks off monday", "friday deadline"]);
   });
 

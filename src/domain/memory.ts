@@ -42,7 +42,7 @@ import type { Database } from "../db/client";
 import { maybeOne } from "../db/rows";
 import { items, projects } from "../db/schema";
 import type { OwnedProjectId } from "./owned";
-import { listSections, PROTOCOL_HEADING } from "./context";
+import { listSections, protocolItem } from "./context";
 import { countComments } from "./comments";
 import { getNext, type NextItem } from "./next";
 import { listAreas, type AreaSummary } from "./areas";
@@ -93,10 +93,11 @@ export type PackBoard =
 
 export interface ContextPack {
   project: { key: string; name: string; type: string; direction: string | null };
-  /** The protocol section's content, in full. Null for a project that has none yet. */
-  protocol: string | null;
-  /** Every *other* section, named only. A table of contents, opened with `get_context`. */
-  sectionHeadings: string[];
+  /** The protocol item, its body in full (`CTX-19.2`). Null for a project that has none. */
+  protocol: { ref: string; title: string; content: string } | null;
+  /** Every *other* context item, named only, as a tree (`depth` from its ref). A table of contents, read with
+   *  `get_item`. */
+  contextItems: { ref: string; title: string; depth: number }[];
   board: PackBoard;
   /** What the pack deliberately does not carry, so the reply can name it and say how to reach it. */
   held: { sections: number; comments: number };
@@ -106,9 +107,8 @@ export async function resumeProject(db: Database, projectId: OwnedProjectId): Pr
   const project = maybeOne(await db.select().from(projects).where(eq(projects.id, projectId)));
   if (project === null) throw new Error("no such project");
 
-  const sections = await listSections(db, projectId);
-  const protocol = sections.find((s) => s.heading === PROTOCOL_HEADING) ?? null;
-  const rest = sections.filter((s) => s.heading !== PROTOCOL_HEADING);
+  const protocol = await protocolItem(db, projectId);
+  const rest = (await listSections(db, projectId)).filter((s) => s.id !== protocol?.id);
   // Open = not done or `context` (`CLOSED_STATUSES`), not soft-deleted. Ordered like the board (area, then
   // sort_path), which is the same order `list_items` returns - the pack and the tool must not disagree about
   // what the board is.
@@ -125,8 +125,8 @@ export async function resumeProject(db: Database, projectId: OwnedProjectId): Pr
 
   return {
     project: { key: project.key, name: project.name, type: project.type, direction: project.direction },
-    protocol: protocol?.content ?? null,
-    sectionHeadings: rest.map((s) => s.heading),
+    protocol: protocol === null ? null : { ref: protocol.ref, title: protocol.title, content: protocol.body ?? "" },
+    contextItems: rest.map((s) => ({ ref: s.ref, title: s.heading, depth: s.ref.split(".").length - 1 })),
     board: open.length <= FULL_BOARD_LIMIT ? { kind: "full", items: open } : await trimBoard(db, projectId, open),
     // A count, not the rows: it is one integer that turns "nothing is shown" into "31 comments are not shown,
     // here is the tool". Cheap enough to run on the first call of every session.

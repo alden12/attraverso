@@ -9,7 +9,7 @@ import { and, asc, count, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { Database, Tx } from "../db/client";
 import { sortPath, timestamp } from "../db/ids";
 import { one, maybeOne } from "../db/rows";
-import { dependencies, items } from "../db/schema";
+import { dependencies, items, projects } from "../db/schema";
 import type { OwnedProjectId } from "./owned";
 import { mutate, type Actor } from "./events";
 import { dependencyRefs, setDependencies } from "./dependencies";
@@ -380,6 +380,9 @@ export async function deleteItem(db: Database, args: { projectId: OwnedProjectId
     const before = maybeOne(await tx.select().from(items).where(and(eq(items.projectId, args.projectId), eq(items.ref, args.ref))));
     if (before === null) throw new Error(`no ticket "${args.ref}" in this project`);
     if (before.deletedAt !== null) throw new Error(`${args.ref} is already deleted`);
+    // The protocol is what every session reads first (`CTX-19.2`): it can be edited, never deleted.
+    const project = maybeOne(await tx.select({ protocolItemId: projects.protocolItemId }).from(projects).where(eq(projects.id, args.projectId)));
+    if (project?.protocolItemId === before.id) throw new Error(`${args.ref} is the project's protocol, which can't be deleted: edit it instead`);
 
     const children = await tx
       .select({ ref: items.ref })

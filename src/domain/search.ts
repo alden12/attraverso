@@ -271,14 +271,7 @@ async function matching(
         LEFT JOIN items it ON it.id = n.item_id
        WHERE n.project_id = ${projectId}
          AND n.tsv @@ ${q}
-
-      UNION ALL
-
-      -- A section is addressed by its heading, which is also its identity in the store.
-      SELECT 'context', NULL, c.heading, c.heading, c.content, NULL, c.updated_at, ${rank}(c.tsv, ${q})
-        FROM context_sections c
-       WHERE c.project_id = ${projectId}
-         AND c.tsv @@ ${q}
+      -- Context is items now (CTX-19.2), so the items branch above finds it, by ref.
     ),
     top AS (
       -- Recency breaks a rank tie: between two equally relevant comments, the later one is the more likely to

@@ -58,7 +58,8 @@ const COVERAGE: Record<string, Coverage> = {
   },
   projects: {
     table: projects,
-    exported: ["id", "key", "name", "type", "direction", "status", "createdAt", "updatedAt", "archivedAt"],
+    // `protocolItemId` is exported as `protocol`, the item's ref (`CTX-19.2`).
+    exported: ["id", "key", "name", "type", "direction", "status", "protocolItemId", "createdAt", "updatedAt", "archivedAt"],
     omitted: ["ownerId"], // see `users`: assigned by the runtime from the caller, never carried in the file
   },
   areas: {

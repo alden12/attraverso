@@ -49,7 +49,7 @@ describe("openPlan (DIST-6)", () => {
     expect(detail?.comments.map((c) => [c.ref, c.body])).toEqual([["NPC-1", "Met at the river."]]);
     expect(await world.getItem("NPC-9")).toBeNull();
 
-    expect((await world.listItems()).map((i) => i.ref)).toEqual(["NPC-1", "NPC-1.1"]);
+    expect((await world.listItems()).map((i) => i.ref)).toEqual(["ABOUT-1", "NPC-1", "NPC-1.1"]); // ABOUT-1 is the seeded protocol (CTX-19.2)
     expect((await world.listItems({ status: "done" })).map((i) => i.ref)).toEqual(["NPC-1"]);
     expect((await world.listComments({ ref: "NPC-1.1" })).map((c) => c.body)).toEqual(["Leaks."]);
     expect((await world.listComments()).map((c) => c.ref)).toEqual(["NPC-1.1", "NPC-1"]);

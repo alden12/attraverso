@@ -29,7 +29,9 @@ describe("the bulk feed carries what the graph draws, not the pane (VIEW-29)", (
     expect(item).not.toHaveProperty("body");
     expect(item).not.toHaveProperty("attachments");
     expect(feed!.items.some((candidate) => "comments" in candidate)).toBe(false);
-    expect(feed!.context).toEqual({ Goal: "ship it" }); // the graph's context button still needs these
+    // Context is items now (CTX-19.2), so the graph draws it like any other, its body left for the pane.
+    expect(feed!.items.find((candidate) => candidate.title === "Goal")).toMatchObject({ status: "context", area: "ABOUT" });
+    expect(feed!.context).toBeUndefined();
     await close();
   });
 });

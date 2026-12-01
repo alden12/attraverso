@@ -109,10 +109,10 @@ describe("edits keep the rule rather than tripping it", () => {
     await close();
   });
 
-  it("retires a context section's reference the same way", async () => {
+  it("retires a context item's reference the same way, written through the section interface", async () => {
     const { db, project, close } = await setup();
     const section = await setSection(db, { projectId: project.id, heading: "Hosting", content: "A VM, not serverless [ref d4p1]." }, ACTOR);
-    await db.insert(sourceReferences).values({ ...reference(project.id, { sectionId: section.id }, "d4p1", "user"), quotedText: "A VM, not serverless" });
+    await db.insert(sourceReferences).values({ ...reference(project.id, { itemId: section.id }, "d4p1", "user"), quotedText: "A VM, not serverless" });
     await setSection(db, { projectId: project.id, heading: "Hosting", content: "A VM, not serverless." }, ACTOR);
     expect(await live(db, "d4p1")).toHaveLength(0);
     await close();
@@ -120,11 +120,11 @@ describe("edits keep the rule rather than tripping it", () => {
 });
 
 describe("loading a plan (CTX-13)", () => {
-  it("round-trips references on items and in context sections", async () => {
+  it("round-trips references on items, context items included", async () => {
     const { db, project, item, ownerId, close } = await setup();
     const section = await setSection(db, { projectId: project.id, heading: "Hosting", content: "A VM, not serverless [ref d4p1]." }, ACTOR);
     await db.insert(sourceReferences).values(reference(project.id, { itemId: item.id }));
-    await db.insert(sourceReferences).values({ ...reference(project.id, { sectionId: section.id }, "d4p1", "user"), quotedText: "A VM, not serverless" });
+    await db.insert(sourceReferences).values({ ...reference(project.id, { itemId: section.id }, "d4p1", "user"), quotedText: "A VM, not serverless" });
     const exported = await exportStore(db, ownerId);
     const next = await freshDb();
     await importStore(next.db, exported);
@@ -163,14 +163,15 @@ describe("loading a plan (CTX-13)", () => {
   });
 });
 
-describe("deleting a context section (CTX-13)", () => {
-  it("keeps its references in the event, since the rows go with the section", async () => {
+describe("deleting a context item (CTX-13, CTX-19.2)", () => {
+  it("keeps its references, since a deleted item is soft-deleted and its sources stay with it", async () => {
     const { db, project, close } = await setup();
     const section = await setSection(db, { projectId: project.id, heading: "Hosting", content: "A VM, not serverless [ref d4p1]." }, ACTOR);
-    await db.insert(sourceReferences).values({ ...reference(project.id, { sectionId: section.id }, "d4p1", "user"), quotedText: "A VM, not serverless" });
+    await db.insert(sourceReferences).values({ ...reference(project.id, { itemId: section.id }, "d4p1", "user"), quotedText: "A VM, not serverless" });
     await deleteSection(db, project.id, "Hosting", ACTOR);
-    const deleted = (await db.select().from(events).where(eq(events.kind, "deleted"))).at(-1)!;
-    expect((JSON.parse(deleted.before!) as { references: { key: string }[] }).references.map((r) => r.key)).toEqual(["d4p1"]);
+    // A section's rows were deleted with it, so they rode in the event; an item is only marked deleted, so its
+    // sources are still where they were, and the item's history is the audit trail.
+    expect(await live(db, "d4p1")).toHaveLength(1);
     await close();
   });
 

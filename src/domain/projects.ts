@@ -11,7 +11,8 @@ import type { Database } from "../db/client";
 import { timestamp } from "../db/ids";
 import { one, maybeOne } from "../db/rows";
 import { projects } from "../db/schema";
-import { setSection, PROTOCOL_HEADING } from "./context";
+import { setSection, CONTEXT_AREA, PROTOCOL_HEADING } from "./context";
+import { setArea } from "./areas";
 import { mutate, type Actor } from "./events";
 import type { OwnedProject, OwnedProjectId, Project } from "./owned";
 
@@ -66,7 +67,7 @@ export interface NewProject {
  */
 export const DEFAULT_PROTOCOL = {
   heading: PROTOCOL_HEADING,
-  content: `This is the project's protocol: the first thing a session reads, and where to keep how this project should be run. Apply it before acting, and revise it with set_context as you learn - the next session inherits whatever is here, and nothing else carries over. Markdown, as are item bodies and context sections.
+  content: `This is the project's protocol: the first thing a session reads, and where to keep how this project should be run. Apply it before acting, and revise it with edit_item as you learn - the next session inherits whatever is here, and nothing else carries over. It is a context item, like anything else the project knows rather than has to do: an item with status \`context\`. Markdown, as are all item bodies.
 
 **Overview.** What this project is and where it is going - fill this in.
 
@@ -74,11 +75,11 @@ export const DEFAULT_PROTOCOL = {
 
 **Write as you go. Do not save it for the end - there is no end.** A conversation gets abandoned rather than closed, so anything held back for a final write is lost. Use add_comment whenever something is worth having next time: what the user struggled with or asked, a decision made in passing, what to pick up next. One line, no reading first, cheap enough mid-task. Little and often beats a tidy summary that never gets written. Correct one with edit_comment or drop it with delete_comment if it turns out to be wrong.
 
-**Not filled in yet.** Nothing above is specific to this project - this is still the stock protocol. Interview the user, write each answer back as you get it rather than saving them all to the end, then remove this section with set_context so it is not re-read every session:
+**Not filled in yet.** Nothing above is specific to this project - this is still the stock protocol. Interview the user, write each answer back as you get it rather than saving them all to the end, then remove this part with edit_item so it is not re-read every session:
 - What is this project, and what does a good outcome look like? -> set_direction, and the Overview above.
 - What are the first things to get through, and how do they group? -> create_item for each; the ref prefix is the grouping, so pick it deliberately.
 - How should a session open and close? -> Running a session above.
-- What must I always know, or always avoid, here? Conventions, constraints, decisions already made. -> its own context section, via set_context.
+- What must I always know, or always avoid, here? Conventions, constraints, decisions already made. -> its own context item: create_item with status \`context\`, in the area it is about.
 - Is anything recurring rather than one-off (practice, upkeep, review)? -> say so on those items; scheduling attaches to them later.
 Ask a couple at a time and infer what you reasonably can rather than interrogating; a thin protocol that gets used beats a thorough one that stalls the first session.`,
 } as const;
@@ -122,6 +123,9 @@ export async function createProject(db: Database, input: NewProject, actor: Acto
  */
 export async function createProjectWithDefaults(db: Database, input: NewProject, actor: Actor): Promise<OwnedProject> {
   const project = await createProject(db, input, actor);
+  // The protocol is a context item in ABOUT (`CTX-19.2`), the project's home for what it knows as a whole,
+  // named here so the map shows "About" rather than a bare key.
+  await setArea(db, project.id, { key: CONTEXT_AREA, name: "About", description: "What is known about the project as a whole: how to work on it, what it is for, and its background." }, actor);
   await setSection(db, { projectId: project.id, heading: DEFAULT_PROTOCOL.heading, content: DEFAULT_PROTOCOL.content }, actor);
   return project;
 }

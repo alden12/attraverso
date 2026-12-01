@@ -171,9 +171,15 @@ describe("YAML store", () => {
 
     const project = restored.projects[0]!;
     expect(project.direction).toBe("Ship the MVP");
-    expect(project.context).toEqual({ Goals: "ship it, then dogfood", "Open questions": "split the journal files?" });
+    // Context is items (CTX-19.2): the two written as sections land in ABOUT. No protocol, since `createProject`
+    // alone seeds none.
+    expect(project.protocol).toBeUndefined();
+    expect(project.items.filter((i) => i.status === "context").map((i) => [i.ref, i.title, i.body])).toEqual([
+      ["ABOUT-1", "Goals", "ship it, then dogfood"],
+      ["ABOUT-2", "Open questions", "split the journal files?"],
+    ]);
     const refs = project.items.map((i) => i.ref);
-    expect(refs).toEqual(["DATA-1", "MCP-1", "MCP-1.1", "MCP-2"]); // area then sort_path, parent before child
+    expect(refs).toEqual(["ABOUT-1", "ABOUT-2", "DATA-1", "MCP-1", "MCP-1.1", "MCP-2"]); // area then sort_path, parent before child
     expect(project.items.find((i) => i.ref === "MCP-1.1")?.parent).toBe("MCP-1");
     expect(project.items.find((i) => i.ref === "MCP-2")?.deps).toEqual(["DATA-1"]);
     // ids survive verbatim (identity is stable across a rebuild)

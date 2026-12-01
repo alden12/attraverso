@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { freshDb } from "../db/testing";
 import { comments, dependencies, events } from "../db/schema";
-import { createProject, createProjectWithDefaults, DEFAULT_PROTOCOL, getProjectByKey, listProjects, setDirection } from "./projects";
+import { createProject, createProjectWithDefaults, getProjectByKey, listProjects, setDirection } from "./projects";
 import { listSections } from "./context";
 import { createItem, editItem, getItem, getItemDetail, listItems, setStatus } from "./items";
 import { addComment } from "./comments";
@@ -28,11 +28,12 @@ describe("projects", () => {
     const { db, ownerId, close } = await freshDb();
     const p = await createProjectWithDefaults(db, { key: "es", name: "Spanish", type: "learning", ownerId }, ACTOR);
     const sections = await listSections(db, p.id);
-    expect(sections.map((s) => s.heading)).toEqual([DEFAULT_PROTOCOL.heading]);
+    // A context item in ABOUT, the project's protocol (CTX-19.2).
+    expect(sections.map((s) => [s.ref, s.heading])).toEqual([["ABOUT-1", "How to work on this project"]]);
     expect(sections[0]?.content).toMatch(/markdown/i); // the protocol states the body/context format
     // and it carries the onboarding interview, marked so a session knows to run it and then remove it
     expect(sections[0]?.content).toMatch(/not filled in yet/i);
-    expect(sections[0]?.content).toMatch(/set_context/);
+    expect(sections[0]?.content).toMatch(/edit_item/);
     // plain createProject stays blank, so tests and non-tool paths can opt out of the defaults
     const bare = await createProject(db, { key: "bare", name: "Bare", type: "software", ownerId }, ACTOR);
     expect(await listSections(db, bare.id)).toHaveLength(0);

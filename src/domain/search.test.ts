@@ -74,14 +74,14 @@ describe("search (DATA-11)", () => {
     await close();
   });
 
-  it("searches comments and context sections, not only items", async () => {
+  it("searches comments and context items, not only work items", async () => {
     const { db, mine, close } = await twoProjects();
     const item = await createItem(db, { projectId: mine.id, area: "OPS", title: "Deploy", body: "Nothing relevant." }, ACTOR);
     await addComment(db, { projectId: mine.id, itemId: item.id, body: "Rejected Express because of the stdout audit." }, ACTOR);
     await setSection(db, { projectId: mine.id, heading: "The storage model", content: "PGlite is rebuilt from YAML on load, an audit of nothing." }, ACTOR);
 
     const sources = (await hitsOf(db, mine.id, "audit")).map((h) => h.source).sort();
-    expect(sources).toEqual(["comment", "context"]);
+    expect(sources).toEqual(["comment", "item"]); // a context item is an item (CTX-19.2)
 
     // A comment carries the ref of the item it hangs off, so a hit says which ticket it is evidence about.
     const comment = (await hitsOf(db, mine.id, "Express")).find((h) => h.source === "comment");

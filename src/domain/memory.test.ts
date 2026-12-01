@@ -1,10 +1,10 @@
 /**
- * Context-memory domain tests: sections (set, revise-in-place, order), and resume assembling the pack.
+ * Context-memory domain tests: context items through the old section interface (CTX-19.2), and resume
+ * assembling the pack.
  */
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { freshDb } from "../db/testing";
-import type { OwnedProjectId } from "./owned";
 import { events, comments } from "../db/schema";
 import { createProject, setDirection } from "./projects";
 import { createItem, setStatus } from "./items";
@@ -22,77 +22,22 @@ const legacyProjectComment = (db: Awaited<ReturnType<typeof freshDb>>["db"], pro
 const project = (db: Awaited<ReturnType<typeof freshDb>>["db"], ownerId: string) =>
   createProject(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
 
-describe("section ordering (CTX-11)", () => {
-  const headings = async (db: Parameters<typeof listSections>[0], projectId: OwnedProjectId): Promise<string[]> =>
-    (await listSections(db, projectId)).map((s) => s.heading);
-
-  it("appends by default and keeps a section where it is when its content is revised", async () => {
-    const { db, ownerId, close } = await freshDb();
-    const p = await project(db, ownerId);
-    for (const h of ["Thesis", "Storage", "Licensing"]) await setSection(db, { projectId: p.id, heading: h, content: h }, ACTOR);
-    await setSection(db, { projectId: p.id, heading: "Thesis", content: "rewritten" }, ACTOR);
-    // Revising must not reorder: the sections are read back in this order by every session, so a content edit
-    // that silently moved one would rearrange the argument.
-    expect(await headings(db, p.id)).toEqual(["Thesis", "Storage", "Licensing"]);
-    await close();
-  });
-
-  it("places a section after a named one, and at the front", async () => {
-    const { db, ownerId, close } = await freshDb();
-    const p = await project(db, ownerId);
-    for (const h of ["Thesis", "Storage", "Licensing"]) await setSection(db, { projectId: p.id, heading: h, content: h }, ACTOR);
-
-    await setSection(db, { projectId: p.id, heading: "Model", content: "m", after: "Thesis" }, ACTOR);
-    expect(await headings(db, p.id)).toEqual(["Thesis", "Model", "Storage", "Licensing"]);
-
-    await setSection(db, { projectId: p.id, heading: "Goal", content: "g", after: null }, ACTOR);
-    expect(await headings(db, p.id)).toEqual(["Goal", "Thesis", "Model", "Storage", "Licensing"]);
-    await close();
-  });
-
-  it("moves an existing section rather than only placing a new one", async () => {
-    const { db, ownerId, close } = await freshDb();
-    const p = await project(db, ownerId);
-    for (const h of ["Thesis", "Storage", "Licensing"]) await setSection(db, { projectId: p.id, heading: h, content: h }, ACTOR);
-    await setSection(db, { projectId: p.id, heading: "Licensing", content: "l", after: "Thesis" }, ACTOR);
-    expect(await headings(db, p.id)).toEqual(["Thesis", "Licensing", "Storage"]);
-    await close();
-  });
-
-  it("keeps working when positions are packed tight, which is the case that needs the renumber", async () => {
-    const { db, ownerId, close } = await freshDb();
-    const p = await project(db, ownerId);
-    for (const h of ["A", "B", "C"]) await setSection(db, { projectId: p.id, heading: h, content: h }, ACTOR);
-    // Repeatedly inserting into the same gap exhausts the integer room between A and B.
-    for (const h of ["X", "Y", "Z", "W"]) await setSection(db, { projectId: p.id, heading: h, content: h, after: "A" }, ACTOR);
-    expect(await headings(db, p.id)).toEqual(["A", "W", "Z", "Y", "X", "B", "C"]);
-    await close();
-  });
-
-  it("refuses an anchor that does not exist rather than appending and looking like it worked", async () => {
-    const { db, ownerId, close } = await freshDb();
-    const p = await project(db, ownerId);
-    await setSection(db, { projectId: p.id, heading: "Thesis", content: "t" }, ACTOR);
-    await expect(setSection(db, { projectId: p.id, heading: "New", content: "n", after: "Nope" }, ACTOR)).rejects.toThrow(/no context section "Nope"/);
-    await close();
-  });
-});
-
-describe("context sections", () => {
+describe("context items through the section interface (CTX-19.2)", () => {
   it("sets by heading, revises in place, and logs created then updated", async () => {
     const { db, ownerId, close } = await freshDb();
     const p = await project(db, ownerId);
     await setSection(db, { projectId: p.id, heading: "Goals", content: "ship the MVP" }, ACTOR);
     const revised = await setSection(db, { projectId: p.id, heading: "Goals", content: "ship the MVP, then dogfood" }, ACTOR);
     const sections = await listSections(db, p.id);
-    expect(sections).toHaveLength(1); // same heading revised, not duplicated
-    expect(revised.content).toBe("ship the MVP, then dogfood");
-    const kinds = (await db.select().from(events).where(eq(events.entityType, "context_section"))).map((e) => e.kind);
-    expect(kinds).toEqual(["created", "updated"]);
+    expect(sections).toHaveLength(1); // same title revised, not duplicated
+    expect(revised).toMatchObject({ ref: "ABOUT-1", content: "ship the MVP, then dogfood" });
+    // An item like any other: created in ABOUT with status context, and logged as an item.
+    const kinds = (await db.select().from(events).where(eq(events.entityType, "item"))).map((e) => e.kind);
+    expect(kinds).toEqual(["created", "edited"]);
     await close();
   });
 
-  it("keeps sections in the order they were introduced", async () => {
+  it("lists them by ref, which is the order they were introduced in within ABOUT", async () => {
     const { db, ownerId, close } = await freshDb();
     const p = await project(db, ownerId);
     await setSection(db, { projectId: p.id, heading: "Goals", content: "a" }, ACTOR);
@@ -108,6 +53,7 @@ describe("context sections", () => {
     const p = await project(db, ownerId);
     await setSection(db, { projectId: p.id, heading: "Goals", content: "ship it" }, ACTOR);
     expect((await getSection(db, p.id, "Goals"))?.content).toBe("ship it");
+    expect((await getSection(db, p.id, "ABOUT-1"))?.heading).toBe("Goals"); // by ref, too
     expect(await getSection(db, p.id, "Nope")).toBeNull();
     await close();
   });
@@ -119,9 +65,27 @@ describe("context sections", () => {
     const removed = await deleteSection(db, p.id, "Scratch", ACTOR);
     expect(removed.heading).toBe("Scratch");
     expect(await listSections(db, p.id)).toHaveLength(0);
-    await expect(deleteSection(db, p.id, "Nope", ACTOR)).rejects.toThrow(/no context section/);
-    const kinds = (await db.select().from(events).where(eq(events.entityType, "context_section"))).map((e) => e.kind);
+    await expect(deleteSection(db, p.id, "Nope", ACTOR)).rejects.toThrow(/no context item/);
+    const kinds = (await db.select().from(events).where(eq(events.entityType, "item"))).map((e) => e.kind);
     expect(kinds).toEqual(["created", "deleted"]); // the failed delete logged nothing
+    await close();
+  });
+
+  it("refuses a title two context items share, naming both, rather than picking one", async () => {
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    await createItem(db, { projectId: p.id, area: "DATA", title: "Notes", status: "context" }, ACTOR);
+    await createItem(db, { projectId: p.id, area: "VIEW", title: "Notes", status: "context" }, ACTOR);
+    await expect(getSection(db, p.id, "Notes")).rejects.toThrow(/DATA-1 and VIEW-1/);
+    await close();
+  });
+
+  it("keeps the protocol: found by its own name, and never deleted", async () => {
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    await setSection(db, { projectId: p.id, heading: PROTOCOL_HEADING, content: "open with get_project" }, ACTOR);
+    expect(await getSection(db, p.id, PROTOCOL_HEADING)).toMatchObject({ ref: "ABOUT-1", heading: "How to work on this project" });
+    await expect(deleteSection(db, p.id, PROTOCOL_HEADING, ACTOR)).rejects.toThrow(/protocol, which can't be deleted/);
     await close();
   });
 });
@@ -139,8 +103,12 @@ describe("resume", () => {
 
     const pack = await resumeProject(db, p.id);
     expect(pack.project.direction).toBe("Durable project memory");
-    // Named, not carried (CTX-4): the pack is an index, and the body is one get_context away.
-    expect(pack.sectionHeadings).toEqual(["Open questions"]);
+    // Named, not carried (CTX-4): the pack is an index, and the body is one get_item away. Context items
+    // (CTX-19.2) are listed here, whether written as a section or created as one, and not on the board.
+    expect(pack.contextItems).toEqual([
+      { ref: "ABOUT-1", title: "Open questions", depth: 0 },
+      { ref: "DATA-2", title: "the storage model", depth: 0 },
+    ]);
     // Two open items is well under FULL_BOARD_LIMIT, so the whole board is carried, as it always was.
     expect(pack.board).toEqual({ kind: "full", items: [{ ref: "MCP-1", status: "to-do", title: "server" }] }); // DATA-1 is done, excluded
     expect(done.status).toBe("done");
@@ -207,8 +175,9 @@ describe("resume", () => {
     await setSection(db, { projectId: p.id, heading: "The storage model", content: "PGlite, rebuilt from YAML" }, ACTOR);
 
     const pack = await resumeProject(db, p.id);
-    expect(pack.protocol).toBe("how to run a session");
-    expect(pack.sectionHeadings).toEqual(["Goals", "The storage model"]); // protocol is not repeated here
+    expect(pack.protocol).toEqual({ ref: "ABOUT-2", title: "How to work on this project", content: "how to run a session" });
+    // The protocol is not repeated here, and the rest are named by ref.
+    expect(pack.contextItems.map((item) => `${item.ref} ${item.title}`)).toEqual(["ABOUT-1 Goals", "ABOUT-3 The storage model"]);
     expect(JSON.stringify(pack)).not.toContain("reach B1"); // no other section's content rides along
     await close();
   });

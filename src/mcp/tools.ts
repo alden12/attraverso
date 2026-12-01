@@ -20,7 +20,7 @@ import { createProjectWithDefaults, getProjectByKey, listProjects, setDirection,
 import { countItems, createItem, deleteItem, editItem, getItem, getItemDetail, listItems, setStatus, type Item, type ItemDetail } from "../domain/items";
 import { dependencyRefsByItem } from "../domain/dependencies";
 import { addComment, deleteComment, editComment, listComments, shortCommentId, AUDIENCES, MAX_BODY, SHORT_ID, type Comment } from "../domain/comments";
-import { deleteSection, getSection, listSections, setSection, PROTOCOL_HEADING } from "../domain/context";
+import { deleteSection, getSection, listSections, setSection } from "../domain/context";
 import { expandPointers, liveSources, SOURCE_KINDS } from "../domain/references";
 import { fmtReferenceChanges, fmtSourcesWritten } from "./referenceReplies";
 import { codeDrift } from "./codeDrift";
@@ -287,8 +287,10 @@ const fmtComment = (n: Comment, ref?: string): string =>
 function fmtPack(pack: ContextPack): string {
   const lines = [fmtProject(pack.project)];
   // The protocol leads (CTX-9): a session must see how to operate before anything else it is told.
-  if (pack.protocol !== null) lines.push("", `## ${PROTOCOL_HEADING}`, pack.protocol);
-  if (pack.sectionHeadings.length > 0) lines.push("", "## Context sections", fmtHeadings(pack.sectionHeadings));
+  if (pack.protocol !== null) lines.push("", `## ${pack.protocol.title} (${pack.protocol.ref})`, pack.protocol.content);
+  // What the project knows, as a tree by ref (`CTX-19.2`), each a get_item away.
+  if (pack.contextItems.length > 0)
+    lines.push("", "## Context", ...pack.contextItems.map((item) => `${"  ".repeat(item.depth)}- ${item.ref} ${item.title}`));
   lines.push("", ...fmtBoard(pack.board));
   lines.push("", fmtHeld(pack));
   return lines.join("\n");
@@ -347,7 +349,7 @@ const fmtHeld = (pack: ContextPack): string => {
     "---",
     "Not shown here, and worth reaching for rather than re-deriving:",
     items,
-    held.sections > 0 ? `- ${held.sections} context section${held.sections === 1 ? "" : "s"}, named above - open one with get_context` : null,
+    held.sections > 0 ? `- ${held.sections} context item${held.sections === 1 ? "" : "s"}, named above - read one with get_item` : null,
     held.comments > 0 ? `- ${held.comments} comment${held.comments === 1 ? "" : "s"} - list_comments, or search_plan` : null,
     "- item bodies, where most of the reasoning is - get_item, or search_plan across all of it",
   ]
@@ -390,7 +392,7 @@ async function resolveRef(db: Database, project: OwnedProject, ref: string): Pro
 /** And for a context heading, where the headings are free text and therefore the easiest thing to half-remember. */
 async function noSuchSection(db: Database, project: OwnedProject, heading: string): Promise<Error> {
   const headings = (await listSections(db, project.id)).map((s) => s.heading);
-  return new Error(`no context section "${heading}" in ${project.key}.${suggest(heading, headings, "list_context")}`);
+  return new Error(`no context item "${heading}" in ${project.key}.${suggest(heading, headings, "list_context")}`);
 }
 
 /**
@@ -1145,14 +1147,15 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
     {
       annotations: READ,
       description:
-        "List the headings of a project's context sections - a table of contents for the living narrative. Read one with get_context.",
+        "List the titles of a project's context items (status `context`: what it knows rather than has to do), the protocol first. " +
+        "Kept for older conversations: list_items with status `context` lists them with their refs, and is the way to use from now on.",
       inputSchema: { project: z.string() },
     },
     async ({ project }): Promise<CallToolResult> =>
       guarded(async () => {
         const p = await resolveProject(db, caller, project);
         const sections = await listSections(db, p.id);
-        return text(sections.length ? fmtHeadings(sections.map((s) => s.heading)) : "no context sections yet");
+        return text(sections.length ? fmtHeadings(sections.map((s) => `${s.ref} ${s.heading}`)) : "no context items yet");
       }),
   );
 
@@ -1161,7 +1164,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
     {
       annotations: READ,
       description:
-        "Read one context section by its exact heading, so it can be revised from its current content. Use list_context to see the headings; get_project already returns `protocol` in full. " +
+        "Read one context item by its exact title, its ref, or `protocol`. Kept for older conversations: get_item reads a context item like any other, and is the way to use from now on. " +
         "A claim followed by [ref key: ...] has sources, named with their dates; \"text changed since\" means the claim was edited after its source vouched for it.",
       inputSchema: {
         project: z.string(),
@@ -1174,8 +1177,8 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         const p = await resolveProject(db, caller, project);
         const section = await getSection(db, p.id, heading);
         if (section === null) throw await noSuchSection(db, p, heading);
-        const sources = await liveSources(db, { sectionId: section.id });
-        return text(`### ${section.heading}\n${expandPointers(section.content, sources, references === "full", await codeDrift(store.planFileOf?.(p.key), sources))}`);
+        const sources = await liveSources(db, { itemId: section.id });
+        return text(`### ${section.heading} (${section.ref})\n${expandPointers(section.content, sources, references === "full", await codeDrift(store.planFileOf?.(p.key), sources))}`);
       }),
   );
 
@@ -1184,16 +1187,16 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
     {
       annotations: WRITE,
       description:
-        'Set or revise a named context section (e.g. "Goals", "Assumptions", "Open questions"). Writing the same heading again replaces its content, keeping its position. ' +
-        "This is the project's living narrative, distinct from the one-line direction, and the order is the order a reader takes them in - so place a section deliberately with `after`. " +
-        "The `protocol` section is an ordinary section written through here like any other: it is the project's operating manual, returned in full by get_project and applied before acting, so revise it as you learn how the project should be run.",
+        "Write a context item's body by its exact title (or `protocol`): revises the item that has that title, or creates one in the ABOUT area. " +
+        "Kept for older conversations: create_item and edit_item with status `context` do the same, put it in the area it belongs to, and are the way to use from now on. " +
+        "The protocol is the project's operating manual, returned in full by get_project and applied before acting.",
       inputSchema: {
         project: z.string(),
         heading: z.string(),
         content: z.string().describe("Markdown."),
         after: z
           .string()
-          .describe('Place this section immediately after the named one. Pass "" to put it first. Omit to append, or to leave an existing section where it is.')
+          .describe("Ignored: context items are ordered by their refs, and move with rename_items.")
           .optional(),
         sources: SOURCES,
       },
@@ -1206,11 +1209,8 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         const placement = after === undefined ? undefined : after === "" ? null : after;
         const section = await setSection(db, { projectId: p.id, heading, content, after: placement, sources }, ACTOR);
         await store.persist();
-        // Echo the resulting order, not just the heading: placement is derived state, and a reply that changes
-        // it should state it (MCP-21).
-        const order = (await listSections(db, p.id)).map((s) => s.heading);
         return text(
-          `set context section "${section.heading}"\norder: ${order.join(" -> ")}${fmtSourcesWritten(section.addedSources, section.content, section.clearedSources)}${fmtReferenceChanges(section.referenceChanges)}`,
+          `set context item ${section.ref} "${section.heading}"${placement !== undefined ? "\n(`after` is ignored now: context items are ordered by ref, and move with rename_items)" : ""}${fmtSourcesWritten(section.addedSources, section.content, section.clearedSources)}${fmtReferenceChanges(section.referenceChanges)}`,
         );
       }),
   );
@@ -1219,7 +1219,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
     "delete_context",
     {
       annotations: WRITE,
-      description: "Remove a context section by its exact heading (e.g. to retire an assumption or fold two sections into one).",
+      description: "Delete a context item by its exact title or ref. Kept for older conversations: delete_item does the same, and is the way to use from now on. The protocol can't be deleted.",
       inputSchema: { project: z.string(), heading: z.string() },
     },
     async ({ project, heading }): Promise<CallToolResult> =>
@@ -1229,7 +1229,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         if ((await getSection(db, p.id, heading)) === null) throw await noSuchSection(db, p, heading);
         const removed = await deleteSection(db, p.id, heading, ACTOR);
         await store.persist();
-        return text(`removed context section "${removed.heading}"`);
+        return text(`removed context item ${removed.ref} "${removed.heading}"`);
       }),
   );
 
