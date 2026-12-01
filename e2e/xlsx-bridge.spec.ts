@@ -49,8 +49,9 @@ test("draws a plan spreadsheet, follows a change to it, lists its problems, and 
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.endsWith("/api/extensions")) askedForTabs.push(request.url());
   });
-  // Opened on a context section, so the Context sheet is shown to reach the viewer as well as the items.
-  await page.goto(`${BRIDGE}#plan/context:How%20we%20store%20it`);
+  // Opened on the context item the Context sheet's one section becomes, so that sheet is shown to reach the viewer
+  // as well as the items.
+  await page.goto(`${BRIDGE}#plan/ABOUT-1`);
   await page.getByRole("button", { name: "Open the folder" }).click();
   await expect(page.getByText("The plan as YAML").first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/problems? in the spreadsheet/)).toHaveCount(0);

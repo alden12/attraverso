@@ -4,10 +4,10 @@
  * again by accident.
  */
 import { describe, expect, it } from "vitest";
-import { contextEntries, emptyViewNotice, parseHash, sectionInFocus, selectProject, type ProjectPlan } from "./store";
+import { emptyViewNotice, parseHash, selectProject, type ProjectPlan } from "./store";
 import type { RoadmapItem } from "../scripts/tickets";
 
-const project = (key: string): ProjectPlan => ({ key, name: key.toUpperCase(), items: [], next: [], layout: {}, metrics: new Map(), context: [], file: null, areaInfo: {}, areaOrder: [] });
+const project = (key: string): ProjectPlan => ({ key, name: key.toUpperCase(), items: [], next: [], layout: {}, metrics: new Map(), file: null, areaInfo: {}, areaOrder: [] });
 const apm = project("apm");
 const spanish = project("spanish");
 
@@ -48,30 +48,6 @@ describe("parseHash", () => {
     // A trailing slash names no item, rather than an item called "".
     expect(parseHash("#apm/")).toEqual({ project: "apm", item: null });
     expect(parseHash("#my%20plan/CAL-1")).toEqual({ project: "my plan", item: "CAL-1" });
-  });
-});
-
-describe("context items (VIEW-30, CTX-19.2)", () => {
-  it("lists only context items, the protocol first and the rest by ref, nested by depth", () => {
-    const items = [
-      { ref: "ABOUT-2", title: "Goal", status: "context" },
-      { ref: "ABOUT-3", title: "Protocol: How to work on this project", status: "context" },
-      { ref: "DATA-1", title: "schema", status: "to-do" },
-      { ref: "DATA-2", title: "The storage model", status: "context" },
-      { ref: "DATA-2.1", title: "Why YAML", status: "context" },
-    ];
-    expect(contextEntries(items, "ABOUT-3").map((entry) => [entry.ref, entry.depth, entry.protocol])).toEqual([
-      ["ABOUT-3", 0, true],
-      ["ABOUT-2", 0, false],
-      ["DATA-2", 0, false],
-      ["DATA-2.1", 1, false],
-    ]);
-  });
-
-  it("still reads an old section link from the hash's second half, and leaves an item ref alone", () => {
-    expect(sectionInFocus(parseHash("#apm/context%3AThe%20storage%20model").item)).toBe("The storage model");
-    expect(sectionInFocus(parseHash("#apm/VIEW-30").item)).toBeNull();
-    expect(sectionInFocus(null)).toBeNull();
   });
 });
 

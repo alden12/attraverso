@@ -1038,20 +1038,6 @@ test.describe("context items (CTX-19.2)", () => {
     await expect(page.locator(".toolbtn", { hasText: "context" })).toHaveCount(0);
     await expect(page.locator(".next-fab", { hasText: "Context" })).toHaveCount(0);
   });
-
-  test("opens an old section link as the context item it became, and tidies the address", async ({ page }) => {
-    await page.goto("/#demo/context:Goals");
-    const item = page.locator("aside.detail");
-    await expect(item.locator(".detail__title")).toHaveText("Goals");
-    await expect(item.locator(".detail__doc strong")).toHaveText("demo"); // rendered as markdown
-    await expect(item.locator(".detail__id")).toHaveText("ABOUT-1");
-    await expect.poll(() => decodeURIComponent(new URL(page.url()).hash)).not.toContain("context:");
-  });
-
-  test("opens an old protocol link as the protocol, whatever its title", async ({ page }) => {
-    await page.goto("/#demo/context:protocol");
-    await expect(page.locator("aside.detail .detail__title")).toHaveText("Protocol: How to work on this project");
-  });
 });
 
 test.describe("resetting the layout from the graph's controls", () => {
@@ -1323,9 +1309,9 @@ test.describe("source references in the pane (CTX-13)", () => {
     await expect(first).toBeFocused();
   });
 
-  test("shows a context item's references the same way, from an old section link too", async ({ page }) => {
+  test("shows a context item's references the same way", async ({ page }) => {
     await page.addInitScript(() => window.localStorage.clear());
-    await page.goto("/#demo/context:Goals");
+    await page.goto("/#demo/ABOUT-1");
     const doc = page.locator(".detail__doc");
     await expect(doc.locator(".ref-link")).toHaveText(["[1]"]);
     await doc.locator(".ref-link").click();

@@ -315,8 +315,6 @@ export interface ProjectPlan {
   /** Metric summaries by item ref. Project-level readings are under the empty key, which nothing renders
    *  yet - the detail pane is per-item, and a home for those is the standalone view METRIC-4 is unsure about. */
   metrics: Map<string, MetricSummary[]>;
-  /** The project's context items (`CTX-19.2`), the protocol first and the rest by ref, for the context pane. */
-  context: ContextEntry[];
   /** Its plan file relative to the repo (`packages/cloud/attraverso.yaml`), or null where there is no file. */
   file: string | null;
   /** Each area's name and description, by key, where the plan records them (`VIEW-49`). Most areas have none,
@@ -326,26 +324,6 @@ export interface ProjectPlan {
    *  arrives (`VIEW-51`). */
   areaOrder: string[];
 }
-
-/** A context item as the context pane lists it (`CTX-19.2`): what the project knows rather than has to do. */
-export interface ContextEntry {
-  ref: string;
-  title: string;
-  /** How deep it nests, from its ref, so the pane can indent it as a tree. */
-  depth: number;
-  /** Whether it is the project's protocol, which leads the list as `get_project` leads with it. */
-  protocol: boolean;
-}
-
-/**
- * The context items in reading order: the protocol first, as the context pack puts it (`CTX-9` makes it the one
- * read every session), then the rest by ref, the order the plan holds them in.
- */
-export const contextEntries = (items: readonly { ref: string; title: string; status: string }[], protocol?: string): ContextEntry[] =>
-  items
-    .filter((item) => item.status === "context")
-    .map((item) => ({ ref: item.ref, title: item.title, depth: item.ref.split(".").length - 1, protocol: item.ref === protocol }))
-    .sort((a, b) => Number(b.protocol) - Number(a.protocol));
 
 /** Every project in the served store. The viewer holds them all and switches between them client-side, because
  *  they all belong to the same person: one viewer left open, not one per project. */
@@ -413,7 +391,6 @@ export async function fetchPlan(): Promise<Plan> {
         }),
       ),
       metrics: groupBy(metrics?.[project.key] ?? [], (m) => m.ref ?? ""),
-      context: contextEntries(project.items, project.protocol),
       file: files?.[project.key] ?? null,
       areaInfo: Object.fromEntries((project.areas ?? []).map((area) => [area.key, { name: area.name, description: area.description }])),
       areaOrder: areasOldestFirst(project.items),
@@ -430,21 +407,12 @@ export async function fetchPlan(): Promise<Plan> {
  * anticipated. A ref never contains a `/`, so the first one is the split.
  */
 export function parseHash(hash: string): { project: string | null; item: string | null } {
-  // A context section rides in the item half as `context:<heading>` (`VIEW-30`, see `sectionInFocus`): a ref
-  // never contains a colon, so the two cannot be confused.
   const raw = decodeURIComponent(hash.replace(/^#/, ""));
   const cut = raw.indexOf("/");
   const project = (cut === -1 ? raw : raw.slice(0, cut)) || null;
   const item = cut === -1 ? null : raw.slice(cut + 1) || null;
   return { project, item };
 }
-
-/** The prefix that marks the hash's second half as a context section rather than an item (`VIEW-30`). */
-export const SECTION_PREFIX = "context:";
-
-/** The context section the hash's second half names, or null when it names an item or nothing. */
-export const sectionInFocus = (focus: string | null): string | null =>
-  focus?.startsWith(SECTION_PREFIX) ? focus.slice(SECTION_PREFIX.length) : null;
 
 /**
  * Why a selected project's view (graph, board or calendar) shows nothing, or null when it shows something (`VIEW-71`).

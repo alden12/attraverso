@@ -20,7 +20,7 @@ import { Metrics } from "./Metrics";
 // The plan is fetched at runtime and handed in by `main.tsx` (VIEW-11), so this component renders whichever
 // store was served to it rather than one baked into the bundle, and whichever project of it the URL asked
 // for (VIEW-4).
-import { canWrite, emptyViewNotice, saveLayout, sectionInFocus, setInNext, type Plan, type Selection } from "./store";
+import { canWrite, emptyViewNotice, saveLayout, setInNext, type Plan, type Selection } from "./store";
 import { useExtensions } from "./extensions";
 import { areasOf, STATUSES, type Status, splitScope } from "../scripts/tickets";
 import { areaColours, buildGraph, buildEdges, filteredOut, memoryOf, remembered, type ColourMode, type LayoutMemory, type RoadmapNode } from "./graph";
@@ -227,26 +227,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   const [reveal, setReveal] = useState<{ ref: string; nonce: number } | null>(null);
   // Seeded from the URL (`#apm/CAL-1`), which is how the calendar opens another project's item: it switches
   // project, which remounts this, so the item has to arrive with the new mount.
-  // An old context section link (`#apm/context:protocol`) opens the context item it became instead (CTX-19.2).
-  const [selectedId, setSelectedId] = useState<string | null>(sectionInFocus(focus) === null ? focus : null);
-  /**
-   * An old `#apm/context:<heading>` link, from before context sections were items (CTX-19.2), opens the context item
-   * it now is: `protocol` names the protocol, anything else its title or ref. Context items have no pane or button of
-   * their own any more: they are items, so the graph, search and an item's links reach them like any other.
-   */
-  const contextList = project?.context;
-  const openContext = useCallback(
-    (heading: string) => {
-      const entry = contextList?.find((candidate) => (heading === "protocol" ? candidate.protocol : candidate.title === heading || candidate.ref === heading));
-      if (entry === undefined) return;
-      setSelectedId(entry.ref);
-      // The old link is tidied away once it has opened its item, so the address does not keep naming a section.
-      // `replaceState`, since a hash change remounts the viewer (main.tsx).
-      const hash = window.location.hash;
-      history.replaceState(null, "", hash.slice(0, hash.indexOf("/")));
-    },
-    [contextList],
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(focus);
   // An area in the pane (VIEW-49), by key: the second thing it can hold, under the same one-at-a-time rule.
   const [areaShown, setAreaShown] = useState<string | null>(null);
   const openArea = useCallback((area: string) => {
@@ -289,11 +270,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     const area = selectedId?.split("-")[0];
     if (area !== undefined) expandArea(area);
   }, [selectedId, expandArea]);
-  useEffect(() => {
-    const heading = sectionInFocus(focus);
-    if (heading === null) setSelectedId(focus);
-    else openContext(heading);
-  }, [focus, openContext]);
+  useEffect(() => setSelectedId(focus), [focus]);
   const [view, setViewShown] = usePreference<View>("attraverso.view", "graph", VIEWS);
   // Tabs an optional package beside attraverso adds (a reviewer's Reviews), from the host; none where there are none.
   const [hostTabs, setHostTabs] = useState<HostTab[] | null>(null);
