@@ -182,6 +182,44 @@ function tsquery(query: string, prefix: boolean): SQL {
   return head.trim() === "" ? word : sql`(websearch_to_tsquery(${TEXT_SEARCH_CONFIG}, ${head}) && ${word})`;
 }
 
+/**
+ * A query that names an item by its ref, whole or the end of it: `CTX-19.3`, `ctx-19`, or `19.3` without the area.
+ * Refs are not in the text index (it holds titles and bodies), and `to_tsvector` would read `19.3` as a number in
+ * prose anyway, so typing a ref found only the items that mention it, never the item itself.
+ */
+const REF_QUERY = /^(?:[\p{L}][\p{L}\p{N}]*-)?\d+(?:\.\d+)*$/u;
+
+/**
+ * The items a ref-shaped query names, nearest first: the ref itself, then what nests under it (`CTX-19` finds
+ * `CTX-19.1`), and as typed, refs it begins (`CTX-1` finds `CTX-19`). Without an area the number matches in any area.
+ * Above every text hit, since someone who typed a ref meant that item.
+ */
+async function refHits(db: Database, projectId: OwnedProjectId, query: string, prefix: boolean, limit: number): Promise<SearchHit[]> {
+  const typed = query.trim();
+  if (!REF_QUERY.test(typed)) return [];
+  const exact = typed.includes("-") ? typed : `%-${typed}`;
+  const escaped = exact.replace(/[\\_]/g, "\\$&");
+  const result = await db.execute(sql`
+    SELECT i.ref, i.title, i.updated_at AS at, (i.ref ILIKE ${escaped}) AS exact
+      FROM items i
+     WHERE i.project_id = ${projectId}
+       AND i.deleted_at IS NULL
+       AND (i.ref ILIKE ${escaped} OR i.ref ILIKE ${`${escaped}.%`}${prefix ? sql` OR i.ref ILIKE ${`${escaped}%`}` : sql``})
+     ORDER BY exact DESC, length(i.ref), i.area_key, i.sort_path
+     LIMIT ${limit}
+  `);
+  return rowsOf<{ ref: string; title: string; at: string; exact: boolean }>(result).map((row, index) => ({
+    source: "item",
+    ref: row.ref,
+    id: row.ref,
+    title: row.title,
+    snippet: "",
+    rank: Number.MAX_SAFE_INTEGER - index,
+    audience: null,
+    at: row.at,
+  }));
+}
+
 /** The strict query, and the same query with its top-level ANDs turned into ORs. */
 const AND_QUERY = (query: string, prefix = false) => tsquery(query, prefix);
 const OR_QUERY = (query: string, prefix = false) => sql`replace((${tsquery(query, prefix)})::text, ' & ', ' | ')::tsquery`;
@@ -214,8 +252,12 @@ export async function search(
   // field that turned out to be blank).
   if (query.trim() === "") return { hits: [], relaxed: false };
 
+  // A ref first, then the text hits for what is left of the page, an item already found by its ref not repeated.
+  const byRef = await refHits(db, projectId, query, prefix, limit);
+  const withRefs = (hits: SearchHit[]) => [...byRef, ...hits.filter((hit) => !(hit.source === "item" && byRef.some((found) => found.ref === hit.ref)))].slice(0, limit);
+
   const strict = await matching(db, projectId, AND_QUERY(query, prefix), sql`ts_rank`, limit, headline);
-  if (strict.length > 0) return { hits: strict, relaxed: false };
+  if (strict.length > 0 || byRef.length > 0) return { hits: withRefs(strict), relaxed: false };
 
   // One extra round trip, and only on a miss - which is already the cheap path.
   const [built] = rowsOf<{ tsq: string }>(await db.execute(sql`SELECT (${AND_QUERY(query, prefix)})::text AS tsq`));
@@ -235,7 +277,7 @@ export async function search(
   // the precise inversion of what a relaxed search needs. The real store hid this because both rankers happened
   // to agree on the query it was tested with.
   const loose = await matching(db, projectId, OR_QUERY(query, prefix), sql`ts_rank`, limit, headline);
-  return { hits: loose, relaxed: loose.length > 0 };
+  return { hits: withRefs(loose), relaxed: loose.length > 0 };
 }
 
 /** One pass of the search, for a given tsquery expression and ranking function. */

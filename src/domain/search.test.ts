@@ -274,3 +274,37 @@ describe("searching as you type (VIEW-25)", () => {
     await close();
   });
 });
+
+describe("finding an item by its ref", () => {
+  /** CTX-19 with CTX-19.3 under it, a PLAT item whose body mentions 19.3, and a CTX-1 that a typed "ctx-1" begins. */
+  async function seeded() {
+    const fixture = await twoProjects();
+    const at = (ref: string, title: string, body?: string) => createItem(fixture.db, { projectId: fixture.mine.id, ref, title, body }, ACTOR);
+    await at("CTX-1", "Comments");
+    await at("CTX-19", "A context status");
+    await at("CTX-19.3", "Remove the four context tools");
+    await at("PLAT-8", "Checks", "Waits on 19.3 to land.");
+    return fixture;
+  }
+
+  it("puts the item a ref names first, then what nests under it, then text that mentions it", async () => {
+    const { db, mine, close } = await seeded();
+    expect((await hitsOf(db, mine.id, "19.3")).map((h) => h.ref)).toEqual(["CTX-19.3", "PLAT-8"]);
+    expect((await hitsOf(db, mine.id, "ctx-19.3")).map((h) => h.ref)).toEqual(["CTX-19.3"]);
+    expect((await hitsOf(db, mine.id, "CTX-19")).map((h) => h.ref)).toEqual(["CTX-19", "CTX-19.3"]);
+    await close();
+  });
+
+  it("as typed, also finds refs the query begins", async () => {
+    const { db, mine, close } = await seeded();
+    expect((await hitsOf(db, mine.id, "ctx-1", undefined, { prefix: true })).map((h) => h.ref)).toEqual(["CTX-1", "CTX-19", "CTX-19.3"]);
+    expect((await hitsOf(db, mine.id, "ctx-1")).map((h) => h.ref)).toEqual(["CTX-1"]);
+    await close();
+  });
+
+  it("leaves a query that is not ref-shaped to the text search", async () => {
+    const { db, mine, close } = await seeded();
+    expect((await hitsOf(db, mine.id, "context tools")).map((h) => h.ref)).toEqual(["CTX-19.3"]);
+    await close();
+  });
+});
