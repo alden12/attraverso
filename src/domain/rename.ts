@@ -220,7 +220,7 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
     if (orphans.length > 0) await tx.update(items).set({ parentId: null }).where(inArray(items.id, orphans.map((row) => row.id)));
     if (reclaimedIds.length > 0) await tx.delete(items).where(inArray(items.id, reclaimedIds));
     const idOfNew = new Map([...map].map(([from, to]) => [to, id(from)]));
-    const ordered = [...map].sort(([, a], [, b]) => a.split(".").length - b.split(".").length || a.localeCompare(b));
+    const ordered = [...map].sort(([, a], [, b]) => a.split(".").length - b.split(".").length || a.localeCompare(b, undefined, { numeric: true }));
     for (const [, to] of ordered) {
       const parent = parentRef(to);
       const parentId = parent === null ? null : (idOfNew.get(parent) ?? byRef.get(parent)!.id);
@@ -233,7 +233,7 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
     }
 
     // Tombstones on the old refs nothing moved into, parents first, under whatever now holds their parent's ref.
-    const tombstones = [...moving].filter((from) => !newRefs.has(from)).sort((a, b) => a.split(".").length - b.split(".").length || a.localeCompare(b));
+    const tombstones = [...moving].filter((from) => !newRefs.has(from)).sort((a, b) => a.split(".").length - b.split(".").length || a.localeCompare(b, undefined, { numeric: true }));
     const tombIds = new Map<string, string>();
     for (const from of tombstones) {
       const parent = parentRef(from);
@@ -321,7 +321,7 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
     const moved = [...map].map(([from, to]) => ({ from, to })).sort((a, b) => a.from.localeCompare(b.from, undefined, { numeric: true }));
     const correlationId = uuidv7();
     return {
-      result: { moved, tombstones, mentions, scopedEdges, unplaced },
+      result: { moved, tombstones: [...tombstones].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), mentions, scopedEdges, unplaced },
       event: [
         ...moved.map(({ from, to }) => ({ projectId: input.projectId, entityType: "item", entityId: idOfNew.get(to)!, kind: "renamed", correlationId, before: { ref: from }, after: { ref: to } })),
         ...proseEvents.map((event) => ({ ...event, correlationId })),

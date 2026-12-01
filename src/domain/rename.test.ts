@@ -217,6 +217,16 @@ describe("renaming refs", () => {
   });
 });
 
+describe("rename order", () => {
+  it("lists tombstones by number, not as text: MCP-2 and its sub-items before MCP-10", async () => {
+    const { db, close, p } = await board();
+    for (let n = 3; n <= 10; n += 1) await createItem(db, { projectId: p.id, area: "MCP", title: `item ${n}` }, ACTOR);
+    const result = await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-10", to: "TOOL-1" }, { from: "MCP-2", to: "TOOL-2" }] }, ACTOR);
+    expect(result.tombstones).toEqual(["MCP-2", "MCP-2.1", "MCP-2.2", "MCP-10"]);
+    await close();
+  });
+});
+
 describe("misnumberedItems", () => {
   it("names an item whose sort path a hand rename left behind, and passes one the tool renamed", async () => {
     const { db, ownerId, close, p } = await board();
