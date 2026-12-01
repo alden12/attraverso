@@ -73,9 +73,21 @@ export interface PlanProject {
   addComment(ref: string, body: string, options?: { audience?: "user" | "agent" }): Promise<Comment>;
   /** Newest first. `ref` narrows to one item's comments; `null` to the older ones left on the project itself. */
   listComments(options?: { ref?: string | null; audience?: "user" | "agent"; limit?: number }): Promise<Comment[]>;
-  /** A context section's markdown, or null when there is no section with that heading. */
+  /**
+   * A context item's body, found by its exact title (or its ref, or `protocol` for the protocol), or null when there
+   * is none. Throws on a title two context items share.
+   *
+   * @deprecated Context sections became context items in 1.0: read one with `getItem`. Kept so a published reviewer
+   * that reads its rules by heading keeps working against 1.x.
+   */
   getSection(heading: string): Promise<string | null>;
-  /** Create or replace a section. `after` places it after that heading, or first when `null`. */
+  /**
+   * Replace the body of the context item with this title, or create one in the About area. `after` is ignored:
+   * context items are ordered by ref.
+   *
+   * @deprecated Context sections became context items in 1.0: write one with `createItem` (status `context`) or
+   * `editItem`.
+   */
   setSection(heading: string, content: string, options?: { after?: string | null }): Promise<void>;
   /** Full-text search over items, comments and sections, best first. */
   search(query: string, options?: { limit?: number }): Promise<SearchResult>;
