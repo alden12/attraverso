@@ -43,7 +43,7 @@ interface Props {
 
 const readable = (bytes: number): string => (bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
-export function Attachments({ projectKey, ref_, images, uploadsDisabled, reload, open, onToggle }: Props): JSX.Element {
+export function Attachments({ projectKey, ref_, images, uploadsDisabled, reload, open, onToggle }: Props): React.JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);

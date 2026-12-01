@@ -32,7 +32,7 @@ interface Props {
 
 const label = (status: Status): string => `${STATUSES[status].icon} ${STATUSES[status].label}`;
 
-export function StatusPicker({ projectKey, ref_, status, reload }: Props): JSX.Element {
+export function StatusPicker({ projectKey, ref_, status, reload }: Props): React.JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
