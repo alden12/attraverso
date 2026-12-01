@@ -24,7 +24,7 @@
  * what an alias (an old ref resolving to its new one) will be read from. A tombstone is the one deleted row a rename
  * may take over, when following its chain ends at the item being renamed, so a rename can be undone.
  */
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, or, sql, type AnyColumn } from "drizzle-orm";
 import type { Database, Tx } from "../db/client";
 import { sortPath, timestamp, uuidv7 } from "../db/ids";
 import { comments, contextSections, dependencies, items, layoutPositions, projects, scopedDependencies, sourceReferences } from "../db/schema";
@@ -69,6 +69,10 @@ const MAX_RENAME_CHAIN = 50;
 /** The ref a tombstone points on to, or null when the row is not one. */
 export const renamedTo = (item: Pick<Item, "title" | "deletedAt">): string | null =>
   item.deletedAt === null ? null : (TOMBSTONE.exec(item.title)?.[1] ?? null);
+
+/** What a rename needs of each item in the project: where it sits, whether it is spent, and a tombstone's title. */
+const PLACE = { id: items.id, ref: items.ref, title: items.title, parentId: items.parentId, deletedAt: items.deletedAt } as const;
+type Placed = Pick<Item, keyof typeof PLACE>;
 
 /** The container a ref sits in on the map: its parent, or its area at the top level (the layout's node ids). */
 const containerOf = (ref: string): string => parentRef(ref) ?? `area:${areaOf(ref)}`;
@@ -122,7 +126,9 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
   return mutate(db, actor, async (tx) => {
     // The same lock `allocate` takes: a rename frees and takes refs, so it must not interleave with a create.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${ALLOCATION_LOCK}, hashtext(${input.projectId}))`);
-    const all = await tx.select().from(items).where(eq(items.projectId, input.projectId));
+    // Every row's place in the tree, and nothing else: a rename never reads a body here, and the bodies are most of a
+    // project's size (about 600 kB of `apm`'s 283 items), which on the hosted server would cross the network per call.
+    const all = await tx.select(PLACE).from(items).where(eq(items.projectId, input.projectId));
     const byRef = new Map(all.map((item) => [item.ref, item]));
 
     // Every row that moves, deleted descendants included, so the subtree's refs stay consistent with its parent's.
@@ -159,7 +165,7 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
       }
       return at;
     };
-    const reclaimed: Item[] = [];
+    const reclaimed: Placed[] = [];
     for (const [from, to] of map) {
       const held = byRef.get(to);
       if (held === undefined || moving.has(to)) continue;
@@ -276,7 +282,15 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
     const mentions: Mention[] = [];
     const proseEvents: Omit<EventInput, "actor">[] = [];
     if (input.rewriteMentions !== false) {
-      const liveItems = await tx.select().from(items).where(and(eq(items.projectId, input.projectId), isNull(items.deletedAt)));
+      // Postgres picks the rows that could mention a moved ref, so only those come back: a sub-item's ref starts with its
+      // root's, so one pattern per renamed root catches the whole subtree. The match is a superset (`MCP-2` is in
+      // `MCP-21`); `rewriteRefs` decides what is really a mention.
+      const roots = renames.map(({ from }) => `%${from.replace(/[\\%_]/g, "\\$&")}%`);
+      const mentioning = (column: AnyColumn) => or(...roots.map((pattern) => like(column, pattern)));
+      const liveItems = await tx
+        .select()
+        .from(items)
+        .where(and(eq(items.projectId, input.projectId), isNull(items.deletedAt), or(mentioning(items.title), mentioning(items.body))));
       for (const item of liveItems) {
         const title = rewriteRefs(item.title, map);
         const body = rewriteRefs(item.body ?? "", map);
@@ -286,15 +300,15 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
         mentions.push({ item: item.ref, times: title.times + body.times });
         proseEvents.push({ projectId: input.projectId, entityType: "item", entityId: item.id, kind: "mentions-renamed", before: { title: item.title, body: item.body }, after: { title: title.text, body: item.body === null ? null : body.text } });
       }
-      const refOf = new Map(liveItems.map((item) => [item.id, item.ref]));
-      for (const comment of await tx.select().from(comments).where(eq(comments.projectId, input.projectId))) {
+      const refOf = new Map(all.map((item) => [item.id, after(item.ref)]));
+      for (const comment of await tx.select().from(comments).where(and(eq(comments.projectId, input.projectId), mentioning(comments.body)))) {
         const body = rewriteRefs(comment.body, map);
         if (body.times === 0) continue;
         await tx.update(comments).set({ body: body.text }).where(eq(comments.id, comment.id));
         mentions.push({ comment: comment.id, on: comment.itemId === null ? null : (refOf.get(comment.itemId) ?? null), times: body.times });
         proseEvents.push({ projectId: input.projectId, entityType: "comment", entityId: comment.id, kind: "mentions-renamed", before: { body: comment.body }, after: { body: body.text } });
       }
-      for (const section of await tx.select().from(contextSections).where(eq(contextSections.projectId, input.projectId))) {
+      for (const section of await tx.select().from(contextSections).where(and(eq(contextSections.projectId, input.projectId), mentioning(contextSections.content)))) {
         const content = rewriteRefs(section.content, map);
         if (content.times === 0) continue;
         await tx.update(contextSections).set({ content: content.text, updatedAt: now }).where(eq(contextSections.id, section.id));
