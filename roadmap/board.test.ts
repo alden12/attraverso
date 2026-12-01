@@ -13,7 +13,7 @@ const item = (id: string, status: Status = "to-do", closed?: string): RoadmapIte
 });
 
 describe("the board (VIEW-46)", () => {
-  it("runs its columns in the order work moves through them", () => {
+  it("runs its columns in the order work moves through them, with no column for context (CTX-19)", () => {
     expect(BOARD_COLUMNS).toEqual(["planning", "to-do", "in-progress", "review", "done"]);
   });
 

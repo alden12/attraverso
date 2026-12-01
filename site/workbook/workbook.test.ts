@@ -88,7 +88,7 @@ describe("a spreadsheet as the plan (DIST-9.2)", () => {
       'Items row 6: "A row with no ref" has no Ref, so it is not shown: give it one, such as the next free number in its group',
       'Items row 7: "DATA 4" is not a ref (capitals, a dash and a number, such as DATA-4), so the row is not shown',
       "Items row 8: DATA-1 is also on Items row 2, so this row is not shown: give it a ref of its own",
-      'Items row 9: DATA-5\'s status "finished" is not one of done, review, in-progress, to-do, planning, so it shows as to-do',
+      'Items row 9: DATA-5\'s status "finished" is not one of done, review, in-progress, to-do, planning, context, so it shows as to-do',
       'Items row 9: DATA-5\'s start "next week" is not a date as YYYY-MM-DD, so it is left out',
       "Items row 9: DATA-5 depends on DATA-9, which is not on the Items sheet, so that is left out",
       "Items row 10: DATA-6.1 is under DATA-6, which is not on the Items sheet, so it shows at the top of its group",

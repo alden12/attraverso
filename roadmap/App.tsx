@@ -1593,8 +1593,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                     <div className="settings__backdrop" onClick={() => setItemMenu(false)} />
                     <div className="item-menu" role="menu" aria-label="Show this item in">
                       {/* Into the agreed order or out of it (VIEW-46): only where the page can write, and not for a
-                          finished item, which the list drops on read anyway. */}
-                      {project !== null && canWrite() && selected.status !== "done" && (
+                          finished or `context` item (not open work), which the list drops on read anyway. */}
+                      {project !== null && canWrite() && STATUSES[selected.status].open && (
                         <button
                           role="menuitem"
                           className="item-menu__row"

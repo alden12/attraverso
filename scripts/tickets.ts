@@ -8,21 +8,35 @@
  * prefix is picked up automatically - no central list to update.
  */
 
-/** The fixed status vocabulary, in workflow order (shipped -> back-of-queue). `icon` is the glyph the
- *  viewer shows, `colour` is the hue it uses when colouring by status, and `strike` marks a status whose
- *  title is struck through (a closed/complete item). */
+/** The fixed status vocabulary: the workflow in order (shipped -> back-of-queue), then `context`. `icon` is the
+ *  glyph the viewer shows, `colour` is the hue it uses when colouring by status, `strike` marks a status whose
+ *  title is struck through (a closed/complete item), and `open` whether an item in it is work still to do.
+ *
+ *  **`context` is knowledge rather than work** (`CTX-19`): a part of a system, a how-to, a decision's reasoning.
+ *  Not a step in the workflow, so it comes after it, and not open: like `done` it never blocks what depends on
+ *  it, is never on the Next list and is not counted as open work, which is the one rule (`open`) every such
+ *  check reads. Unlike `done` it is not struck through and stays on the graph by default, since a map of how
+ *  a system fits together is what it is for. A status rather than a kind column, decided 2026-11-30: the
+ *  no-type-column rule holds, and what is wanted (off the board, never blocking) is a filter, which statuses
+ *  already drive. */
 export const STATUSES = {
-  done: { icon: "✓", label: "done", colour: "#34d399", strike: true }, // green - shipped on main
-  review: { icon: "◐", label: "review", colour: "#a884f3", strike: false }, // purple - built, in a PR
-  "in-progress": { icon: "●", label: "in-progress", colour: "#4f9dff", strike: false }, // blue - being built now
-  "to-do": { icon: "○", label: "to-do", colour: "#fbbf24", strike: false }, // yellow - ready to build
-  planning: { icon: "○", label: "planning", colour: "#e8590c", strike: false }, // deep orange - still being shaped
+  done: { icon: "✓", label: "done", colour: "#34d399", strike: true, open: false }, // green - shipped on main
+  review: { icon: "◐", label: "review", colour: "#a884f3", strike: false, open: true }, // purple - built, in a PR
+  "in-progress": { icon: "●", label: "in-progress", colour: "#4f9dff", strike: false, open: true }, // blue - being built now
+  "to-do": { icon: "○", label: "to-do", colour: "#fbbf24", strike: false, open: true }, // yellow - ready to build
+  planning: { icon: "○", label: "planning", colour: "#e8590c", strike: false, open: true }, // deep orange - still being shaped
+  context: { icon: "◇", label: "context", colour: "#22d3ee", strike: false, open: false }, // cyan - known, not to do
 } as const;
 export type Status = keyof typeof STATUSES;
 
 /** The vocabulary as a non-empty tuple, which is the shape `z.enum` needs. Derived from `STATUSES` rather than
  *  written out, so a new status is one edit and every boundary that validates against it follows. */
 export const STATUS_VALUES = Object.keys(STATUSES) as [Status, ...Status[]];
+
+/** The statuses that are not work still to do (`done`, `context`), for the checks that ask "is this open?": what
+ *  blocks, what counts as open, what the agreed order keeps. A list rather than a predicate because most of
+ *  those checks are SQL (`notInArray`). */
+export const CLOSED_STATUSES: readonly Status[] = STATUS_VALUES.filter((status) => !STATUSES[status].open);
 
 export interface RoadmapItem {
   id: string;

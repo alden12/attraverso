@@ -134,6 +134,8 @@ describe("resume", () => {
     await setSection(db, { projectId: p.id, heading: "Open questions", content: "how to split files?" }, ACTOR);
     await createItem(db, { projectId: p.id, area: "MCP", title: "server" }, ACTOR);
     const done = await createItem(db, { projectId: p.id, area: "DATA", title: "schema", status: "done" }, ACTOR);
+    // Known rather than to do (CTX-19), so off the board as done is.
+    await createItem(db, { projectId: p.id, area: "DATA", title: "the storage model", status: "context" }, ACTOR);
 
     const pack = await resumeProject(db, p.id);
     expect(pack.project.direction).toBe("Durable project memory");

@@ -13,8 +13,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { STATUSES, type RoadmapItem, type Status } from "../scripts/tickets";
 
-/** Left to right in the order work moves through them: the reverse of `STATUSES`, which leads with what shipped. */
-export const BOARD_COLUMNS = (Object.keys(STATUSES) as Status[]).reverse();
+/** Left to right in the order work moves through them: the reverse of `STATUSES`, which leads with what shipped.
+ *  Not `context`, which is known rather than to do (`CTX-19`), so has no column: the board is the work. */
+export const BOARD_COLUMNS = (Object.keys(STATUSES) as Status[]).filter((status) => status !== "context").reverse();
 
 interface Props {
   /** What the filters left visible, in plan order. */

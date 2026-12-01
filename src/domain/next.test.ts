@@ -114,6 +114,23 @@ describe("the agreed order (PROJ-8)", () => {
     await close();
   });
 
+  it("never counts a context item as a blocker, and never lists one (CTX-19)", async () => {
+    // Context is known rather than to do: depending on "the storage model" must not leave an item blocked for
+    // ever, and a context item on the list is not work anyone can pick up. Dropped on read like done, so its
+    // place is kept if it is ever made work again.
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    await createItem(db, { projectId: p.id, area: "DATA", title: "the storage model", status: "context" }, ACTOR);
+    await createItem(db, { projectId: p.id, area: "MCP", title: "server", deps: ["DATA-1"] }, ACTOR);
+
+    const list = await setNext(db, p.id, ["DATA-1", "MCP-1"], ACTOR);
+    expect(list).toEqual([{ ref: "MCP-1", status: "to-do", title: "server", blockedBy: [] }]);
+
+    await setStatus(db, { projectId: p.id, ref: "DATA-1", status: "to-do" }, ACTOR);
+    expect((await getNext(db, p.id)).map((n) => n.ref)).toEqual(["DATA-1", "MCP-1"]);
+    await close();
+  });
+
   it("does not count a deleted dependency as a blocker", async () => {
     // It can never become done, so calling it a blocker would mark the item permanently stuck on something
     // nobody intends to do.

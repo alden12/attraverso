@@ -794,7 +794,10 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         ref: z.string().describe("Take exactly this ref (e.g. AREA-7 or AREA-3.2) instead of allocating the next one.").optional(),
         title: z.string(),
         body: z.string().describe("The item's description, in markdown.").optional(),
-        status: z.enum(STATUS_VALUES).describe("Defaults to to-do.").optional(),
+        status: z
+          .enum(STATUS_VALUES)
+          .describe("Defaults to to-do. `context` is for something known rather than to do: a part of a system, a how-to, a decision's reasoning.")
+          .optional(),
         deps: DEPS,
         start: date("When work on it is planned to begin", "Optional; most items have no dates.").optional(),
         due: date("When it is due", "Optional; most items have no dates.").optional(),
@@ -931,7 +934,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
     "set_status",
     {
       annotations: WRITE,
-      description: `Change a item's status. One of: ${STATUS_VALUES.join(", ")}.`,
+      description: `Change a item's status. One of: ${STATUS_VALUES.join(", ")}. \`context\` marks something known rather than to do (a part of a system, a how-to, a decision's reasoning): it never blocks what depends on it and stays off the board and Next, as done does.`,
       inputSchema: { project: z.string(), ref: z.string(), status: z.enum(STATUS_VALUES) },
     },
     async ({ project, ref, status }): Promise<CallToolResult> =>

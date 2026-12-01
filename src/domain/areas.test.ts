@@ -39,6 +39,16 @@ describe("listAreas", () => {
     await close();
   });
 
+  it("does not count a context item as open, since it is known rather than to do (CTX-19)", async () => {
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    await createItem(db, { projectId: p.id, area: "DATA", title: "schema" }, ACTOR);
+    await createItem(db, { projectId: p.id, area: "DATA", title: "the storage model", status: "context" }, ACTOR);
+
+    expect(await listAreas(db, p.id)).toEqual([{ key: "DATA", name: null, description: null, open: 1, total: 2 }]);
+    await close();
+  });
+
   it("puts named areas in their stated order and unnamed ones after, alphabetically", async () => {
     // The named ones are the project's declared structure; an unnamed one is a prefix that appeared. Sorting
     // the declared ones first is the right way round.

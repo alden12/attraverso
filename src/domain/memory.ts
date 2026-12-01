@@ -36,7 +36,8 @@
  * There is no `checkpointSession` counterpart any more (`CTX-10`): a call that only fires at a tidy ending
  * never fires, so everything that matters is written when it happens.
  */
-import { and, asc, eq, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, isNull, notInArray } from "drizzle-orm";
+import { CLOSED_STATUSES } from "../../scripts/tickets";
 import type { Database } from "../db/client";
 import { maybeOne } from "../db/rows";
 import { items, projects } from "../db/schema";
@@ -108,8 +109,9 @@ export async function resumeProject(db: Database, projectId: OwnedProjectId): Pr
   const sections = await listSections(db, projectId);
   const protocol = sections.find((s) => s.heading === PROTOCOL_HEADING) ?? null;
   const rest = sections.filter((s) => s.heading !== PROTOCOL_HEADING);
-  // Open = not done, not soft-deleted. Ordered like the board (area, then sort_path), which is the same order
-  // `list_items` returns - the pack and the tool must not disagree about what the board is.
+  // Open = not done or `context` (`CLOSED_STATUSES`), not soft-deleted. Ordered like the board (area, then
+  // sort_path), which is the same order `list_items` returns - the pack and the tool must not disagree about
+  // what the board is.
   //
   // Fetched whole even when most of it is about to be discarded, because the counting has to be exact: the
   // held line subtracts what is shown from what exists, and doing that with a GROUP BY plus a second query
@@ -118,7 +120,7 @@ export async function resumeProject(db: Database, projectId: OwnedProjectId): Pr
   const open = await db
     .select({ ref: items.ref, status: items.status, title: items.title })
     .from(items)
-    .where(and(eq(items.projectId, projectId), isNull(items.deletedAt), ne(items.status, "done")))
+    .where(and(eq(items.projectId, projectId), isNull(items.deletedAt), notInArray(items.status, [...CLOSED_STATUSES])))
     .orderBy(asc(items.areaKey), asc(items.sortPath));
 
   return {

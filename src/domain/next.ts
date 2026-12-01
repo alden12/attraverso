@@ -22,17 +22,19 @@
  *   unblocked is a real intention, and often the reason to go unblock the dependency. Refusing would make the
  *   list lie about what was agreed.
  */
-import { and, asc, eq, inArray, isNull, ne, notInArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database, Tx } from "../db/client";
 import { dependencies, items, projectNext } from "../db/schema";
 import { mutate, type Actor } from "./events";
 import type { OwnedProjectId } from "./owned";
+import { CLOSED_STATUSES } from "../../scripts/tickets";
 
 /**
  * Statuses that mean an item is no longer work anyone can pick up, so it drops out of the agreed order.
  *
- * `done` is obvious. **`review` is here because it means the work has left your hands** - the convention is
+ * `done` is obvious, and so is `context` (`CTX-19`), which was never work to pick up: both are
+ * `CLOSED_STATUSES`. **`review` is here because it means the work has left your hands** - the convention is
  * that an item moves to `review` when its pull request goes up, at which point it is waiting on a reviewer
  * rather than sitting in anybody's queue. Leaving it at position one is the list reporting finished work as
  * the thing to do next.
@@ -48,7 +50,7 @@ import type { OwnedProjectId } from "./owned";
  * Deliberately *not* applied to blockers below: a dependency in review is not merged, so it is still in the
  * way. "Cannot be picked up" and "no longer blocks" are different questions.
  */
-export const NOT_ACTIONABLE = ["done", "review"];
+export const NOT_ACTIONABLE: string[] = [...CLOSED_STATUSES, "review"];
 
 export interface NextItem {
   ref: string;
@@ -95,7 +97,8 @@ export async function getNext(db: Database, projectId: OwnedProjectId): Promise<
 
   // One query for every listed item's blockers rather than one per item, the same reason `dependencyRefsByItem`
   // exists. A soft-deleted dependency is not counted: it can never become done, so calling it a blocker would
-  // mark an item permanently stuck on something nobody intends to do.
+  // mark an item permanently stuck on something nobody intends to do. Nor is a `context` one, which is known
+  // rather than to do (`CTX-19`): depending on "the storage model" must never leave an item blocked for ever.
   const blocker = alias(items, "blocker");
   const edges = await db
     .select({ itemId: dependencies.itemId, ref: blocker.ref, status: blocker.status })
@@ -108,7 +111,7 @@ export async function getNext(db: Database, projectId: OwnedProjectId): Promise<
           rows.map((row) => row.id),
         ),
         isNull(blocker.deletedAt),
-        ne(blocker.status, "done"),
+        notInArray(blocker.status, [...CLOSED_STATUSES]),
       ),
     )
     .orderBy(asc(blocker.areaKey), asc(blocker.sortPath));

@@ -14,7 +14,8 @@
  * item, so the area vocabulary was visible by accident; with the listing replaced by two short groups, nothing
  * told a caller that `CAL` or `SCHED` existed at all.
  */
-import { and, asc, eq, isNull, max, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, max, notInArray, sql } from "drizzle-orm";
+import { CLOSED_STATUSES } from "../../scripts/tickets";
 import type { Database } from "../db/client";
 import { areas, items } from "../db/schema";
 import { maybeOne, one } from "../db/rows";
@@ -46,8 +47,9 @@ export async function listAreas(db: Database, projectId: OwnedProjectId): Promis
     .select({
       key: items.areaKey,
       // FILTER rather than a CASE sum: this is plain Postgres on both backends now, so the readable form is
-      // available and there is no dialect to bridge.
-      open: sql<number>`count(*) filter (where ${items.status} <> 'done')`.mapWith(Number),
+      // available and there is no dialect to bridge. Open is work still to do: not done, and not `context`,
+      // which is known rather than to do (`CTX-19`).
+      open: sql<number>`count(*) filter (where ${notInArray(items.status, [...CLOSED_STATUSES])})`.mapWith(Number),
       total: sql<number>`count(*)`.mapWith(Number),
     })
     .from(items)
