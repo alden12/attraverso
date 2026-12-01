@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { getTableColumns, is } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import * as schema from "../db/schema";
-import { allowedEmails, areas, attachments, contextSections, dependencies, events, items, comments, layoutPositions, measurements, projectNext, projects, scopedDependencies, sourceReferences, users } from "../db/schema";
+import { allowedEmails, areas, attachments, dependencies, events, items, comments, layoutPositions, measurements, projectNext, projects, scopedDependencies, sourceReferences, users } from "../db/schema";
 
 interface Coverage {
   table: PgTable;
@@ -81,9 +81,9 @@ const COVERAGE: Record<string, Coverage> = {
   },
   sourceReferences: {
     table: sourceReferences,
-    // Nested where the pointer is (`CTX-13`): under the item whose body holds it, or under its section's heading in
-    // `context_references`, keyed by the pointer's key - so the owner and the key are the nesting, not fields.
-    exported: ["id", "key", "itemId", "sectionId", "source", "detail", "quotedText", "actor", "recordedAt", "retiredAt"],
+    // Nested where the pointer is (`CTX-13`): under the item whose body holds it, keyed by the pointer's key - so the
+    // owner and the key are the nesting, not fields.
+    exported: ["id", "key", "itemId", "source", "detail", "quotedText", "actor", "recordedAt", "retiredAt"],
     omitted: ["projectId"],
   },
   projectNext: {
@@ -108,13 +108,6 @@ const COVERAGE: Record<string, Coverage> = {
     exported: ["id", "itemId", "parentId", "metric", "value", "textValue", "unit", "label", "at", "source", "actor", "createdAt"],
     omitted: ["projectId"], // implied by which project's measurement file it is in
     file: ".apm/measurements/YYYY-MM.yaml (written by METRIC-2)",
-  },
-  contextSections: {
-    table: contextSections,
-    exported: ["heading", "content"], // a readable heading -> content map
-    // Identity is the heading; order is map order; the rest regenerated. `tsv` is never exported: a generated column, derived from columns that *are* exported and
-    // rebuilt by Postgres on import (DATA-11).
-    omitted: ["id", "projectId", "sortOrder", "createdAt", "updatedAt", "tsv"],
   },
   attachments: {
     table: attachments,

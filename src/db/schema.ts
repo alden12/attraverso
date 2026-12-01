@@ -419,8 +419,8 @@ export const layoutPositions = pgTable(
  * reference, so a claim gathers sources over time ("elevated whenever it has additional sources") without a
  * second table holding what they share. Text with no pointer is the agent's own reasoning, and has no row.
  *
- * - **The owner is an item or a context section**, exactly one, by foreign key, so deleting either cascades its
- *   references away. Repeated on each of a reference's rows, and kept to one owner per key by the trigger rather
+ * - **The owner is an item**, by foreign key, so deleting it cascades its references away. A context section could
+ *   own them too until sections became context items (`CTX-19.2`), and migration 0018 moved those onto the items. Repeated on each of a reference's rows, and kept to one owner per key by the trigger rather
  *   than an index, since several rows share a key.
  * - **`quoted_text` is the text this source vouched for when it was added**: a record of a moment, like an event
  *   payload, never kept in sync, and how "text changed since" is told without storing a flag.
@@ -438,8 +438,9 @@ export const sourceReferences = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
-    itemId: text("item_id").references(() => items.id, { onDelete: "cascade" }),
-    sectionId: text("section_id").references(() => contextSections.id, { onDelete: "cascade" }),
+    itemId: text("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
     source: text("source").notNull(),
     detail: text("detail").notNull(),
     quotedText: text("quoted_text").notNull(),
@@ -448,10 +449,8 @@ export const sourceReferences = pgTable(
     retiredAt: text("retired_at"),
   },
   (t) => [
-    check("source_references_one_owner", sql`(${t.itemId} IS NULL) <> (${t.sectionId} IS NULL)`),
     index("source_references_project_key").on(t.projectId, t.key),
     index("source_references_item").on(t.itemId),
-    index("source_references_section").on(t.sectionId),
   ],
 );
 
@@ -479,32 +478,6 @@ export const events = pgTable(
     after: text("after"),
   },
   (t) => [index("events_entity").on(t.entityType, t.entityId), index("events_project_at").on(t.projectId, t.at)],
-);
-
-// The project's living context as named prose sections (CTX): "Goals", "Assumptions", "Open questions", ...
-// An open set of headings, revised in place with the change captured in the event log - the durable
-// narrative a returning session reads. Distinct from the one-line `projects.direction` headline above it and
-// from the time-ordered session journal below. Round-trips to a readable `context:` block in the plan YAML.
-export const contextSections = pgTable(
-  "context_sections",
-  {
-    id: text("id").primaryKey().$defaultFn(uuidv7),
-    projectId: text("project_id")
-      .notNull()
-      .references(() => projects.id, { onDelete: "cascade" }),
-    heading: text("heading").notNull(), // "Goals", "Open questions", ... open set
-    content: text("content").notNull(), // a markdown block
-    sortOrder: integer("sort_order").notNull().default(0),
-    createdAt: text("created_at").notNull().$defaultFn(timestamp),
-    updatedAt: text("updated_at").notNull().$defaultFn(timestamp),
-    // Full-text search (DATA-11). Maintained by Postgres inside the same write, never by us.
-    tsv: tsvector("tsv").generatedAlwaysAs(() => searchVector(["heading", "A"], ["content", "B"])),
-  },
-  (t) => [
-    uniqueIndex("context_sections_project_heading").on(t.projectId, t.heading), // set by heading = upsert
-    index("context_sections_project_order").on(t.projectId, t.sortOrder),
-    index("context_sections_tsv").using("gin", t.tsv),
-  ],
 );
 
 // Free prose jotted down as the work happens (CTX-2): the cheap, append-only counterpart to a context

@@ -99,7 +99,7 @@ const tooLong = (body: string, itemId: string | null | undefined): Error =>
         "Do not cut it down to fit: what survives is the same content in the wrong place, minus what you dropped."
       : `this comment is ${body.length} characters and the limit is ${MAX_BODY}. It is attached to the project rather than ` +
         "to an item, which is no longer allowed: if it holds readings, record them with record_measurements; if it is " +
-        "settled prose about the project, move it into a context section with set_context. Then delete this comment.",
+        "settled prose about the project, move it into a context item (create_item with status `context`). Then delete this comment.",
   );
 
 /**
@@ -123,7 +123,7 @@ const needsAnItem = (): Error =>
   new Error(
     "a comment must be about an item, so give `ref`. If you were recording readings - a weight, macros, " +
       "a duration, a count - use record_measurements, which is what dated data belongs in. If it is settled prose " +
-      "about the project, use set_context. Existing project-level comments are still readable with list_comments.",
+      "about the project, make it a context item (create_item with status `context`). Existing project-level comments are still readable with list_comments.",
   );
 
 export interface AddComment {

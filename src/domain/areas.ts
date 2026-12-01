@@ -123,7 +123,7 @@ export async function setArea(
   if (description !== undefined && description !== null && description.length > MAX_AREA_DESCRIPTION) {
     throw new Error(
       `an area's description is at most ${MAX_AREA_DESCRIPTION} characters (this is ${description.length}): it is a line or two shown over ` +
-        "the area. Put the longer account in a context section with set_context, and point to it here.",
+        "the area. Put the longer account in a context item (create_item with status `context`), and point to it here.",
     );
   }
 

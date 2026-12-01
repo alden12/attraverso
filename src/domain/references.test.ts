@@ -27,11 +27,10 @@ async function setup() {
   return { ...fresh, project, item };
 }
 
-const reference = (projectId: string, owner: { itemId?: string; sectionId?: string }, key = "r7k2", source = "search") => ({
+const reference = (projectId: string, owner: { itemId: string }, key = "r7k2", source = "search") => ({
   projectId,
   key,
-  itemId: owner.itemId ?? null,
-  sectionId: owner.sectionId ?? null,
+  itemId: owner.itemId,
   source,
   detail: "https://example.com/docs",
   quotedText: "The database runs Postgres 18.4",

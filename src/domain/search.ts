@@ -25,7 +25,7 @@ import type { OwnedProjectId } from "./owned";
 import type { Audience } from "./comments";
 
 /** Which table a hit came from. Returned so a caller knows which tool opens it. */
-export type SearchSource = "item" | "comment" | "context";
+export type SearchSource = "item" | "comment";
 
 export interface SearchHit {
   source: SearchSource;

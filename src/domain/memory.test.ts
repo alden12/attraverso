@@ -327,7 +327,7 @@ describe("comments", () => {
     // instead of relocating it. This refusal IS the migration trigger, since converting prose to readings
     // needs an agent reading each entry and there is no script to run.
     await expect(refusal).rejects.toThrow(/record_measurements/);
-    await expect(refusal).rejects.toThrow(/set_context/);
+    await expect(refusal).rejects.toThrow(/context item/);
 
     // Length is checked second, so a 2kB daily log is told where it belongs rather than told to shorten it -
     // the wrong instruction, and the one that produced 64 essays last time.

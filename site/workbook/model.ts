@@ -66,8 +66,8 @@ export function readmeLines(): string[] {
     "Comments sheet: short remarks about an item, one per row.",
     `- Ref is the item the comment is about; Date is YYYY-MM-DD, or empty. Keep a comment under ${COMMENT_LIMIT} characters: anything longer belongs in the item's Body.`,
     "",
-    "Context sheet: the project's settled background, one section per row: decisions made, how things work, what was learned.",
-    "- Heading names the section; Text is its content.",
+    "Context sheet: the project's settled background, one per row: decisions made, how things work, what was learned. Each becomes a context item in the About area.",
+    "- Heading is its title; Text is its content.",
     "- A cell holds at most about 32,000 characters. For a longer section, split the text at a paragraph break and continue it on the next row with the same Heading: rows with the same Heading are joined in order.",
   ];
 }

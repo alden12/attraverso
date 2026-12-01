@@ -72,7 +72,7 @@ export function Search({
   }, [projectKey, query]);
 
   // Only a hit that leads somewhere can be picked: a comment on the project itself has no item to select.
-  const pickable = (hit: SearchHit) => hit.source === "context" || hit.ref !== null;
+  const pickable = (hit: SearchHit) => hit.ref !== null;
   const pick = (hit: SearchHit | undefined) => {
     if (hit === undefined || !pickable(hit)) return;
     onPick(hit);
@@ -120,13 +120,13 @@ export function Search({
                   onClick={() => pick(hit)}
                 >
                   <span className="search__line">
-                    <span className="search__source">{hit.source === "context" ? "context" : hit.source === "comment" ? (hit.audience === "agent" ? "agent comment" : "comment") : "item"}</span>
+                    <span className="search__source">{hit.source === "comment" ? (hit.audience === "agent" ? "agent comment" : "comment") : "item"}</span>
                     {hit.ref !== null && (
                       <span className="search__ref" style={{ color: colours[hit.ref.split("-")[0] ?? ""] }}>
                         {hit.ref}
                       </span>
                     )}
-                    <span className="search__title">{hit.source === "context" ? hit.id : (hit.title ?? (hit.ref === null ? "" : titleOf(hit.ref)))}</span>
+                    <span className="search__title">{hit.title ?? (hit.ref === null ? "" : titleOf(hit.ref))}</span>
                     {hit.ref !== null && hidden.has(hit.ref) && <span className="search__hidden">hidden</span>}
                   </span>
                   {hit.snippet !== "" && <span className="search__snippet">{marked(hit.snippet)}</span>}

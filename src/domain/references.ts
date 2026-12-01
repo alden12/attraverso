@@ -22,8 +22,8 @@ import { normaliseClaim, parseCodeRef, parsePointers } from "../../scripts/refer
  */
 export const hasPointer = (text: string, key: string): boolean => text.includes(`[ref ${key}]`) || text.includes(`[ref ${key}:`);
 
-/** Whose prose a reference sits in: an item's body or a context section's content. */
-export type ReferenceOwner = { itemId: string } | { sectionId: string };
+/** Whose prose a reference sits in: an item's body (a context item's included, since `CTX-19.2`). */
+export type ReferenceOwner = { itemId: string };
 
 /**
  * Retire every live reference of `owner` whose pointer `text` no longer carries, and say which keys they were.
@@ -33,7 +33,7 @@ export type ReferenceOwner = { itemId: string } | { sectionId: string };
  * for the edit records which references went with it.
  */
 export async function retireRemovedPointers(tx: Tx, owner: ReferenceOwner, text: string): Promise<string[]> {
-  const ownedBy = "itemId" in owner ? eq(sourceReferences.itemId, owner.itemId) : eq(sourceReferences.sectionId, owner.sectionId);
+  const ownedBy = eq(sourceReferences.itemId, owner.itemId);
   const live = await tx.select({ key: sourceReferences.key }).from(sourceReferences).where(and(ownedBy, isNull(sourceReferences.retiredAt)));
   // The shared parser decides what is still pointed at, not a substring search, so a pointer pasted into a code span
   // counts as gone here exactly as it does in `apm:check` and the viewer. (The trigger's substring test is looser,
@@ -132,8 +132,8 @@ export async function addSources(
   await tx.execute(sql`SELECT pg_advisory_xact_lock(${REFERENCE_LOCK}, hashtext(${projectId}))`);
   const { pointers } = parsePointers(text);
   const covers = new Map(pointers.map((p) => [p.key, p.covers]));
-  const ownerId = "itemId" in owner ? owner.itemId : owner.sectionId;
-  const ownedBy = "itemId" in owner ? eq(sourceReferences.itemId, owner.itemId) : eq(sourceReferences.sectionId, owner.sectionId);
+  const ownerId = owner.itemId;
+  const ownedBy = eq(sourceReferences.itemId, owner.itemId);
   const now = timestamp();
   const rows: (typeof sourceReferences.$inferInsert & { replaced?: true })[] = [];
   const cleared: string[] = [];
@@ -168,10 +168,10 @@ export async function addSources(
     }
     if (claim === "") throw new Error(`[ref ${key}] has no claim before it: put it straight after the sentence it stands behind`);
     const elsewhere = await tx
-      .select({ itemId: sourceReferences.itemId, sectionId: sourceReferences.sectionId })
+      .select({ itemId: sourceReferences.itemId })
       .from(sourceReferences)
       .where(and(eq(sourceReferences.projectId, projectId), eq(sourceReferences.key, key), isNull(sourceReferences.retiredAt)));
-    if (elsewhere.some((row) => (row.itemId ?? row.sectionId) !== ownerId)) {
+    if (elsewhere.some((row) => row.itemId !== ownerId)) {
       throw new Error(`reference ${key} already stands behind a claim elsewhere in this project: choose another key`);
     }
     for (const source of [given].flat()) {
@@ -193,8 +193,7 @@ export async function addSources(
       rows.push({
         projectId,
         key,
-        itemId: "itemId" in owner ? owner.itemId : null,
-        sectionId: "sectionId" in owner ? owner.sectionId : null,
+        itemId: owner.itemId,
         source: source.source,
         detail,
         quotedText: claim,
@@ -227,7 +226,7 @@ export async function addSources(
 
 /** The live sources behind an owner's references, oldest first within each key. */
 export async function liveSources(db: Database | Tx, owner: ReferenceOwner): Promise<ReferenceSource[]> {
-  const ownedBy = "itemId" in owner ? eq(sourceReferences.itemId, owner.itemId) : eq(sourceReferences.sectionId, owner.sectionId);
+  const ownedBy = eq(sourceReferences.itemId, owner.itemId);
   return db
     .select({
       key: sourceReferences.key,

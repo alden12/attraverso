@@ -217,7 +217,7 @@ const fmtRecorded = (rows: Measurement[]): string =>
     })
     .join("\n");
 
-/** Context sections as a table of contents. Shared by `list_context` and the pack, so the two cannot drift. */
+/** Context items as a table of contents. Shared by `list_context` and the pack, so the two cannot drift. */
 const fmtHeadings = (headings: string[]): string => headings.map((h) => `- ${h}`).join("\n");
 
 /** A nested item's parent, from its own ref: `MCP-3.1.2` -> `MCP-3.1`, and null at the top level. Nesting is
@@ -442,11 +442,11 @@ const withNotice = (result: CallToolResult): CallToolResult => ({
 const INSTRUCTIONS = [
   "Durable project memory: the plan, the reasoning behind it, and the record of what was decided.",
   "",
-  "An **item** is anything you work on or keep up - work to ship, a skill to practise, a plant to water - and they share one set of tools, because what varies is whether an item carries a schedule, never what kind of thing it is. Comments, context sections and measurements are separate layers, not items.",
+  "An **item** is anything you work on or keep up - work to ship, a skill to practise, a plant to water - and they share one set of tools, because what varies is whether an item carries a schedule, never what kind of thing it is. Comments and measurements are separate layers; what the project knows rather than has to do is an item with status `context`.",
   "",
-  "Call `get_project` before acting, and again whenever you have lost track of where things stand: an ordinary read, not a session that opens once. Its `protocol` section comes first and is the project's operating manual - apply it rather than merely noting it.",
+  "Call `get_project` before acting, and again whenever you have lost track of where things stand: an ordinary read, not a session that opens once. Its protocol comes first and is the project's operating manual - apply it rather than merely noting it.",
   "",
-  "What it returns is an index. Item bodies, context sections and comments are named but not carried, and the reply says which tool reaches each. Most of what has been decided lives in that prose rather than in any title, so `search_plan` before designing anything or filing an item: re-deriving a decision already recorded is how a plan ends up holding the weaker version of it.",
+  "What it returns is an index. Item bodies and comments are named but not carried, and the reply says which tool reaches each. Most of what has been decided lives in that prose rather than in any title, so `search_plan` before designing anything or filing an item: re-deriving a decision already recorded is how a plan ends up holding the weaker version of it.",
   "",
   "Write as you go. A conversation is abandoned rather than closed, so there is no end to save anything for.",
 ].join("\n");
@@ -490,8 +490,8 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
       annotations: WRITE,
       description:
         'Create a project. `key` is a short unique handle (e.g. "apm"); `type` is open ("software", "learning", ...). ' +
-        "Seeds a starter `protocol` section that ends with an onboarding interview: read it back (get_project), " +
-        "ask the user those questions, and write the answers in with set_direction, create_item and set_context " +
+        "Seeds a starter protocol, a context item that ends with an onboarding interview: read it back (get_project), " +
+        "ask the user those questions, and write the answers in with set_direction, create_item and edit_item " +
         "before moving on, so the project is usable from its next session rather than empty.",
       inputSchema: { key: z.string(), name: z.string(), type: z.string(), direction: z.string().optional() },
     },
@@ -600,7 +600,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         `${MAX_AREA_NAME} characters and shorter reads better, since it is read on the map at every zoom), and a line or ` +
         "two on what belongs in it, which the viewer shows with the area and list_areas returns. Omit a field to leave " +
         `it; pass description: null to clear it. The description is at most ${MAX_AREA_DESCRIPTION} characters - a longer ` +
-        "account is a context section (set_context).",
+        "account is a context item (create_item with status `context`).",
       inputSchema: {
         project: z.string(),
         key: z.string().describe('The area\'s ref prefix, e.g. "VIEW".'),
@@ -1043,11 +1043,11 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
        *
        * `get_project` also puts it in the pattern the rest of the surface already uses. `get_item` returns
        * a item with its dependencies and comments, so `get_project` returns a project with its protocol,
-       * its board and its section headings: one level up, same shape.
+       * its board and its context items' titles: one level up, same shape.
        */
       description:
-        "Read a project at a glance: its direction, its protocol, every open item, and the headings of its context sections. " +
-        "The best first call on a project, and worth calling again any time you have lost track of where things stand. Apply the `protocol` section (returned first) before acting. " +
+        "Read a project at a glance: its direction, its protocol, every open item, and the titles of its context items. " +
+        "The best first call on a project, and worth calling again any time you have lost track of where things stand. Apply the protocol (returned first) before acting. " +
         "It is an index, not the whole plan - most of what has been decided lives in item bodies and comments, which it names rather than carries. " +
         "The reply ends with what it is holding back and which tool reaches each thing; reach for search_plan before re-deriving anything.",
       inputSchema: { project: z.string() },
@@ -1072,7 +1072,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
       // The "when" is the load-bearing half. Both recorded failures were an agent that had the information
       // available and did not think to ask for it, and a description that only describes cannot fix that.
       description:
-        "Search this project's written record - item bodies, comments and context sections - for ranked snippets with each hit's ref. " +
+        "Search this project's written record - item bodies (context items' included) and comments - for ranked snippets with each hit's ref. " +
         "**Reach for this before designing anything non-trivial, and before filing a item.** Most of what a project has decided lives in its prose rather than its titles, so list_items cannot find it. " +
         "Snippets rather than documents, so a search that finds nothing costs almost nothing and speculative searching is safe. Open what looks relevant with get_item or list_comments. " +
         "Accepts \"quoted phrases\", and -word to exclude.",
@@ -1241,8 +1241,8 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         "Add a short remark to a item as work happens: something the user struggled with or asked, a detail worth having next time, a pointer to why something moved. " +
         "Write these freely as you work - little and often, not saved up - because a conversation is abandoned rather than closed, so anything held back for the end is lost. " +
         "One append, no reading first, so it is cheap enough to call mid-task. " +
-        `Comments are capped at ${MAX_BODY} characters: if what you have to say is reasoning that belongs to the item itself, revise the item with edit_item instead, where a reader will find it. Use set_context for the project's settled narrative. ` +
-        "`ref` is required: a comment is *about* something. Dated readings - a weight, macros, a duration - go to record_measurements, not here; prose about the project belongs in a context section (set_context) or the direction (set_direction). " +
+        `Comments are capped at ${MAX_BODY} characters: if what you have to say is reasoning that belongs to the item itself, revise the item with edit_item instead, where a reader will find it. Settled knowledge about the project is a context item (create_item with status \`context\`). ` +
+        "`ref` is required: a comment is *about* something. Dated readings - a weight, macros, a duration - go to record_measurements, not here; prose about the project belongs in a context item or the direction (set_direction). " +
         "Set `audience` to \"agent\" for your own working comments: those are kept out of user-facing summaries, but they are not private - the user can read them.",
       inputSchema: {
         project: z.string(),

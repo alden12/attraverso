@@ -11,7 +11,7 @@ import { z } from "zod";
 import { parse, stringify } from "yaml";
 import { clearAll, type Database, type Tx } from "../db/client";
 import { sortPath } from "../db/ids";
-import { areas, attachments, comments, contextSections, dependencies, items, layoutPositions, projectNext, projects, scopedDependencies, sourceReferences } from "../db/schema";
+import { areas, attachments, comments, dependencies, items, layoutPositions, projectNext, projects, scopedDependencies, sourceReferences } from "../db/schema";
 import { ensureUserIn, LOCAL_IDENTITY } from "../domain/users";
 import { loadMeasurements, type MeasurementRecord } from "./measurementRecords";
 import { NOT_ACTIONABLE } from "../domain/next";
@@ -302,14 +302,6 @@ export async function exportStore(db: Database, ownerId: string): Promise<Store>
       .where(eq(projectNext.projectId, p.id))
       .orderBy(asc(projectNext.position));
 
-    const sectionRows = await db
-      .select()
-      .from(contextSections)
-      .where(eq(contextSections.projectId, p.id))
-      .orderBy(asc(contextSections.sortOrder), asc(contextSections.heading));
-    const context: Record<string, string> = {};
-    for (const s of sectionRows) context[s.heading] = s.content;
-
     // Ordered by (created_at, body) so the round trip is byte-identical regardless of insertion order, then
     // split: item-attached comments go out under their item, the rest under the project.
     const commentRows = await db.select().from(comments).where(eq(comments.projectId, p.id)).orderBy(asc(comments.createdAt), asc(comments.body));
@@ -339,25 +331,17 @@ export async function exportStore(db: Database, ownerId: string): Promise<Store>
 
     const layoutRows = await db.select().from(layoutPositions).where(eq(layoutPositions.projectId, p.id)).orderBy(asc(layoutPositions.node));
 
-    // Source references (`CTX-13`), grouped by owner and then by pointer key, keys sorted and each key's sources
+    // Source references (`CTX-13`), grouped by item and then by pointer key, keys sorted and each key's sources
     // oldest first, so the file is deterministic and a new source is a few lines appended under its key.
     const referenceRows = await db
       .select()
       .from(sourceReferences)
       .where(eq(sourceReferences.projectId, p.id))
       .orderBy(asc(sourceReferences.key), asc(sourceReferences.recordedAt), asc(sourceReferences.id));
-    const sectionHeading = new Map(sectionRows.map((s) => [s.id, s.heading]));
     const referencesByItem = new Map<string, Record<string, z.infer<typeof referenceSchema>[]>>();
-    const referencesBySection = new Map<string, Record<string, z.infer<typeof referenceSchema>[]>>();
     for (const r of referenceRows) {
-      const [owners, owner] = r.itemId !== null ? [referencesByItem, r.itemId] : [referencesBySection, sectionHeading.get(r.sectionId!)!];
-      const byKey = owners.get(owner) ?? owners.set(owner, {}).get(owner)!;
+      const byKey = referencesByItem.get(r.itemId) ?? referencesByItem.set(r.itemId, {}).get(r.itemId)!;
       (byKey[r.key] ??= []).push({ source: r.source, detail: r.detail, text: r.quotedText, id: r.id, at: r.recordedAt, actor: r.actor, retired: opt(r.retiredAt) });
-    }
-    const contextReferences: Record<string, Record<string, z.infer<typeof referenceSchema>[]>> = {};
-    for (const s of sectionRows) {
-      const refs = referencesBySection.get(s.heading);
-      if (refs !== undefined) contextReferences[s.heading] = refs;
     }
 
     const fmtComments = (rows: typeof commentRows) =>
@@ -375,8 +359,6 @@ export async function exportStore(db: Database, ownerId: string): Promise<Store>
       updated_at: p.updatedAt,
       archived_at: opt(p.archivedAt),
       protocol: p.protocolItemId !== null ? idToRef.get(p.protocolItemId) : undefined,
-      context: sectionRows.length > 0 ? context : undefined,
-      context_references: Object.keys(contextReferences).length > 0 ? contextReferences : undefined,
       comments: fmtComments(projectComments),
       attachments: fmtAttachments(projectAttachments),
       areas: areaRows.map((a) => ({
@@ -657,35 +639,19 @@ async function insertStore(tx: Tx, store: Store, owner?: string): Promise<void> 
     });
     if (layoutValues.length > 0) await tx.insert(layoutPositions).values(layoutValues);
 
-    // Context sections: identity is the heading, so id/timestamps are regenerated ($defaultFn); the map's
-    // order becomes the sort_order.
-    const contextEntries = Object.entries(p.context ?? {});
-    const headingToId = new Map<string, string>();
-    if (contextEntries.length > 0) {
-      const inserted = await tx
-        .insert(contextSections)
-        .values(contextEntries.map(([heading, content], index) => ({ projectId: p.id, heading, content, sortOrder: index })))
-        .returning({ id: contextSections.id, heading: contextSections.heading });
-      for (const row of inserted) headingToId.set(row.heading, row.id);
-    }
-
-    // Source references (`CTX-13`), restored as rows. One naming an item or a heading this file does not have is
-    // skipped rather than refused, as `next` and `deps` treat the same hand edit: the plan file is a text file
-    // people merge.
-    const referenceValues = [
-      ...p.items.flatMap((i) => Object.entries(i.references ?? {}).map(([key, rows]) => ({ key, rows, itemId: refToId.get(i.ref) ?? null, sectionId: null as string | null }))),
-      ...Object.entries(p.context_references ?? {}).flatMap(([heading, refs]) =>
-        Object.entries(refs).map(([key, rows]) => ({ key, rows, itemId: null as string | null, sectionId: headingToId.get(heading) ?? null })),
-      ),
-    ].flatMap(({ key, rows, itemId, sectionId }) =>
-      itemId === null && sectionId === null
+    // Source references (`CTX-13`), restored as rows. One naming an item this file does not have is skipped rather
+    // than refused, as `next` and `deps` treat the same hand edit: the plan file is a text file people merge. A
+    // section's references arrive here already on its item (`contextAsItems`).
+    const referenceValues = p.items
+      .flatMap((i) => Object.entries(i.references ?? {}).map(([key, rows]) => ({ key, rows, itemId: refToId.get(i.ref) ?? null })))
+      .flatMap(({ key, rows, itemId }) =>
+      itemId === null
         ? []
         : rows.map((r) => ({
             id: r.id,
             projectId: p.id,
             key,
             itemId,
-            sectionId,
             source: r.source,
             detail: r.detail,
             quotedText: r.text,

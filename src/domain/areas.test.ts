@@ -102,7 +102,7 @@ describe("setArea (PROJ-3)", () => {
     await expect(setArea(db, p.id, { key: "VIEW-1", name: "x" }, ACTOR)).rejects.toThrow(/not an area key/);
     await expect(setArea(db, p.id, { key: "VIEW", name: "  " }, ACTOR)).rejects.toThrow(/cannot be empty/);
     await expect(setArea(db, p.id, { key: "VIEW", name: "x".repeat(MAX_AREA_NAME + 1) }, ACTOR)).rejects.toThrow(/description/);
-    await expect(setArea(db, p.id, { key: "VIEW", description: "x".repeat(MAX_AREA_DESCRIPTION + 1) }, ACTOR)).rejects.toThrow(/set_context/);
+    await expect(setArea(db, p.id, { key: "VIEW", description: "x".repeat(MAX_AREA_DESCRIPTION + 1) }, ACTOR)).rejects.toThrow(/context item/);
     await close();
   });
 });

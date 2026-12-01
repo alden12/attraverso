@@ -127,6 +127,13 @@
       "when": 1796163574523,
       "tag": "0017_protocol_item",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796167811747,
+      "tag": "0018_drop_context_sections",
+      "breakpoints": true
     }
   ]
 }
