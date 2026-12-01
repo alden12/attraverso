@@ -12,7 +12,7 @@
  * - **scoped dependencies** in other loaded projects (`apm-cloud:OPS-1` depending on `apm:DIST-1`), whose target
  *   is text by design because the project they name may not be loaded;
  * - **the layout**, keyed by node id, which for an item is its ref;
- * - optionally, **mentions in prose**: refs written in this project's titles, bodies, comments and context sections.
+ * - optionally, **mentions in prose**: refs written in this project's titles, bodies (context items' included) and comments.
  *
  * **A batch, applied at once.** Reorganising a board is many renames, and a swap (`A` to `B` while `B` goes to `A`)
  * cannot be done one at a time without a spare ref. So the whole list is checked as one and written in one
@@ -27,7 +27,7 @@
 import { and, eq, inArray, isNull, like, or, sql, type AnyColumn } from "drizzle-orm";
 import type { Database, Tx } from "../db/client";
 import { sortPath, timestamp, uuidv7 } from "../db/ids";
-import { comments, contextSections, dependencies, items, layoutPositions, projects, scopedDependencies, sourceReferences } from "../db/schema";
+import { comments, dependencies, items, layoutPositions, projects, scopedDependencies, sourceReferences } from "../db/schema";
 import { mutate, type Actor, type EventInput } from "./events";
 import { ALLOCATION_LOCK, type Item } from "./items";
 import type { OwnedProjectId } from "./owned";
@@ -46,8 +46,8 @@ export interface RenameInput {
   rewriteMentions?: boolean;
 }
 
-/** Where a mention was rewritten: an item (by its new ref), a comment (by id, with its item's ref) or a section. */
-export type Mention = { item: string; times: number } | { comment: string; on: string | null; times: number } | { section: string; times: number };
+/** Where a mention was rewritten: an item, a context item among them (by its new ref), or a comment (by id, with its item's ref). */
+export type Mention = { item: string; times: number } | { comment: string; on: string | null; times: number };
 
 export interface Renamed {
   /** Every item that moved, the named ones and their descendants, oldest ref order. */
@@ -308,14 +308,6 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
         mentions.push({ comment: comment.id, on: comment.itemId === null ? null : (refOf.get(comment.itemId) ?? null), times: body.times });
         proseEvents.push({ projectId: input.projectId, entityType: "comment", entityId: comment.id, kind: "mentions-renamed", before: { body: comment.body }, after: { body: body.text } });
       }
-      for (const section of await tx.select().from(contextSections).where(and(eq(contextSections.projectId, input.projectId), mentioning(contextSections.content)))) {
-        const content = rewriteRefs(section.content, map);
-        if (content.times === 0) continue;
-        await tx.update(contextSections).set({ content: content.text, updatedAt: now }).where(eq(contextSections.id, section.id));
-        await rewriteQuotes(tx, { sectionId: section.id }, map);
-        mentions.push({ section: section.heading, times: content.times });
-        proseEvents.push({ projectId: input.projectId, entityType: "context", entityId: section.id, kind: "mentions-renamed", before: { content: section.content }, after: { content: content.text } });
-      }
     }
 
     const moved = [...map].map(([from, to]) => ({ from, to })).sort((a, b) => a.from.localeCompare(b.from, undefined, { numeric: true }));
@@ -336,8 +328,8 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
  * something, not what it claims, so leaving the old wording would report every sourced claim mentioning a moved
  * item as "text changed since". The rename is recorded in the event log, which is where that history belongs.
  */
-async function rewriteQuotes(tx: Tx, owner: { itemId: string } | { sectionId: string }, map: ReadonlyMap<string, string>): Promise<void> {
-  const ownedBy = "itemId" in owner ? eq(sourceReferences.itemId, owner.itemId) : eq(sourceReferences.sectionId, owner.sectionId);
+async function rewriteQuotes(tx: Tx, owner: { itemId: string }, map: ReadonlyMap<string, string>): Promise<void> {
+  const ownedBy = eq(sourceReferences.itemId, owner.itemId);
   const rows = await tx.select().from(sourceReferences).where(and(ownedBy, isNull(sourceReferences.retiredAt)));
   for (const row of rows) {
     const quoted = rewriteRefs(row.quotedText, map);

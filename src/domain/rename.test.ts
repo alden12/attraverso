@@ -186,16 +186,16 @@ describe("renaming refs", () => {
     await close();
   });
 
-  it("rewrites a mention in a context section", async () => {
+  it("rewrites a mention in a context item, as in any other item", async () => {
     const { db, close, p } = await board();
-    await setSection(db, { projectId: p.id, heading: "Architecture", content: "The tools live under MCP-2, the server under MCP-1." }, ACTOR);
+    const architecture = await setSection(db, { projectId: p.id, heading: "Architecture", content: "The tools live under MCP-2, the server under MCP-1." }, ACTOR);
     await setSection(db, { projectId: p.id, heading: "Unrelated", content: "Nothing about tools here." }, ACTOR);
 
     const result = await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }] }, ACTOR);
 
     expect(await getSection(db, p.id, "Architecture")).toMatchObject({ content: "The tools live under TOOL-1, the server under MCP-1." });
     expect(await getSection(db, p.id, "Unrelated")).toMatchObject({ content: "Nothing about tools here." });
-    expect(result.mentions).toEqual([{ section: "Architecture", times: 1 }]);
+    expect(result.mentions).toEqual([{ item: architecture.ref, times: 1 }]);
     await close();
   });
 

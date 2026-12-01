@@ -244,7 +244,7 @@ function fmtRenamed(result: Renamed): string {
   const lines = [`renamed ${result.moved.length} ${result.moved.length === 1 ? "item" : "items"}:`, ...result.moved.map(({ from, to }) => `  ${from} -> ${to}`)];
   if (result.tombstones.length > 0) lines.push(`kept as tombstones, never reused: ${result.tombstones.join(", ")}`);
   if (result.mentions.length > 0) {
-    const where = result.mentions.map((m) => ("item" in m ? m.item : "section" in m ? `context "${m.section}"` : `a comment${m.on ? ` on ${m.on}` : ""}`));
+    const where = result.mentions.map((m) => ("item" in m ? m.item : `a comment${m.on ? ` on ${m.on}` : ""}`));
     lines.push(`mentions rewritten in: ${where.join(", ")}`);
   }
   if (result.scopedEdges > 0) lines.push(`dependencies in other projects now naming the new refs: ${result.scopedEdges}`);
