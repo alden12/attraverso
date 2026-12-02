@@ -1131,13 +1131,16 @@ export function buildEdges(
 
   // Mentions (`CTX-18.1`): an item's text naming another, a link rather than an order, so hidden unless asked for, as
   // done items are, and lit by a selection or hover at either end so an open item still shows what it names. Dotted
-  // and thin, so a dependency (which says what waits on what) still reads first; and not drawn where a dependency
+  // and thin, so a dependency (which says what waits on what) still reads first; and not drawn where a drawn dependency
   // already joins the two, either way round (smoothstep paths between one pair of cards draw on top of each other
-  // whichever end they start from), nor to another project, whose placeholders are for dependencies.
-  const depPairs = new Set(items.flatMap((item) => item.deps.map((dep) => `${dep}->${item.id}`)));
+  // whichever end they start from), nor to another project, whose placeholders are for dependencies. Drawn, not merely
+  // declared: a satisfied cross-group dependency is hidden until lit, and counting it would leave the pair joined by
+  // nothing at all with mentions on. Lighting an end shows that dependency and drops the mention, one line for the other
+  // on the same path.
+  const drawnPairs = new Set(withinPlan.filter((edge) => !edge.hidden).flatMap((edge) => [`${edge.source} ${edge.target}`, `${edge.target} ${edge.source}`]));
   const mentionEdges: Edge[] = items.flatMap((item) =>
     (item.mentions ?? [])
-      .filter((target) => visibleIds.has(target) && !structuralEdge(target, item.id) && !depPairs.has(`${target}->${item.id}`) && !depPairs.has(`${item.id}->${target}`))
+      .filter((target) => visibleIds.has(target) && !structuralEdge(target, item.id) && !drawnPairs.has(`${item.id} ${target}`))
       .map((target) => {
         const id = `${item.id}~>${target}`;
         const lit = selectedId === item.id || selectedId === target || (hoveredId != null && (item.id === hoveredId || target === hoveredId)) || id === hoveredEdgeId;
@@ -1156,11 +1159,10 @@ export function buildEdges(
 
   // Merged apart, so a summary line's count is of one kind: mixed in, the hidden mentions between two collapsed areas
   // would swell the number on the dependency line with the toggle off. Merging apart loses the item-level rule above,
-  // though, so its like is applied again to the merged lines: a mention line is dropped where a shown dependency line
-  // joins the same two boxes, either way round, for the same overlap. One difference, on purpose: only a shown one
-  // counts here, since a merged line stands for many pairs and a box-to-box dependency hidden as all satisfied says
-  // nothing about the mentions merged beside it, where an item's own dependency is the same pair whatever its state.
-  // And only once collapsed, which leaves the uncollapsed graph exactly as the rule above draws it.
+  // though, so the same rule is applied again to the merged lines: a mention line is dropped where a shown dependency
+  // line joins the same two boxes, either way round, for the same overlap, and a box-to-box dependency hidden as all
+  // satisfied takes no mention with it, as an item's does not. Only once collapsed, which leaves the uncollapsed graph
+  // exactly as the rule above draws it.
   const any = collapsed.size > 0;
   const depLines = aggregate(withinPlan, endOf, any);
   const joined = new Set(depLines.filter((edge) => !edge.hidden).flatMap((edge) => [`${edge.source} ${edge.target}`, `${edge.target} ${edge.source}`]));

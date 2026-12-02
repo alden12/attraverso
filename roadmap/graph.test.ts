@@ -166,6 +166,22 @@ describe("mention edges (CTX-18.1)", () => {
     expect(loose.map((edge) => edge.id)).toEqual(["G-1~>F-1"]);
   });
 
+  it("keeps a mention where the dependency joining the pair is hidden as satisfied, until lighting it shows that instead", () => {
+    // G-1 names F-1, which depends on a done G-1 across areas: that dependency is hidden at rest, so the mention draws.
+    const satisfied = (selected: string | null) =>
+      buildEdges([item("F-1", ["G-1"]), { ...mentioning("G-1", ["F-1"]), status: "done" as const }], {}, "area", selected, null, null, new Set(), new Set(), true);
+    expect(shown(satisfied(null))).toEqual(["G-1~>F-1"]);
+    // Either end lit shows the dependency, and the mention on the same path gives way to it.
+    expect(shown(satisfied("F-1"))).toEqual(["G-1->F-1"]);
+    expect(shown(satisfied("G-1"))).toEqual(["G-1->F-1"]);
+    // The mention running against the dependency's direction (F-1 names G-1) is kept the same way.
+    const against = buildEdges([mentioning("F-1", ["G-1"], ["G-1"]), { ...item("G-1"), status: "done" as const }], {}, "area", null, null, null, new Set(), new Set(), true);
+    expect(shown(against)).toEqual(["F-1~>G-1"]);
+    // Within one area a done dependency is drawn, so it still takes the mention.
+    const sameArea = buildEdges([item("F-1", ["F-2"]), { ...mentioning("F-2", ["F-1"]), status: "done" as const }], {}, "area", null, null, null, new Set(), new Set(), true);
+    expect(shown(sameArea)).toEqual(["F-2->F-1"]);
+  });
+
   it("keeps them out of a collapsed area's dependency count, and draws none where that line already joins the boxes", () => {
     const merged = edges({ collapsed: ["A", "B"] });
     const deps = merged.find((edge) => edge.id === "area:B->area:A")!;
