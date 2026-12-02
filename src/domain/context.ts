@@ -4,10 +4,11 @@
  * table of their own; they are now items with status `context` (`CTX-19.1`), so they have a ref to link to, nest,
  * take comments and dependencies, draw on the graph and are found by search with everything else.
  *
- * **This module is the old section interface, kept over items**, because two callers outlive the change: the published
- * library's `getSection`/`setSection`, and through it the reviewer, which reads its review rules and reading
- * preferences by heading from whatever release of core it is installed beside; and `get_project`'s context pack, which
- * lists the context items through `listSections`. The four context tools that also used it went with `CTX-19.3`, in
+ * **This module is the old section interface, kept over items**, because three callers outlive the change: the
+ * published library's `getSection`/`setSection`, and through it the reviewer, which reads its review rules and reading
+ * preferences by heading from whatever release of core it is installed beside; `get_project`'s context pack, which
+ * lists the context items through `listSections`; and `createProjectWithDefaults`, which seeds every new project's
+ * protocol with `setSection` (as the e2e fixture builds its own). The four context tools that also used it went with `CTX-19.3`, in
  * favour of the item tools. A heading is now a context item's title:
  *
  * - **Reading by title refuses an ambiguous one** rather than picking: titles are not unique the way headings were,
