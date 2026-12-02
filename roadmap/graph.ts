@@ -1154,9 +1154,16 @@ export function buildEdges(
   );
 
   // Merged apart, so a summary line's count is of one kind: mixed in, the hidden mentions between two collapsed areas
-  // would swell the number on the dependency line with the toggle off.
+  // would swell the number on the dependency line with the toggle off. Merging apart loses the item-level rule above,
+  // though, so it is applied again to the merged lines: a mention line is dropped where a shown dependency line joins
+  // the same two boxes, either way round, since smoothstep paths between one pair of boxes draw on top of each other
+  // whichever end they start from. Only a shown one, so a dependency hidden as satisfied does not take the mention
+  // with it; and only once collapsed, which leaves the uncollapsed graph exactly as the rule above draws it.
   const any = collapsed.size > 0;
-  return [...aggregate(withinPlan, endOf, any), ...aggregate(mentionEdges, endOf, any, "~>"), ...ghostEdges.filter((edge, index, all) => all.findIndex((other) => other.source === edge.source && other.target === edge.target) === index)];
+  const depLines = aggregate(withinPlan, endOf, any);
+  const joined = new Set(depLines.filter((edge) => !edge.hidden).flatMap((edge) => [`${edge.source} ${edge.target}`, `${edge.target} ${edge.source}`]));
+  const mentionLines = aggregate(mentionEdges, endOf, any, "~>").filter((edge) => !any || !joined.has(`${edge.source} ${edge.target}`));
+  return [...depLines, ...mentionLines, ...ghostEdges.filter((edge, index, all) => all.findIndex((other) => other.source === edge.source && other.target === edge.target) === index)];
 }
 
 /**

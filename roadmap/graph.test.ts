@@ -160,14 +160,30 @@ describe("mention edges (CTX-18.1)", () => {
     expect(edges({ show: true }).map((edge) => edge.id)).not.toContain("A-1~>B-2");
   });
 
-  it("keeps them out of a collapsed area's dependency count, and merges them apart", () => {
+  it("keeps them out of a collapsed area's dependency count, and draws none where that line already joins the boxes", () => {
     const merged = edges({ collapsed: ["A", "B"] });
     const deps = merged.find((edge) => edge.id === "area:B->area:A")!;
     expect(deps.label).toBeUndefined(); // the one dependency, not it and B-1's hidden mention of A-2
     expect(deps.hidden).toBe(false);
-    const mentions = merged.find((edge) => edge.id === "area:A~>area:B")!;
-    expect([mentions.hidden, mentions.label]).toEqual([true, "2"]);
-    expect(merged.find((edge) => edge.id === "area:B~>area:A")?.hidden).toBe(true);
-    expect(edges({ collapsed: ["A", "B"], show: true }).find((edge) => edge.id === "area:A~>area:B")?.hidden).toBe(false);
+    // Both ways round: A's mentions of B run against the dependency's direction, B-1's of A-2 with it.
+    expect(shown(edges({ collapsed: ["A", "B"], show: true }))).toEqual(["area:B->area:A"]);
+    // One area collapsed: A-1 meets B's box on a dependency, so its mention goes; A-2 does not, so both of its stay.
+    expect(shown(edges({ collapsed: ["B"], show: true }))).toEqual(["A-2~>area:B", "area:B->A-1", "area:B~>A-2"]);
+    expect(edges({ show: true }).map((edge) => edge.id)).toContain("A-1~>B-1"); // uncollapsed, as the item rule draws
+  });
+
+  it("merges mentions between collapsed boxes no dependency joins, counted and hidden until asked for", () => {
+    const loose = [mentioning("C-1", ["D-1", "D-2"]), item("D-1"), item("D-2")];
+    const merged = (show: boolean) => buildEdges(loose, {}, "area", null, null, null, new Set(), new Set(["C", "D"]), show);
+    const line = merged(false).find((edge) => edge.id === "area:C~>area:D")!;
+    expect([line.hidden, line.label]).toEqual([true, "2"]);
+    expect(merged(true).find((edge) => edge.id === "area:C~>area:D")?.hidden).toBe(false);
+  });
+
+  it("keeps a mention where the dependency joining the boxes is hidden as satisfied", () => {
+    const satisfied = [mentioning("C-1", ["D-1"], ["D-2"]), { ...item("D-2"), status: "done" as const }, item("D-1")];
+    const lines = buildEdges(satisfied, {}, "area", null, null, null, new Set(), new Set(["C", "D"]), true);
+    expect(lines.find((edge) => edge.id === "area:D->area:C")?.hidden).toBe(true);
+    expect(lines.find((edge) => edge.id === "area:C~>area:D")?.hidden).toBe(false);
   });
 });
