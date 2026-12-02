@@ -7,20 +7,17 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { freshDb } from "../src/db/testing";
 import { createProject } from "../src/domain/projects";
 import { createItem } from "../src/domain/items";
 import { saveStore } from "../src/serialise/store";
+import { viteNodeBin } from "./viteNode";
 
 const core = resolve(__dirname, "..");
-// vite-node found the way Node finds the package, then its `bin` run on this Node, rather than a `.bin` at a fixed depth:
-// core is `packages/core` here but the repo root in the public mirror (`DIST-3`), and the package is hoisted to
-// whichever `node_modules` the install chose, so no one relative path holds in both.
-const require = createRequire(import.meta.url);
-const viteNodePackage = require.resolve("vite-node/package.json");
-const viteNode = resolve(dirname(viteNodePackage), (require(viteNodePackage) as { bin: Record<string, string> }).bin["vite-node"]!);
+// vite-node run on this Node by its own `bin`, found as `setup:desktop` finds it, since core sits at a different depth
+// in the public mirror and no one relative `.bin` path holds in both.
+const viteNode = viteNodeBin();
 const check = (plan: string, ...args: string[]) => {
   const result = spawnSync(process.execPath, [viteNode, "scripts/checkStore.ts", "--store", plan, ...args], { cwd: core, encoding: "utf8" });
   // A spawn that never ran has a null status, which would read as a wrong exit code; say what failed instead.

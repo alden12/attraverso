@@ -1132,11 +1132,12 @@ export function buildEdges(
   // Mentions (`CTX-18.1`): an item's text naming another, a link rather than an order, so hidden unless asked for, as
   // done items are, and lit by a selection or hover at either end so an open item still shows what it names. Dotted
   // and thin, so a dependency (which says what waits on what) still reads first; and not drawn where a dependency
-  // already joins the two, nor to another project, whose placeholders are for dependencies.
+  // already joins the two, either way round (smoothstep paths between one pair of cards draw on top of each other
+  // whichever end they start from), nor to another project, whose placeholders are for dependencies.
   const depPairs = new Set(items.flatMap((item) => item.deps.map((dep) => `${dep}->${item.id}`)));
   const mentionEdges: Edge[] = items.flatMap((item) =>
     (item.mentions ?? [])
-      .filter((target) => visibleIds.has(target) && !structuralEdge(target, item.id) && !depPairs.has(`${target}->${item.id}`))
+      .filter((target) => visibleIds.has(target) && !structuralEdge(target, item.id) && !depPairs.has(`${target}->${item.id}`) && !depPairs.has(`${item.id}->${target}`))
       .map((target) => {
         const id = `${item.id}~>${target}`;
         const lit = selectedId === item.id || selectedId === target || (hoveredId != null && (item.id === hoveredId || target === hoveredId)) || id === hoveredEdgeId;
@@ -1155,10 +1156,11 @@ export function buildEdges(
 
   // Merged apart, so a summary line's count is of one kind: mixed in, the hidden mentions between two collapsed areas
   // would swell the number on the dependency line with the toggle off. Merging apart loses the item-level rule above,
-  // though, so it is applied again to the merged lines: a mention line is dropped where a shown dependency line joins
-  // the same two boxes, either way round, since smoothstep paths between one pair of boxes draw on top of each other
-  // whichever end they start from. Only a shown one, so a dependency hidden as satisfied does not take the mention
-  // with it; and only once collapsed, which leaves the uncollapsed graph exactly as the rule above draws it.
+  // though, so its like is applied again to the merged lines: a mention line is dropped where a shown dependency line
+  // joins the same two boxes, either way round, for the same overlap. One difference, on purpose: only a shown one
+  // counts here, since a merged line stands for many pairs and a box-to-box dependency hidden as all satisfied says
+  // nothing about the mentions merged beside it, where an item's own dependency is the same pair whatever its state.
+  // And only once collapsed, which leaves the uncollapsed graph exactly as the rule above draws it.
   const any = collapsed.size > 0;
   const depLines = aggregate(withinPlan, endOf, any);
   const joined = new Set(depLines.filter((edge) => !edge.hidden).flatMap((edge) => [`${edge.source} ${edge.target}`, `${edge.target} ${edge.source}`]));

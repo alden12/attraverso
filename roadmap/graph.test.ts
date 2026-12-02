@@ -158,6 +158,12 @@ describe("mention edges (CTX-18.1)", () => {
 
   it("draws none where a dependency already joins the pair", () => {
     expect(edges({ show: true }).map((edge) => edge.id)).not.toContain("A-1~>B-2");
+    // Either way round: G-1 names F-1, which depends on G-1, so the mention runs with the dependency's direction.
+    const reverse = buildEdges([item("F-1", ["G-1"]), mentioning("G-1", ["F-1"])], {}, "area", null, null, null, new Set(), new Set(), true);
+    expect(reverse.map((edge) => edge.id)).toEqual(["G-1->F-1"]);
+    // And a mention with no dependency between the pair is still drawn, so the filter is not dropping every one.
+    const loose = buildEdges([item("F-1"), mentioning("G-1", ["F-1"])], {}, "area", null, null, null, new Set(), new Set(), true);
+    expect(loose.map((edge) => edge.id)).toEqual(["G-1~>F-1"]);
   });
 
   it("keeps them out of a collapsed area's dependency count, and draws none where that line already joins the boxes", () => {
