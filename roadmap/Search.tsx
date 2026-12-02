@@ -10,7 +10,7 @@ import { searchPlan, type SearchHit } from "./store";
  * here would be a second matching rule, and would stop working once a plan is too big to send whole.
  *
  * **Picking a hit selects; it does not navigate.** What happens on a pick is the caller's (`onPick`): an item is
- * selected and panned to in place, a context section opens in the pane. The query is the caller's too, so going
+ * selected and panned to in place, and a comment selects the item it is on. The query is the caller's too, so going
  * back from the item to the search finds it as it was left.
  */
 export function Search({

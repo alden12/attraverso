@@ -42,7 +42,7 @@ export interface PlanOptions {
 export interface Plan {
   /** Every project in the plan, by key. */
   listProjects(): Promise<ProjectInfo[]>;
-  /** Create a project, seeded with the starter `protocol` section as `create_project` seeds it. */
+  /** Create a project, seeded with the starter protocol as `create_project` seeds it. */
   createProject(input: NewProject): Promise<ProjectInfo>;
   /** A handle on one project. Rejects when there is no project with that key. */
   project(key: string): Promise<PlanProject>;
@@ -89,7 +89,7 @@ export interface PlanProject {
    * `editItem`.
    */
   setSection(heading: string, content: string, options?: { after?: string | null }): Promise<void>;
-  /** Full-text search over items, comments and sections, best first. */
+  /** Full-text search over items and comments, best first. */
   search(query: string, options?: { limit?: number }): Promise<SearchResult>;
 }
 
@@ -178,12 +178,12 @@ export interface Comment {
 }
 
 export interface SearchHit {
-  source: "item" | "comment" | "context";
-  /** The item the hit is about (its own ref, or the item a comment is on); null for the project's own. */
+  source: "item" | "comment";
+  /** The item the hit is about (its own ref, or the item a comment is on); null for a comment on the project itself. */
   ref: string | null;
-  /** How to address the thing itself: a ref, a comment id, a section heading. */
+  /** How to address the thing itself: a ref or a comment id. */
   id: string;
-  /** An item's title or a section's heading; null for a comment. */
+  /** An item's title; null for a comment. */
   title: string | null;
   /** Matched fragments, terms wrapped in `**`. Quotes the text it matched, so treat it as that text. */
   snippet: string;

@@ -645,21 +645,21 @@ async function insertStore(tx: Tx, store: Store, owner?: string): Promise<void> 
     const referenceValues = p.items
       .flatMap((i) => Object.entries(i.references ?? {}).map(([key, rows]) => ({ key, rows, itemId: refToId.get(i.ref) ?? null })))
       .flatMap(({ key, rows, itemId }) =>
-      itemId === null
-        ? []
-        : rows.map((r) => ({
-            id: r.id,
-            projectId: p.id,
-            key,
-            itemId,
-            source: r.source,
-            detail: r.detail,
-            quotedText: r.text,
-            actor: r.actor,
-            recordedAt: r.at,
-            retiredAt: r.retired ?? null,
-          })),
-    );
+        itemId === null
+          ? []
+          : rows.map((r) => ({
+              id: r.id,
+              projectId: p.id,
+              key,
+              itemId,
+              source: r.source,
+              detail: r.detail,
+              quotedText: r.text,
+              actor: r.actor,
+              recordedAt: r.at,
+              retiredAt: r.retired ?? null,
+            })),
+      );
     if (referenceValues.length > 0) await tx.insert(sourceReferences).values(referenceValues);
 
     // Comments come from two places: the project's own list, and nested under each item. The attachment is

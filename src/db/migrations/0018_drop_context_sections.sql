@@ -3,10 +3,20 @@
 --
 -- Locally this does nothing but the DDL: PGlite is built fresh from these migrations on every load, so the table is
 -- empty, and a plan file's sections convert as it loads (`contextAsItems`). It matters for a durable database (the
--- cloud's), whose rows must arrive as the same items a plan file's would: in ABOUT, numbered after anything there
--- (tombstones included, since a ref is never reused), the protocol first and titled as `PROTOCOL_TITLE`, the rest in
--- the order the export wrote them (sort_order, then heading), a blank body as none, and the project pointed at its
--- protocol. A section's source references move to its item, keyed as they were.
+-- cloud's), whose rows arrive as the items a plan file's would: in ABOUT, numbered after anything there (tombstones
+-- included, since a ref is never reused), the protocol first and titled as `PROTOCOL_TITLE`, the rest in the order the
+-- export wrote them (sort_order, then heading), a blank body as none, and the project pointed at its protocol. A
+-- section's source references move to its item, keyed as they were. Two differences, both because a row knows more
+-- than a plan file does: an item keeps its section's own dates, where `contextAsItems` has only the project's to
+-- stamp, and the area is dated by the migration.
+--
+-- **A section already converted is skipped.** The code before this migration reads and writes context items only, so
+-- a database that ran it before migrating can hold a section and, beside it, the item it became (a `set_context`
+-- re-run, a plan import, a protocol seeded afresh because the project had no pointer). Converting it again would make
+-- a duplicate, and a title two context items share is one the title lookups refuse. So a section is left out when its
+-- project has a live context item of the same title, and the protocol when the project already points at one (a
+-- protocol cannot be deleted, so a pointer is a live item); the skipped section's references go with it, since the
+-- item carries its own. `contextAsItems` never meets this, because a plan file holds one form or the other.
 --
 -- The reference check is replaced first, without its section branches, since by commit the table it read is gone.
 CREATE OR REPLACE FUNCTION "source_references_check"() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -61,12 +71,21 @@ SELECT
   s."created_at",
   s."updated_at"
 FROM "context_sections" s
+JOIN "projects" p ON p."id" = s."project_id"
 CROSS JOIN LATERAL (
   SELECT coalesce(max(substring(i."ref" FROM '^ABOUT-([0-9]+)$')::integer), 0) AS "top"
   FROM "items" i
   WHERE i."project_id" = s."project_id" AND i."area_key" = 'ABOUT'
-) base;
+) base
+WHERE CASE
+  WHEN s."heading" = 'protocol' THEN p."protocol_item_id" IS NULL
+  ELSE NOT EXISTS (
+    SELECT 1 FROM "items" i
+    WHERE i."project_id" = s."project_id" AND i."status" = 'context' AND i."title" = s."heading" AND i."deleted_at" IS NULL
+  )
+END;
 --> statement-breakpoint
+-- The 6 is `SEGMENT_WIDTH` in `db/ids.ts`, the width `sortPath` pads each segment to.
 INSERT INTO "items" ("id", "project_id", "ref", "area_key", "sort_path", "title", "body", "status", "created_at", "updated_at")
 SELECT "item_id", "project_id", 'ABOUT-' || "number", 'ABOUT', lpad("number"::text, 6, '0'), "title", "body", 'context', "created_at", "updated_at"
 FROM "section_items";
@@ -86,11 +105,14 @@ WHERE NOT EXISTS (SELECT 1 FROM "areas" a WHERE a."project_id" = p."project_id" 
 --> statement-breakpoint
 UPDATE "projects" p SET "protocol_item_id" = si."item_id"
 FROM "section_items" si
-WHERE si."project_id" = p."id" AND si."is_protocol" AND p."protocol_item_id" IS NULL;
+WHERE si."project_id" = p."id" AND si."is_protocol";
 --> statement-breakpoint
 UPDATE "source_references" r SET "item_id" = si."item_id", "section_id" = NULL
 FROM "section_items" si
 WHERE r."section_id" = si."section_id";
+--> statement-breakpoint
+-- What is left on a section belongs to one that was skipped, and goes with it.
+DELETE FROM "source_references" WHERE "section_id" IS NOT NULL;
 --> statement-breakpoint
 -- The moved references are checked now rather than at commit, since a table with checks still pending can't be
 -- altered; then the check is deferred again for whatever runs after this in the same transaction.

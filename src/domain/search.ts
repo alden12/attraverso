@@ -31,12 +31,12 @@ export interface SearchHit {
   source: SearchSource;
   /**
    * The item this hit is about: its own ref for an item, or the ref of the item a comment hangs off. Null when
-   * the hit belongs to the project directly - a loose comment, or a context section.
+   * the hit belongs to the project directly, which only a project-level comment does.
    */
   ref: string | null;
-  /** How to address the thing itself: a ref, a comment id, a section heading. */
+  /** How to address the thing itself: a ref or a comment id. */
   id: string;
-  /** An item's title or a section's heading. Null where the source has no title (comments). */
+  /** An item's title. Null where the source has no title (comments). */
   title: string | null;
   /** `ts_headline` fragments, matched terms wrapped in `**`. */
   snippet: string;
@@ -79,7 +79,7 @@ export interface SearchIndex {
 export const DEFAULT_LIMIT = 8;
 
 /**
- * How much an item outranks a comment or a context section at the same textual relevance.
+ * How much an item outranks a comment at the same textual relevance.
  *
  * **A starting guess, and explicitly a knob to tune** (`DATA-11` slice 4). The reasoning is that an item is a
  * thing you act on and so is usually the more useful answer to "what do we know about X", while a comment is
@@ -190,6 +190,12 @@ function tsquery(query: string, prefix: boolean): SQL {
 const REF_QUERY = /^(?:[\p{L}][\p{L}\p{N}]*-)?\d+(?:\.\d+)*$/u;
 
 /**
+ * The rank a ref hit reports. `search_plan` prints ranks, so it reads as a score rather than a sentinel; nothing orders
+ * by it, since the ref hits are placed ahead of the text hits by position, already nearest first.
+ */
+const REF_RANK = 1;
+
+/**
  * The items a ref-shaped query names, nearest first: the ref itself, then what nests under it (`CTX-19` finds
  * `CTX-19.1`), and as typed, refs it begins (`CTX-1` finds `CTX-19`). Without an area the number matches in any area.
  * Above every text hit, since someone who typed a ref meant that item.
@@ -197,24 +203,25 @@ const REF_QUERY = /^(?:[\p{L}][\p{L}\p{N}]*-)?\d+(?:\.\d+)*$/u;
 async function refHits(db: Database, projectId: OwnedProjectId, query: string, prefix: boolean, limit: number): Promise<SearchHit[]> {
   const typed = query.trim();
   if (!REF_QUERY.test(typed)) return [];
+  // `REF_QUERY` admits letters, digits, one hyphen and dots, none of them special to LIKE, so the pattern needs no
+  // escaping and the only `%` in it is the one added here.
   const exact = typed.includes("-") ? typed : `%-${typed}`;
-  const escaped = exact.replace(/[\\_]/g, "\\$&");
   const result = await db.execute(sql`
-    SELECT i.ref, i.title, i.updated_at AS at, (i.ref ILIKE ${escaped}) AS exact
+    SELECT i.ref, i.title, i.updated_at AS at, (i.ref ILIKE ${exact}) AS exact
       FROM items i
      WHERE i.project_id = ${projectId}
        AND i.deleted_at IS NULL
-       AND (i.ref ILIKE ${escaped} OR i.ref ILIKE ${`${escaped}.%`}${prefix ? sql` OR i.ref ILIKE ${`${escaped}%`}` : sql``})
+       AND (i.ref ILIKE ${exact} OR i.ref ILIKE ${`${exact}.%`}${prefix ? sql` OR i.ref ILIKE ${`${exact}%`}` : sql``})
      ORDER BY exact DESC, length(i.ref), i.area_key, i.sort_path
      LIMIT ${limit}
   `);
-  return rowsOf<{ ref: string; title: string; at: string; exact: boolean }>(result).map((row, index) => ({
+  return rowsOf<{ ref: string; title: string; at: string; exact: boolean }>(result).map((row) => ({
     source: "item",
     ref: row.ref,
     id: row.ref,
     title: row.title,
     snippet: "",
-    rank: Number.MAX_SAFE_INTEGER - index,
+    rank: REF_RANK,
     audience: null,
     at: row.at,
   }));
@@ -225,7 +232,7 @@ const AND_QUERY = (query: string, prefix = false) => tsquery(query, prefix);
 const OR_QUERY = (query: string, prefix = false) => sql`replace((${tsquery(query, prefix)})::text, ' & ', ' | ')::tsquery`;
 
 /**
- * Search one project's items, comments and context sections in a single query.
+ * Search one project's items and comments in a single query.
  *
  * **Ranking and snippets are separated on purpose.** The inner select matches and ranks over the GIN indexes
  * and is cut to `limit`; only then does the outer select call `ts_headline`, which is the expensive part
@@ -248,7 +255,7 @@ export async function search(
   const prefix = options.prefix === true;
   const headline = options.bracketed === true ? BRACKETED_OPTIONS : HEADLINE_OPTIONS;
   // An empty query matches nothing, and `websearch_to_tsquery` would agree - but it would still cost a scan of
-  // four tables to say so, and callers do send one (a cleared search box, an agent building a query from a
+  // both tables to say so, and callers do send one (a cleared search box, an agent building a query from a
   // field that turned out to be blank).
   if (query.trim() === "") return { hits: [], relaxed: false };
 

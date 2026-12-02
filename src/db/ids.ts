@@ -34,7 +34,10 @@ export const uuidv7 = (atMillis?: number): string => (atMillis === undefined ? v
  */
 export const timestamp = (at: Date = new Date()): string => at.toISOString();
 
-/** Width of one numeric segment in a `sort_path`. Six digits is far past any plausible item count. */
+/**
+ * Width of one numeric segment in a `sort_path`. Six digits is far past any plausible item count. Migration 0018
+ * writes sort paths in SQL and pads to this width by hand, so the two change together.
+ */
 const SEGMENT_WIDTH = 6;
 
 /**

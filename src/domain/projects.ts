@@ -115,7 +115,7 @@ export async function createProject(db: Database, input: NewProject, actor: Acto
 }
 
 /**
- * Create a project and seed its default `protocol` section. This is the path a user or agent takes when
+ * Create a project and seed its default protocol, a context item. This is the path a user or agent takes when
  * creating a project through the tool, so a fresh project is never blank - it opens already knowing how to run
  * a session and to edit itself through the tools. Kept separate from `createProject` (a pure single-mutation
  * primitive) and composed from two `mutate` calls, per the one-event-per-mutation rule; the primitive stays

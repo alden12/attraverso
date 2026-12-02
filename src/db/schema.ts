@@ -420,8 +420,9 @@ export const layoutPositions = pgTable(
  * second table holding what they share. Text with no pointer is the agent's own reasoning, and has no row.
  *
  * - **The owner is an item**, by foreign key, so deleting it cascades its references away. A context section could
- *   own them too until sections became context items (`CTX-19.2`), and migration 0018 moved those onto the items. Repeated on each of a reference's rows, and kept to one owner per key by the trigger rather
- *   than an index, since several rows share a key.
+ *   own them too until sections became context items (`CTX-19.2`), and migration 0018 moved those onto the items.
+ *   Repeated on each of a reference's rows, and kept to one owner per key by the trigger rather than an index,
+ *   since several rows share a key.
  * - **`quoted_text` is the text this source vouched for when it was added**: a record of a moment, like an event
  *   payload, never kept in sync, and how "text changed since" is told without storing a flag.
  * - **`source` is an open vocabulary**, like every other one here (`user`, `test`, `search`, `docs` today), validated

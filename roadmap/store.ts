@@ -186,9 +186,9 @@ export async function fetchItem(projectKey: string, ref: string, signal?: AbortS
 /** One search hit (`VIEW-25`), as `/api/search` returns it: the domain's `SearchHit`, minus what nothing here reads. */
 export interface SearchHit {
   source: "item" | "comment";
-  /** The item's ref, for an item or a comment about one. Null for a context section. */
+  /** The item's ref, for an item or a comment about one. Null for a comment on the project itself. */
   ref: string | null;
-  /** For a context section, its heading. */
+  /** The item's ref, or the comment's id. */
   id: string;
   title: string | null;
   /** The matching passage, with matched words between `**`. */
