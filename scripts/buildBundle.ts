@@ -19,6 +19,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BUNDLE_TOOLS } from "./bundleTools";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const standalone = join(repoRoot, "standalone");
@@ -65,7 +66,7 @@ async function main(): Promise<void> {
         required: false,
       },
     },
-    tools: TOOLS,
+    tools: BUNDLE_TOOLS,
     compatibility: { platforms: ["darwin", "win32"] },
   };
 
@@ -78,26 +79,6 @@ async function main(): Promise<void> {
     if (result.status !== 0) throw new Error(`mcpb ${args[0]} failed`);
   }
 }
-
-/** Declared for the install dialog, which lists them so a user can see what they are granting before they
- *  agree. Kept in sync by hand: the manifest is metadata, and the server still registers its own tools. */
-const TOOLS = [
-  { name: "get_project", description: "Read a project at a glance: direction, protocol, open items and section headings." },
-  { name: "create_project", description: "Create a project." },
-  { name: "list_projects", description: "List all projects." },
-  { name: "set_direction", description: "Set or revise a project's running direction." },
-  { name: "create_item", description: "Create an item." },
-  { name: "list_items", description: "List items, optionally filtered." },
-  { name: "get_item", description: "Read one item in full, with its comments." },
-  { name: "edit_item", description: "Revise an item's title or body." },
-  { name: "set_status", description: "Change an item's status." },
-  { name: "rename_items", description: "Move items to another area, renumber or re-nest them, keeping their history." },
-  { name: "add_comment", description: "Add a short remark to an item as work happens." },
-  { name: "list_comments", description: "Read comments back, newest first." },
-  { name: "edit_comment", description: "Revise a comment." },
-  { name: "delete_comment", description: "Remove a comment." },
-  { name: "open_viewer", description: "Start the roadmap graph viewer and return a URL that opens on a project's graph." },
-];
 
 main().catch((error: unknown) => {
   process.stderr.write(`build:bundle failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`);
