@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoadmapItem } from "../scripts/tickets";
-import { areaColours, buildGraph, filteredOut, memoryOf, titleLines, type LayoutMemory } from "./graph";
+import { areaColours, buildEdges, buildGraph, filteredOut, memoryOf, titleLines, type LayoutMemory } from "./graph";
 
 const item = (id: string, deps: string[] = []): RoadmapItem => {
   const parent = id.includes(".") ? id.slice(0, id.lastIndexOf(".")) : null;
@@ -133,5 +133,41 @@ describe("a filtered view closes up around far boxes", () => {
   it("lets TOP pass SIDE in a filtered view, which it is nowhere near", () => {
     const { side, top } = xOf("neighbours");
     expect(top).toBeLessThan(side);
+  });
+});
+
+describe("mention edges (CTX-18.1)", () => {
+  const mentioning = (id: string, mentions: string[], deps: string[] = []): RoadmapItem => ({ ...item(id, deps), mentions });
+  // A-1 mentions B-1 and depends on B-2, which it also mentions; A-2 mentions B-1 too, and B-1 mentions A-2 back,
+  // which runs B to A as the dependency does.
+  const items = [mentioning("A-1", ["B-1", "B-2"], ["B-2"]), mentioning("A-2", ["B-1"]), mentioning("B-1", ["A-2"]), item("B-2")];
+  const edges = (options: { selected?: string; collapsed?: string[]; show?: boolean } = {}) =>
+    buildEdges(items, {}, "area", options.selected ?? null, null, null, new Set(), new Set(options.collapsed ?? []), options.show ?? false);
+  const shown = (list: ReturnType<typeof edges>) => list.filter((edge) => !edge.hidden).map((edge) => edge.id).sort();
+
+  it("draws one from the item to what it names, hidden until asked for", () => {
+    expect(edges().filter((edge) => edge.id.includes("~>")).map((edge) => edge.id).sort()).toEqual(["A-1~>B-1", "A-2~>B-1", "B-1~>A-2"]);
+    expect(shown(edges())).toEqual(["B-2->A-1"]);
+    expect(shown(edges({ show: true }))).toEqual(["A-1~>B-1", "A-2~>B-1", "B-1~>A-2", "B-2->A-1"]);
+  });
+
+  it("lights the ones at either end of a selection, toggle off", () => {
+    expect(shown(edges({ selected: "A-1" }))).toEqual(["A-1~>B-1", "B-2->A-1"]);
+    expect(shown(edges({ selected: "B-1" }))).toEqual(["A-1~>B-1", "A-2~>B-1", "B-1~>A-2", "B-2->A-1"]);
+  });
+
+  it("draws none where a dependency already joins the pair", () => {
+    expect(edges({ show: true }).map((edge) => edge.id)).not.toContain("A-1~>B-2");
+  });
+
+  it("keeps them out of a collapsed area's dependency count, and merges them apart", () => {
+    const merged = edges({ collapsed: ["A", "B"] });
+    const deps = merged.find((edge) => edge.id === "area:B->area:A")!;
+    expect(deps.label).toBeUndefined(); // the one dependency, not it and B-1's hidden mention of A-2
+    expect(deps.hidden).toBe(false);
+    const mentions = merged.find((edge) => edge.id === "area:A~>area:B")!;
+    expect([mentions.hidden, mentions.label]).toEqual([true, "2"]);
+    expect(merged.find((edge) => edge.id === "area:B~>area:A")?.hidden).toBe(true);
+    expect(edges({ collapsed: ["A", "B"], show: true }).find((edge) => edge.id === "area:A~>area:B")?.hidden).toBe(false);
   });
 });

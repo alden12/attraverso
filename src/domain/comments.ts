@@ -138,8 +138,10 @@ export interface AddComment {
 /** A written comment, and what its item mentions now (`CTX-18.1`): a comment's mentions are its item's. */
 export type WrittenComment = Comment & { linked?: Mentions };
 
-/** Recompute the mentions of the item a comment is on; a legacy project-level comment has none to change. */
-const relink = async (tx: Tx, itemId: string | null): Promise<{ linked?: Mentions }> => (itemId === null ? {} : { linked: await setMentions(tx, itemId) });
+/** Recompute the mentions of the item a comment is on; a legacy project-level comment has none to change. Its
+ *  unknown refs are only the ones `body` names, and a deleted comment names none that still stand. */
+const relink = async (tx: Tx, itemId: string | null, body: string): Promise<{ linked?: Mentions }> =>
+  itemId === null ? {} : { linked: await setMentions(tx, itemId, body) };
 
 export async function addComment(db: Database, input: AddComment, actor: Actor): Promise<WrittenComment> {
   const audience = input.audience ?? "user";
@@ -155,7 +157,7 @@ export async function addComment(db: Database, input: AddComment, actor: Actor):
     const comment = one(
       await tx.insert(comments).values({ projectId: input.projectId, itemId: input.itemId ?? null, body, audience, actor }).returning(),
     );
-    return { result: { ...comment, ...(await relink(tx, comment.itemId)) }, event: { projectId: input.projectId, entityType: "comment", entityId: comment.id, kind: "created", after: comment } };
+    return { result: { ...comment, ...(await relink(tx, comment.itemId, comment.body)) }, event: { projectId: input.projectId, entityType: "comment", entityId: comment.id, kind: "created", after: comment } };
   });
 }
 
@@ -202,7 +204,7 @@ export async function editComment(db: Database, projectId: OwnedProjectId, idPre
   if (trimmed.length > MAX_BODY) throw tooLong(trimmed, before.itemId);
   return mutate(db, actor, async (tx) => {
     const after = one(await tx.update(comments).set({ body: trimmed }).where(eq(comments.id, before.id)).returning());
-    return { result: { ...after, ...(await relink(tx, after.itemId)) }, event: { projectId, entityType: "comment", entityId: after.id, kind: "updated", before, after } };
+    return { result: { ...after, ...(await relink(tx, after.itemId, after.body)) }, event: { projectId, entityType: "comment", entityId: after.id, kind: "updated", before, after } };
   });
 }
 
@@ -212,7 +214,7 @@ export async function deleteComment(db: Database, projectId: OwnedProjectId, idP
   const before = await resolveComment(db, projectId, idPrefix);
   return mutate(db, actor, async (tx) => {
     await tx.delete(comments).where(eq(comments.id, before.id));
-    return { result: { ...before, ...(await relink(tx, before.itemId)) }, event: { projectId, entityType: "comment", entityId: before.id, kind: "deleted", before } };
+    return { result: { ...before, ...(await relink(tx, before.itemId, "")) }, event: { projectId, entityType: "comment", entityId: before.id, kind: "deleted", before } };
   });
 }
 

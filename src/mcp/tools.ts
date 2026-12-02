@@ -252,8 +252,9 @@ function fmtRenamed(result: Renamed): string {
 
 /**
  * What a write linked (`CTX-18.1`), for its reply. An item's write lists everything its text now mentions, so the
- * writer sees the links it made; a comment's lists only refs that matched nothing, since the rest are its item's
- * links and were there before. A ref matching nothing is most likely a typo, so it is named rather than dropped quietly.
+ * writer sees the links it made; a comment's lists only the refs it named that matched nothing, since the rest are
+ * its item's links and were there before, and its item's own bad refs are not the comment's to answer for. A ref
+ * matching nothing is most likely a typo, so it is named rather than dropped quietly.
  */
 function fmtLinked(linked: Mentions | undefined, all: boolean): string {
   if (linked === undefined) return "";

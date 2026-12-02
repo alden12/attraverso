@@ -1153,22 +1153,26 @@ export function buildEdges(
       }),
   );
 
-  return [...aggregate([...withinPlan, ...mentionEdges], endOf, collapsed.size > 0), ...ghostEdges.filter((edge, index, all) => all.findIndex((other) => other.source === edge.source && other.target === edge.target) === index)];
+  // Merged apart, so a summary line's count is of one kind: mixed in, the hidden mentions between two collapsed areas
+  // would swell the number on the dependency line with the toggle off.
+  const any = collapsed.size > 0;
+  return [...aggregate(withinPlan, endOf, any), ...aggregate(mentionEdges, endOf, any, "~>"), ...ghostEdges.filter((edge, index, all) => all.findIndex((other) => other.source === edge.source && other.target === edge.target) === index)];
 }
 
 /**
  * Reroute edges into collapsed areas onto their summary boxes, merging the ones that now join the same two nodes
  * so a collapsed area is one line per neighbour rather than a hairball hub (`VIEW-34`'s first open question). A
  * merged line is hidden only when every edge in it would be, lit when any is, and labelled with how many it holds.
- * An edge inside one collapsed area joins the box to itself and is dropped.
+ * An edge inside one collapsed area joins the box to itself and is dropped. `arrow` joins the ends in a merged id, so
+ * each kind of edge merged in its own call keeps ids apart from the other's.
  */
-function aggregate(edges: Edge[], endOf: (id: string) => string, any: boolean): Edge[] {
+function aggregate(edges: Edge[], endOf: (id: string) => string, any: boolean, arrow = "->"): Edge[] {
   if (!any) return edges;
   const merged = new Map<string, { edge: Edge; count: number; allHidden: boolean }>();
   for (const edge of edges) {
     const [source, target] = [endOf(edge.source), endOf(edge.target)];
     if (source === target) continue;
-    const key = `${source}->${target}`;
+    const key = `${source}${arrow}${target}`;
     const lit = (edge.style?.opacity ?? 0) === 1;
     const existing = merged.get(key);
     if (existing === undefined) {

@@ -34,8 +34,12 @@ export interface Mentions {
  *
  * Only a live item is linked: deleting one removes the edges into it, so linking to it here would make the same
  * text produce different edges depending on when it was written. A mention of the item itself is not a link.
+ *
+ * `about` narrows what `unknown` reports to the refs that text names, for a comment's write: the edges are the
+ * whole item's, but a body holding one bad ref would otherwise have every comment on it repeat that ref as though
+ * the comment had named it.
  */
-export async function setMentions(tx: Tx, itemId: string): Promise<Mentions> {
+export async function setMentions(tx: Tx, itemId: string, about?: string): Promise<Mentions> {
   const item = (await tx.select({ id: items.id, ref: items.ref, projectId: items.projectId, title: items.title, body: items.body }).from(items).where(eq(items.id, itemId)))[0];
   if (item === undefined) return { mentions: [], unknown: [] };
   const self = (await tx.select({ key: projects.key, ownerId: projects.ownerId }).from(projects).where(eq(projects.id, item.projectId)))[0]!;
@@ -83,7 +87,9 @@ export async function setMentions(tx: Tx, itemId: string): Promise<Mentions> {
       .insert(scopedDependencies)
       .values(scoped.map((target) => ({ itemId: item.id, targetProject: target.project, targetRef: target.ref, kind: "mentions" as const, createdAt: now })));
   }
-  return { mentions: await dependencyRefs(tx, item.id, "mentions"), unknown: unknown.sort() };
+  // Written as `unknown` writes them, a ref in this project bare however it was spelled.
+  const named = about === undefined ? undefined : new Set(mentionedRefs(about).map((m) => ((m.project ?? self.key) === self.key ? m.ref : `${m.project}:${m.ref}`)));
+  return { mentions: await dependencyRefs(tx, item.id, "mentions"), unknown: unknown.filter((ref) => named?.has(ref) ?? true).sort() };
 }
 
 /**

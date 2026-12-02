@@ -287,7 +287,9 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
         .set({ targetRef: to })
         .where(and(eq(scopedDependencies.targetProject, self.key), eq(scopedDependencies.targetRef, from), inArray(scopedDependencies.itemId, owned)))
         .returning({ itemId: scopedDependencies.itemId, kind: scopedDependencies.kind });
-      // A mention's edge moves with it here, and its text is rewritten with the other mentions.
+      // A mention's edge moves here too, but not its text: these edges belong to other projects, whose prose a rename
+      // does not rewrite yet (`MCP-31.1`), so the edge says the new ref while the text still names the old one until
+      // that item's text is next written. Only a dependency's move is logged, since a mention's is derived from text.
       const retargeted = moved.filter((row) => row.kind === "depends");
       if (retargeted.length === 0) continue;
       const owners = await tx.select({ id: items.id, projectId: items.projectId }).from(items).where(inArray(items.id, retargeted.map((row) => row.itemId)));

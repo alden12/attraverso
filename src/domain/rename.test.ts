@@ -224,6 +224,32 @@ describe("renaming refs", () => {
     await close();
   });
 
+  it("moves another project's mention of a moved ref without logging it as a dependency, and leaves its text", async () => {
+    const { db, ownerId, close, p } = await board();
+    const cloud = await createProject(db, { key: "cloud", name: "Cloud", type: "software", ownerId }, ACTOR);
+    const ops = await createItem(db, { projectId: cloud.id, area: "OPS", title: "deploy", body: "Needs apm:MCP-2.1 and apm:MCP-1." }, ACTOR);
+    expect(ops.linked?.mentions).toEqual(["apm:MCP-1", "apm:MCP-2.1"]);
+    const result = await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }] }, ACTOR);
+    expect(result.scopedEdges).toBe(0); // counts the dependencies it retargeted, and a mention is none
+    expect(await dependencyRefs(db, ops.id, "mentions")).toEqual(["apm:MCP-1", "apm:TOOL-1.1"]);
+    expect(await dependencyRefs(db, ops.id)).toEqual([]);
+    expect(await db.select().from(events).where(eq(events.kind, "dependency-retargeted"))).toEqual([]);
+    // Another project's prose is not rewritten yet (MCP-31.1).
+    expect((await getItem(db, cloud.id, "OPS-1"))?.body).toBe("Needs apm:MCP-2.1 and apm:MCP-1.");
+    await close();
+  });
+
+  it("nests an item under one it mentions, or one that mentions it: a mention is not a dependency", async () => {
+    const { db, close, p } = await board();
+    await editItem(db, { projectId: p.id, ref: "MCP-1", body: "Serves DATA-1." }, ACTOR);
+    await editItem(db, { projectId: p.id, ref: "DATA-1", body: "Read by MCP-1, and MCP-2.1 is its dependency." }, ACTOR);
+    // DATA-1 under MCP-1, which mentions it and which it mentions; the dependency on MCP-2.1 still refuses one there.
+    await renameItems(db, { projectId: p.id, renames: [{ from: "DATA-1", to: "MCP-1.1" }] }, ACTOR);
+    expect(await refs(db, p.id)).toContain("MCP-1.1:schema");
+    await expect(renameItems(db, { projectId: p.id, renames: [{ from: "MCP-1.1", to: "MCP-2.1.1" }] }, ACTOR)).rejects.toThrow(/would be related by nesting/);
+    await close();
+  });
+
   it("keeps a place on the map through a renumber, drops it on a change of container, and keeps descendants'", async () => {
     const { db, close, p } = await board();
     await setLayout(db, p.id, { "area:MCP": { x: 0, y: 0 }, "MCP-1": { x: 10, y: 20 }, "MCP-2": { x: 200, y: 20 }, "MCP-2.1": { x: 5, y: 5 } }, ACTOR);
