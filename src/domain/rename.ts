@@ -97,6 +97,26 @@ export function rewriteRefs(text: string, map: ReadonlyMap<string, string>): { t
   return { text: out, times };
 }
 
+/** A ref mentioned in some prose: `project` is the key when it was written `apm:MCP-3`, which names another project. */
+export interface MentionedRef {
+  project: string | null;
+  ref: string;
+}
+
+/**
+ * Every ref-shaped mention in `text`, by the boundaries `rewriteRefs` uses, so what counts as a link (`CTX-18.1`) and
+ * what a rename rewrites cannot differ. Ref-shaped is all it can know: `ISO-8601` looks like a ref, so a caller keeps
+ * only the mentions that name an item. A key prefix (`apm:`, `pr-reviewer:`) is read as naming that project.
+ */
+export function mentionedRefs(text: string): MentionedRef[] {
+  const found = new Map<string, MentionedRef>();
+  for (const match of text.matchAll(/(?<![\w\-.:])(?:([a-z][a-z0-9-]*):)?([A-Za-z][A-Za-z0-9]*-\d+(?:\.\d+)*)(?![\w]|\.\d)/g)) {
+    const mention = { project: match[1] ?? null, ref: match[2]! };
+    found.set(`${mention.project ?? ""}:${mention.ref}`, mention);
+  }
+  return [...found.values()];
+}
+
 export async function renameItems(db: Database, input: RenameInput, actor: Actor): Promise<Renamed> {
   const renames = input.renames.map(({ from, to }) => ({ from: from.trim(), to: to.trim() }));
   if (renames.length === 0) throw new Error("nothing to rename: give at least one { from, to }");

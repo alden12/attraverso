@@ -24,6 +24,7 @@ import { expandPointers, liveSources, SOURCE_KINDS } from "../domain/references"
 import { fmtReferenceChanges, fmtSourcesWritten } from "./referenceReplies";
 import { codeDrift } from "./codeDrift";
 import { renameItems, renamedTo, type Renamed } from "../domain/rename";
+import { itemLinks, LINKS_SHOWN, type ItemLinks, type Link } from "../domain/links";
 import { resumeProject, type ContextPack, type PackBoard } from "../domain/memory";
 import { setNext, type NextItem } from "../domain/next";
 import { listAreas, MAX_AREA_DESCRIPTION, MAX_AREA_NAME, setArea, type AreaSummary } from "../domain/areas";
@@ -250,7 +251,7 @@ function fmtRenamed(result: Renamed): string {
 
 /** One item in full: the header line, its dependencies, then its body (the prose the viewer's detail pane
  *  shows). The parent is not printed separately - a dotted ref already names it (`MCP-3.1` -> `MCP-3`). */
-function fmtItemDetail(detail: ItemDetail): string {
+function fmtItemDetail(detail: ItemDetail, links?: ItemLinks): string {
   const lines = [fmtItem(detail.item)];
   // A deleted item still resolves by ref on purpose: a body or comment that mentions it should read as
   // "deleted", not as a broken reference. Say so at the top, or the rest of the reply looks live.
@@ -264,6 +265,19 @@ function fmtItemDetail(detail: ItemDetail): string {
   if (detail.comments.length > 0) {
     lines.push("", "## Comments");
     for (const n of detail.comments) lines.push(`- ${fmtComment(n)}`);
+  }
+  // Last, as the way onward (`CTX-18.1`): what this item points at, and what points at it, newest first. A LOG item
+  // in the second list is a session that worked on this one.
+  if (links !== undefined && links.out.length + links.in.length > 0) {
+    lines.push("", "## Links");
+    const fmtLinks = (heading: string, list: Link[], more: number) => {
+      if (list.length === 0) return;
+      lines.push(heading);
+      for (const link of list) lines.push(`- ${fmtItem(link)} (${link.how.join(", ")}, ${link.at.slice(0, 10)})`);
+      if (more > 0) lines.push(`- and ${more} older: get_item with links: "all" lists them`);
+    };
+    fmtLinks("To:", links.out, links.moreOut);
+    fmtLinks("From:", links.in, links.moreIn);
   }
   return lines.join("\n");
 }
@@ -892,14 +906,16 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
       annotations: READ,
       description:
         "Read one item in full by its ref: status, title, dependencies, its body (the prose the viewer's detail pane shows), and any comments recorded against it. Use list_items to find the ref. " +
-        "A claim followed by [ref key: ...] has sources, named with their dates; \"text changed since\" means the claim was edited after its source vouched for it.",
+        "A claim followed by [ref key: ...] has sources, named with their dates; \"text changed since\" means the claim was edited after its source vouched for it. " +
+        "Ends with its links, newest first: the items it depends on or mentions, and those that depend on it or mention it (a LOG item there is a session that worked on it).",
       inputSchema: {
         project: z.string(),
         ref: z.string(),
         references: z.enum(["full"]).describe('"full" includes every source\'s detail in full; otherwise a code location always shows, a quote up to about 100 characters, and other details only when short.').optional(),
+        links: z.enum(["all"]).describe(`"all" lists every link; otherwise the newest ${LINKS_SHOWN} each way, and a count of the rest.`).optional(),
       },
     },
-    async ({ project, ref, references }): Promise<CallToolResult> =>
+    async ({ project, ref, references, links }): Promise<CallToolResult> =>
       guarded(async () => {
         const p = await resolveProject(db, caller, project);
         const found = await getItemDetail(db, p.id, ref);
@@ -918,7 +934,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         //
         // The board case that prompted the report is `list_items`, which is a list of records and carries the
         // schema instead. That is the line: **structure for a list of records, prose for a document.**
-        return text(fmtItemDetail(detail));
+        return text(fmtItemDetail(detail, await itemLinks(db, caller.ownerId, p, found.item, links === "all" ? Infinity : LINKS_SHOWN)));
       }),
   );
 
