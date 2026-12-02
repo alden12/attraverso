@@ -84,13 +84,6 @@ describe("not-found errors answer the question", () => {
     expect(said(await tools.get("add_comment")!({ project: "apm", comment: "hm", ref: "MCP-9" }))).toContain("Available:");
   });
 
-  it("names the context headings, which are free text and the easiest thing to half-remember", async () => {
-    const result = await tools.get("get_context")!({ project: "apm", heading: "storage" });
-    expect(result.isError).toBe(true);
-    expect(said(result)).toContain('no context item "storage" in apm');
-    expect(said(result)).toContain("The storage model");
-  });
-
   it("still succeeds on the happy path", async () => {
     expect(said(await tools.get("get_item")!({ project: "apm", ref: "MCP-1" }))).toContain("the stdio server");
     expect((await tools.get("set_status")!({ project: "apm", ref: "MCP-1", status: "done" })).isError).toBeUndefined();
@@ -236,16 +229,6 @@ describe("replies that state derived state (MCP-20, MCP-21, CTX-11)", () => {
     }
   });
 
-  it("writes a context item by title, says its ref, and says placement is ignored now (CTX-19.2)", async () => {
-    // Context sections became items: order is the refs', and an item moves with rename_items, so `after` is
-    // accepted from older conversations and said to do nothing rather than silently dropped.
-    const reply = said(await tools.get("set_context")!({ project: "apm", heading: "Goal", content: "g", after: "" }));
-    expect(reply).toContain('set context item ABOUT-4 "Goal"');
-    expect(reply).toContain("`after` is ignored now");
-    const revised = said(await tools.get("set_context")!({ project: "apm", heading: "Licensing", content: "l2" }));
-    expect(revised).toContain('set context item ABOUT-3 "Licensing"');
-    expect(revised).not.toContain("ignored");
-  });
 });
 
 describe("a refused save is a failed tool call (IMP-13)", () => {
@@ -509,7 +492,7 @@ describe("list_comments returns records (MCP-26)", () => {
 });
 
 /**
- * `get_project` as a composition (`CTX-4`): the protocol section plus `list_items` plus `list_context` plus
+ * `get_project` as a composition (`CTX-4`): the protocol plus `list_items` plus the context items' titles plus
  * the project header. The thing worth testing is that it renders them the *same way* those tools do - two
  * renderings of one row is how they drift apart.
  */
@@ -529,13 +512,10 @@ describe("get_project is an index, not the plan (CTX-4)", () => {
       .slice(1)
       .filter((line) => !line.includes("[context]"));
     expect(pack).toContain(board.join("\n"));
-    // Context items as list_context names them; the pack's table of contents omits the protocol, which it
-    // already carried in full. Same form, one deliberate subtraction.
-    const headings = said(await tools.get("list_context")!({ project: "apm" }))
-      .split("\n")
-      .filter((line) => !line.startsWith("- ABOUT-1 "))
-      .join("\n");
-    expect(pack).toContain(headings);
+    // The other context items as a tree of refs and titles; the protocol is left out of it, since the pack already
+    // carried it in full.
+    expect(pack).toContain("## Context\n- ABOUT-2 The storage model");
+    expect(pack).not.toContain("- ABOUT-1 ");
     // The protocol in full, under its title and ref, because CTX-9 makes it read-every-session.
     expect(pack).toContain("## Protocol: How to work on this project (ABOUT-1)");
     expect(pack).toContain(DEFAULT_PROTOCOL.content.slice(0, 80));
@@ -848,7 +828,7 @@ describe("server instructions orient a caller before any tool call", () => {
     expect(INSTRUCTIONS).toContain("search_plan");
     // Not a tool inventory: the client already has every name, description and input schema, so restating
     // them would spend always-on context on something already supplied.
-    for (const tool of ["list_items", "edit_item", "set_status", "list_context", "delete_comment"]) {
+    for (const tool of ["list_items", "edit_item", "set_status", "create_item", "delete_comment"]) {
       expect(INSTRUCTIONS).not.toContain(tool);
     }
     // Always-on context, so a budget rather than a preference. Roughly 250 tokens.

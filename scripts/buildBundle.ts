@@ -96,10 +96,6 @@ const TOOLS = [
   { name: "list_comments", description: "Read comments back, newest first." },
   { name: "edit_comment", description: "Revise a comment." },
   { name: "delete_comment", description: "Remove a comment." },
-  { name: "list_context", description: "List the project's context items (older conversations; list_items does this now)." },
-  { name: "get_context", description: "Read one context item by title (older conversations; get_item does this now)." },
-  { name: "set_context", description: "Write a context item by title (older conversations; create_item and edit_item do this now)." },
-  { name: "delete_context", description: "Delete a context item by title (older conversations; delete_item does this now)." },
   { name: "open_viewer", description: "Start the roadmap graph viewer and return a URL that opens on a project's graph." },
 ];
 

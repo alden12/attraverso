@@ -2,7 +2,7 @@
  * Whether the code a `code` source pinned has changed since (`CTX-13`): the lines at the pinned commit against the
  * same lines of the file as it is now.
  *
- * **Only where it is cheap and possible, and only when one item is read** (a context item included) - `get_item`, `get_context`
+ * **Only where it is cheap and possible, and only when one item is read** (a context item included) - `get_item`
  * and the pane opening an item; never a listing, a search or `get_project`, and at most `MAX_CODE_CHECKS` a read. The pinned lines are fetched for every
  * source in one `git cat-file --batch` process a repo (measured 2026-11-15: about 0.25 ms a file batched, 2 ms spawning git
  * per file), so a read with a few code references pays a few milliseconds. A host with no checkout - the hosted

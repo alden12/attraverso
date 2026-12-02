@@ -7,9 +7,9 @@ import { eq } from "drizzle-orm";
 import { freshDb } from "../db/testing";
 import { events, comments } from "../db/schema";
 import { createProject, setDirection } from "./projects";
-import { createItem, setStatus } from "./items";
+import { createItem, deleteItem, setStatus } from "./items";
 import { setNext } from "./next";
-import { deleteSection, getSection, listSections, setSection, PROTOCOL_HEADING } from "./context";
+import { getSection, listSections, setSection, PROTOCOL_HEADING } from "./context";
 import { addComment, deleteComment, editComment, listComments, MAX_BODY, shortCommentId } from "./comments";
 import { FULL_BOARD_LIMIT, resumeProject } from "./memory";
 
@@ -58,19 +58,6 @@ describe("context items through the section interface (CTX-19.2)", () => {
     await close();
   });
 
-  it("deletes a section by heading, logs it, and rejects an unknown heading", async () => {
-    const { db, ownerId, close } = await freshDb();
-    const p = await project(db, ownerId);
-    await setSection(db, { projectId: p.id, heading: "Scratch", content: "temporary" }, ACTOR);
-    const removed = await deleteSection(db, p.id, "Scratch", ACTOR);
-    expect(removed.heading).toBe("Scratch");
-    expect(await listSections(db, p.id)).toHaveLength(0);
-    await expect(deleteSection(db, p.id, "Nope", ACTOR)).rejects.toThrow(/no context item/);
-    const kinds = (await db.select().from(events).where(eq(events.entityType, "item"))).map((e) => e.kind);
-    expect(kinds).toEqual(["created", "deleted"]); // the failed delete logged nothing
-    await close();
-  });
-
   it("refuses a title two context items share, naming both, rather than picking one", async () => {
     const { db, ownerId, close } = await freshDb();
     const p = await project(db, ownerId);
@@ -85,7 +72,7 @@ describe("context items through the section interface (CTX-19.2)", () => {
     const p = await project(db, ownerId);
     await setSection(db, { projectId: p.id, heading: PROTOCOL_HEADING, content: "open with get_project" }, ACTOR);
     expect(await getSection(db, p.id, PROTOCOL_HEADING)).toMatchObject({ ref: "ABOUT-1", heading: "Protocol: How to work on this project" });
-    await expect(deleteSection(db, p.id, PROTOCOL_HEADING, ACTOR)).rejects.toThrow(/protocol, which can't be deleted/);
+    await expect(deleteItem(db, { projectId: p.id, ref: "ABOUT-1" }, ACTOR)).rejects.toThrow(/protocol, which can't be deleted/);
     await close();
   });
 

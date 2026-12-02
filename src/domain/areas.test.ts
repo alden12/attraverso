@@ -96,7 +96,7 @@ describe("setArea (PROJ-3)", () => {
     await close();
   });
 
-  it("refuses a key that is not a prefix, an empty or overlong name, and a description past the cap, naming set_context", async () => {
+  it("refuses a key that is not a prefix, an empty or overlong name, and a description past the cap, naming where a longer account goes", async () => {
     const { db, ownerId, close } = await freshDb();
     const p = await project(db, ownerId);
     await expect(setArea(db, p.id, { key: "VIEW-1", name: "x" }, ACTOR)).rejects.toThrow(/not an area key/);

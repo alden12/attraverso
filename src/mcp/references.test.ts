@@ -207,10 +207,10 @@ describe("source references through the tools (CTX-13)", () => {
     expect(said(bad)).toContain("write path:line or path:from-to, optionally :column, then @commit");
   });
 
-  it("does the same for context sections", async () => {
-    await call("set_context", { heading: "Hosting", content: "One region only [ref reg1].", sources: { reg1: { source: "docs", detail: "infra/region.tf" } } });
-    expect(said(await call("get_context", { heading: "Hosting" }))).toMatch(new RegExp(`One region only \\[ref reg1: docs ${DAY} infra/region\\.tf\\]`));
-    const reply = said(await call("set_context", { heading: "Hosting", content: "Two regions [ref reg1]." }));
+  it("does the same for a context item, which is an item like any other", async () => {
+    await call("create_item", { area: "OPS", title: "Hosting", status: "context", body: "One region only [ref reg1].", sources: { reg1: { source: "docs", detail: "infra/region.tf" } } });
+    expect(said(await call("get_item", { ref: "OPS-2" }))).toMatch(new RegExp(`One region only \\[ref reg1: docs ${DAY} infra/region\\.tf\\]`));
+    const reply = said(await call("edit_item", { ref: "OPS-2", body: "Two regions [ref reg1]." }));
     expect(reply).toContain('"One region only" -> "Two regions"');
   });
 

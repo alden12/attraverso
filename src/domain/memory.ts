@@ -1,8 +1,8 @@
 /**
  * `resumeProject` assembles what a returning session opens with (MCP-8): one read, deliberately small.
  *
- * **It is a composition, not a bespoke assembly (CTX-4).** What it returns is the protocol section plus
- * `list_tickets` plus `list_context` plus the project header, and that is the whole design. Two things follow
+ * **It is a composition, not a bespoke assembly (CTX-4).** What it returns is the protocol plus `list_tickets` plus
+ * the context items' titles plus the project header, and that is the whole design. Two things follow
  * from saying it that way rather than hand-picking fields:
  *
  * - **One formatter per thing.** The pack used to render sections, items and comments its own way while each
@@ -14,7 +14,7 @@
  * **The pack is an index, not content.** Measured 2026-09-01 it was 55kB: 28kB of comments selected by
  * recency alone, 21kB of context sections carried in full, and 6kB of ticket titles for 122 items. The titles
  * were by far the best value per byte and the only part that is genuinely a board. So sections are now
- * *named* and opened on demand with `get_context` (exactly the pattern tickets already used - titles in the
+ * *named* and opened on demand (now with `get_item`, since `CTX-19.2` made them items: the pattern tickets used - titles in the
  * pack, bodies on demand), comments are dropped entirely, and only `protocol` is carried in full because
  * `CTX-9` makes it read-every-session by design.
  *

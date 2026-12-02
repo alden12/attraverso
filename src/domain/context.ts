@@ -4,11 +4,11 @@
  * table of their own; they are now items with status `context` (`CTX-19.1`), so they have a ref to link to, nest,
  * take comments and dependencies, draw on the graph and are found by search with everything else.
  *
- * **This module is the old section interface, kept over items**, because three callers outlive the change: the four
- * context tools (until `CTX-19.3` removes them, a release after Claude Desktop conversations have restarted onto the
- * item tools), the published library's `getSection`/`setSection`, and through it the reviewer, which reads its review
- * rules and reading preferences by heading from whatever release of core it is installed beside. A heading is now a
- * context item's title:
+ * **This module is the old section interface, kept over items**, because two callers outlive the change: the published
+ * library's `getSection`/`setSection`, and through it the reviewer, which reads its review rules and reading
+ * preferences by heading from whatever release of core it is installed beside; and `get_project`'s context pack, which
+ * lists the context items through `listSections`. The four context tools that also used it went with `CTX-19.3`, in
+ * favour of the item tools. A heading is now a context item's title:
  *
  * - **Reading by title refuses an ambiguous one** rather than picking: titles are not unique the way headings were,
  *   and returning the wrong item's prose would be worse than an error naming both. A ref works too, and writing to
@@ -28,7 +28,7 @@ import { isRef } from "../../scripts/tickets";
 import { CONTEXT_AREA, PROTOCOL_HEADING, PROTOCOL_TITLE } from "../serialise/contextItems";
 import type { OwnedProjectId } from "./owned";
 import { mutate, type Actor } from "./events";
-import { createItem, deleteItem, editItem, insertItem, type CreatedItem, type Item, type NewItem } from "./items";
+import { createItem, editItem, insertItem, type CreatedItem, type Item, type NewItem } from "./items";
 import type { AddedSource, ReferenceChange, SourcesInput } from "./references";
 
 export { CONTEXT_AREA, PROTOCOL_HEADING, PROTOCOL_TITLE };
@@ -113,7 +113,7 @@ export async function setSection(db: Database, input: SetSection, actor: Actor):
   // A ref names an item that exists, so one that resolves to nothing is a mistake (a ticket's ref, a typo, a context
   // item renamed since it was read), never a title: creating `ABOUT-n` titled "MCP-3" would answer it with a
   // duplicate and a success message.
-  if (isRef(input.heading)) throw new Error(`no context item ${input.heading}: set_context edits a context item by its ref, and creates one only by title`);
+  if (isRef(input.heading)) throw new Error(`no context item ${input.heading}: a context item is written by its ref only when it exists, and created only by title`);
   const fields = { projectId: input.projectId, area: CONTEXT_AREA, body: input.content, status: "context", sources: input.sources };
   const created =
     input.heading === PROTOCOL_HEADING
@@ -138,9 +138,3 @@ async function createProtocol(db: Database, input: NewItem, actor: Actor): Promi
   });
 }
 
-/** Delete one by title, as `delete_item` would (the protocol is refused there). Throws if there is no such item. */
-export async function deleteSection(db: Database, projectId: OwnedProjectId, heading: string, actor: Actor): Promise<ContextSection> {
-  const existing = await resolve(db, projectId, heading);
-  if (existing === null) throw new Error(`no context item "${heading}"`);
-  return asSection(await deleteItem(db, { projectId, ref: existing.ref }, actor));
-}

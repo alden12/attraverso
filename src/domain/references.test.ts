@@ -12,8 +12,8 @@ import { and, eq, isNull } from "drizzle-orm";
 import { freshDb } from "../db/testing";
 import { events, sourceReferences } from "../db/schema";
 import { createProject } from "./projects";
-import { createItem, editItem } from "./items";
-import { deleteSection, setSection } from "./context";
+import { createItem, deleteItem, editItem } from "./items";
+import { setSection } from "./context";
 import { hasPointer } from "./references";
 import { exportStore, importStore, parseStore } from "../serialise/plan";
 import { stringify } from "yaml";
@@ -167,7 +167,7 @@ describe("deleting a context item (CTX-13, CTX-19.2)", () => {
     const { db, project, close } = await setup();
     const section = await setSection(db, { projectId: project.id, heading: "Hosting", content: "A VM, not serverless [ref d4p1]." }, ACTOR);
     await db.insert(sourceReferences).values({ ...reference(project.id, { itemId: section.id }, "d4p1", "user"), quotedText: "A VM, not serverless" });
-    await deleteSection(db, project.id, "Hosting", ACTOR);
+    await deleteItem(db, { projectId: project.id, ref: section.ref }, ACTOR);
     // A section's rows were deleted with it, so they rode in the event; an item is only marked deleted, so its
     // sources are still where they were, and the item's history is the audit trail.
     expect(await live(db, "d4p1")).toHaveLength(1);

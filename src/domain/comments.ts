@@ -25,7 +25,7 @@
  * keeps the before and after of every mutation**, so a corrected or removed comment is still in the audit trail
  * and nothing is actually lost. Refusing to edit would not buy legibility, it would only leave a wrong comment
  * to be re-read by every future session - and a comment written mid-task is exactly the kind of thing that turns
- * out to be wrong or to stop mattering. This is the same reasoning as `deleteSection` in `context.ts`.
+ * out to be wrong or to stop mattering. This is the same reasoning as deleting an item, which is a soft delete.
  *
  * Revisable durable *facts*, where the supersede chain itself is the interesting record, are a different
  * thing again (`CTX-3`, observations) - which is also why nothing here describes a comment as being "for

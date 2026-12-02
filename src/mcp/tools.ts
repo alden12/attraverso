@@ -20,7 +20,6 @@ import { createProjectWithDefaults, getProjectByKey, listProjects, setDirection,
 import { countItems, createItem, deleteItem, editItem, getItem, getItemDetail, listItems, setStatus, type Item, type ItemDetail } from "../domain/items";
 import { dependencyRefsByItem } from "../domain/dependencies";
 import { addComment, deleteComment, editComment, listComments, shortCommentId, AUDIENCES, MAX_BODY, SHORT_ID, type Comment } from "../domain/comments";
-import { deleteSection, getSection, listSections, setSection } from "../domain/context";
 import { expandPointers, liveSources, SOURCE_KINDS } from "../domain/references";
 import { fmtReferenceChanges, fmtSourcesWritten } from "./referenceReplies";
 import { codeDrift } from "./codeDrift";
@@ -217,9 +216,6 @@ const fmtRecorded = (rows: Measurement[]): string =>
     })
     .join("\n");
 
-/** Context items as a table of contents. Shared by `list_context` and the pack, so the two cannot drift. */
-const fmtHeadings = (headings: string[]): string => headings.map((h) => `- ${h}`).join("\n");
-
 /** A nested item's parent, from its own ref: `MCP-3.1.2` -> `MCP-3.1`, and null at the top level. Nesting is
  *  derived from the id by design, so this is the definition rather than a shortcut around `items.parent_id`. */
 const parentRef = (ref: string): string | null => (ref.includes(".") ? ref.slice(0, ref.lastIndexOf(".")) : null);
@@ -280,7 +276,7 @@ const fmtComment = (n: Comment, ref?: string): string =>
  * The context pack as readable markdown - what a returning session opens with.
  *
  * **Every part is rendered by the formatter its own tool uses** (`CTX-4`): `fmtProject` for the header,
- * `fmtItem` for the board, `fmtHeadings` for the table of contents, and the protocol as its own raw content.
+ * `fmtItem` for the board, the context items as a tree of their refs and titles, and the protocol as its own raw content.
  * That is what makes this a composition rather than a fifth rendering of the same rows, and it means
  * improving one of those improves the pack for free.
  */
@@ -387,12 +383,6 @@ async function resolveRef(db: Database, project: OwnedProject, ref: string): Pro
   const item = await getItem(db, project.id, ref);
   if (item === null) throw await noSuchRef(db, project, ref);
   return item;
-}
-
-/** And for a context heading, where the headings are free text and therefore the easiest thing to half-remember. */
-async function noSuchSection(db: Database, project: OwnedProject, heading: string): Promise<Error> {
-  const headings = (await listSections(db, project.id)).map((s) => s.heading);
-  return new Error(`no context item "${heading}" in ${project.key}.${suggest(heading, headings, "list_context")}`);
 }
 
 /**
@@ -1139,97 +1129,6 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
           content: [{ type: "text", text: `${how}:\n\n${hits.map(fmtHit).join("\n\n")}` }],
           structuredContent: { query, relaxed, hits: hits.map((h) => ({ ...h, id: h.source === "comment" ? shortCommentId(h.id) : h.id })) },
         };
-      }),
-  );
-
-  server.registerTool(
-    "list_context",
-    {
-      annotations: READ,
-      description:
-        "List the titles of a project's context items (status `context`: what it knows rather than has to do), the protocol first. " +
-        "Kept for older conversations: list_items with status `context` lists them with their refs, and is the way to use from now on.",
-      inputSchema: { project: z.string() },
-    },
-    async ({ project }): Promise<CallToolResult> =>
-      guarded(async () => {
-        const p = await resolveProject(db, caller, project);
-        const sections = await listSections(db, p.id);
-        return text(sections.length ? fmtHeadings(sections.map((s) => `${s.ref} ${s.heading}`)) : "no context items yet");
-      }),
-  );
-
-  server.registerTool(
-    "get_context",
-    {
-      annotations: READ,
-      description:
-        "Read one context item by its exact title, its ref, or `protocol`. Kept for older conversations: get_item reads a context item like any other, and is the way to use from now on. " +
-        "A claim followed by [ref key: ...] has sources, named with their dates; \"text changed since\" means the claim was edited after its source vouched for it.",
-      inputSchema: {
-        project: z.string(),
-        heading: z.string(),
-        references: z.enum(["full"]).describe('"full" includes every source\'s detail in full; otherwise a code location always shows, a quote up to about 100 characters, and other details only when short.').optional(),
-      },
-    },
-    async ({ project, heading, references }): Promise<CallToolResult> =>
-      guarded(async () => {
-        const p = await resolveProject(db, caller, project);
-        const section = await getSection(db, p.id, heading);
-        if (section === null) throw await noSuchSection(db, p, heading);
-        const sources = await liveSources(db, { itemId: section.id });
-        return text(`### ${section.heading} (${section.ref})\n${expandPointers(section.content, sources, references === "full", await codeDrift(store.planFileOf?.(p.key), sources))}`);
-      }),
-  );
-
-  server.registerTool(
-    "set_context",
-    {
-      annotations: WRITE,
-      description:
-        "Write a context item's body by its exact title (or `protocol`): revises the item that has that title, or creates one in the ABOUT area. " +
-        "Kept for older conversations: create_item and edit_item with status `context` do the same, put it in the area it belongs to, and are the way to use from now on. " +
-        "The protocol is the project's operating manual, returned in full by get_project and applied before acting.",
-      inputSchema: {
-        project: z.string(),
-        heading: z.string(),
-        content: z.string().describe("Markdown."),
-        after: z
-          .string()
-          .describe("Ignored: context items are ordered by their refs, and move with rename_items.")
-          .optional(),
-        sources: SOURCES,
-      },
-    },
-    async ({ project, heading, content, after, sources }): Promise<CallToolResult> =>
-      guarded(async () => {
-        const p = await resolveProject(db, caller, project);
-        // "" means first, which the tool schema spells that way because a JSON Schema optional cannot
-        // distinguish "omitted" from "null" for a model, and those mean different things here.
-        const placement = after === undefined ? undefined : after === "" ? null : after;
-        const section = await setSection(db, { projectId: p.id, heading, content, after: placement, sources }, ACTOR);
-        await store.persist();
-        return text(
-          `set context item ${section.ref} "${section.heading}"${placement !== undefined ? "\n(`after` is ignored now: context items are ordered by ref, and move with rename_items)" : ""}${fmtSourcesWritten(section.addedSources, section.content, section.clearedSources)}${fmtReferenceChanges(section.referenceChanges)}`,
-        );
-      }),
-  );
-
-  server.registerTool(
-    "delete_context",
-    {
-      annotations: WRITE,
-      description: "Delete a context item by its exact title or ref. Kept for older conversations: delete_item does the same, and is the way to use from now on. The protocol can't be deleted.",
-      inputSchema: { project: z.string(), heading: z.string() },
-    },
-    async ({ project, heading }): Promise<CallToolResult> =>
-      guarded(async () => {
-        const p = await resolveProject(db, caller, project);
-        // Same pre-check as a item ref: the domain's guard is correct but can only say the heading is unknown.
-        if ((await getSection(db, p.id, heading)) === null) throw await noSuchSection(db, p, heading);
-        const removed = await deleteSection(db, p.id, heading, ACTOR);
-        await store.persist();
-        return text(`removed context item ${removed.ref} "${removed.heading}"`);
       }),
   );
 
