@@ -8,8 +8,8 @@
  * published library's `getSection`/`setSection`, and through it the reviewer, which reads its review rules and reading
  * preferences by heading from whatever release of core it is installed beside; `get_project`'s context pack, which
  * lists the context items through `listSections`; and `createProjectWithDefaults`, which seeds every new project's
- * protocol with `setSection` (as the e2e fixture builds its own). The four context tools that also used it went with `CTX-19.3`, in
- * favour of the item tools. A heading is now a context item's title:
+ * protocol with `setSection` (as the e2e fixture builds its own). The four context tools that also used it went with
+ * `CTX-19.3`, in favour of the item tools. A heading is now a context item's title:
  *
  * - **Reading by title refuses an ambiguous one** rather than picking: titles are not unique the way headings were,
  *   and returning the wrong item's prose would be worse than an error naming both. A ref works too, and writing to
