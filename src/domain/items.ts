@@ -13,6 +13,7 @@ import { dependencies, items, projects } from "../db/schema";
 import type { OwnedProjectId } from "./owned";
 import { mutate, type Actor, type EventInput } from "./events";
 import { dependencyRefs, setDependencies } from "./dependencies";
+import { setMentions, type Mentions } from "./mentions";
 import { listComments, type Comment } from "./comments";
 import { addSources, liveSources, NO_SOURCES, referenceChanges, retireRemovedPointers, type AddedSource, type ReferenceChange, type SourcesInput } from "./references";
 import { bareForm } from "../../scripts/references";
@@ -143,7 +144,7 @@ export interface NewItem {
   sources?: SourcesInput;
 }
 
-export type CreatedItem = Item & { addedSources: AddedSource[]; clearedSources: string[] };
+export type CreatedItem = Item & { addedSources: AddedSource[]; clearedSources: string[]; linked: Mentions };
 
 export async function createItem(db: Database, input: NewItem, actor: Actor): Promise<CreatedItem> {
   return mutate(db, actor, (tx) => insertItem(tx, input, actor));
@@ -171,11 +172,12 @@ export async function insertItem(tx: Tx, input: NewItem, actor: Actor): Promise<
   // After the insert, so a pair of tickets created together can reference each other and so the cycle check
   // sees the finished row rather than a graph the new item is not in yet.
   if (input.deps && input.deps.length > 0) await setDependencies(tx, item, input.deps);
+  const linked = await setMentions(tx, item.id);
   const { added: addedSources, cleared: clearedSources } =
     input.sources === undefined ? NO_SOURCES : await addSources(tx, input.projectId, { itemId: item.id }, item.body ?? "", input.sources, actor);
   // The sources ride in the event, as `retiredReferences` does on an edit, so the audit trail has them (`CTX-13`).
   return {
-    result: { ...item, addedSources, clearedSources },
+    result: { ...item, addedSources, clearedSources, linked },
     event: { projectId: input.projectId, entityType: "item", entityId: item.id, kind: "created", after: addedSources.length > 0 ? { ...item, addedSources } : item },
   };
 }
@@ -325,7 +327,13 @@ export interface EditItem {
 }
 
 /** The edited item, and what the edit did to its sourced claims, for the writer's reply (`CTX-13`). */
-export type EditedItem = Item & { referenceChanges: ReferenceChange[]; addedSources: AddedSource[]; clearedSources: string[] };
+export type EditedItem = Item & {
+  referenceChanges: ReferenceChange[];
+  addedSources: AddedSource[];
+  clearedSources: string[];
+  /** What the title and body now mention, when the edit changed either. */
+  linked?: Mentions;
+};
 
 /** Revise a ticket's title, body, dependencies and/or planned dates. Status has its own path (`setStatus`), so this never
  *  touches it; at least one field must be given. The whole before/after is logged, so the edit is auditable
@@ -355,8 +363,9 @@ export async function editItem(db: Database, input: EditItem, actor: Actor): Pro
     // without this a deps-only edit logs a before and after that differ by nothing but `updated_at`.
     const beforeDeps = input.deps === undefined ? undefined : await dependencyRefs(tx, before.id);
     const afterDeps = input.deps === undefined ? undefined : await setDependencies(tx, before, input.deps);
+    const linked = input.title === undefined && input.body === undefined ? undefined : await setMentions(tx, before.id);
     return {
-      result: { ...after, referenceChanges: changedReferences, addedSources, clearedSources },
+      result: { ...after, referenceChanges: changedReferences, addedSources, clearedSources, ...(linked === undefined ? {} : { linked }) },
       event: {
         projectId: input.projectId,
         entityType: "item",

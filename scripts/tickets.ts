@@ -44,6 +44,9 @@ export interface RoadmapItem {
   status: Status;
   title: string;
   deps: string[];
+  /** Ticket ids the item's text names (`CTX-18.1`): links, not dependencies, so nothing waits on them. Absent where a
+   *  source does not carry them. */
+  mentions?: string[];
   /** Parent ticket id for a nested (sub-)ticket, derived from a dotted id (`HOST-6.1` -> `HOST-6`); null for
    *  a top-level ticket. A ticket with children renders as a nested box in the viewer. */
   parent: string | null;

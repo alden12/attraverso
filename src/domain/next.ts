@@ -110,6 +110,7 @@ export async function getNext(db: Database, projectId: OwnedProjectId): Promise<
           dependencies.itemId,
           rows.map((row) => row.id),
         ),
+        eq(dependencies.kind, "depends"),
         isNull(blocker.deletedAt),
         notInArray(blocker.status, [...CLOSED_STATUSES]),
       ),

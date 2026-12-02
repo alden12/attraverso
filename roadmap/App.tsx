@@ -168,6 +168,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // Finished work is hidden by default: on a plan that has been running a while it is most of the map, and the
   // question the graph answers is what is left. One click in the view settings brings it back.
   const [hiddenStatuses, setHiddenStatuses] = useState<Set<Status>>(new Set<Status>(["done"]));
+  // Mention links (`CTX-18.1`), off by default as done items are: a well-written plan names a lot.
+  const [showMentions, setShowMentions] = useState(false);
   const [colourMode, setColourMode] = useState<ColourMode>("area");
   // The phone's settings dialog (VIEW-37, VIEW-56, VIEW-73): what is shown, then what is set rarely (the colouring and
   // whatever the host adds). A wide screen has the same in the right-hand pane instead.
@@ -642,8 +644,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
 
   // Edges are their own layer: hover and selection restyle them here without touching the node layout above.
   useEffect(() => {
-    setEdges(buildEdges(items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas));
-  }, [items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas, setEdges]);
+    setEdges(buildEdges(items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas, showMentions));
+  }, [items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas, showMentions, setEdges]);
 
   // Ghost preview: while a ticket with filtered-out links is hovered, un-hide those neighbours as translucent
   // ghosts (and restore them on leave). A targeted patch of just those nodes - not a rebuild - so the rest of
@@ -963,6 +965,17 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                     <span className="chip__count">{counts.byStatus.get(status) ?? 0}</span>
                   </button>
                 ))}
+              </div>
+              <div className="settings__label">Links</div>
+              <div className="filters__group">
+                <button
+                  className="chip"
+                  data-off={!showMentions}
+                  onClick={() => setShowMentions((on) => !on)}
+                  title="Draw a dotted line where an item's text names another. A selected item's show either way."
+                >
+                  mentions
+                </button>
               </div>
               <div className="settings__row">
               {view === "calendar" && plan.projects.length > 1 && (

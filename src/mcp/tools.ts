@@ -25,6 +25,7 @@ import { fmtReferenceChanges, fmtSourcesWritten } from "./referenceReplies";
 import { codeDrift } from "./codeDrift";
 import { renameItems, renamedTo, type Renamed } from "../domain/rename";
 import { itemLinks, LINKS_SHOWN, type ItemLinks, type Link } from "../domain/links";
+import type { Mentions } from "../domain/mentions";
 import { resumeProject, type ContextPack, type PackBoard } from "../domain/memory";
 import { setNext, type NextItem } from "../domain/next";
 import { listAreas, MAX_AREA_DESCRIPTION, MAX_AREA_NAME, setArea, type AreaSummary } from "../domain/areas";
@@ -249,6 +250,19 @@ function fmtRenamed(result: Renamed): string {
   return lines.join("\n");
 }
 
+/**
+ * What a write linked (`CTX-18.1`), for its reply. An item's write lists everything its text now mentions, so the
+ * writer sees the links it made; a comment's lists only refs that matched nothing, since the rest are its item's
+ * links and were there before. A ref matching nothing is most likely a typo, so it is named rather than dropped quietly.
+ */
+function fmtLinked(linked: Mentions | undefined, all: boolean): string {
+  if (linked === undefined) return "";
+  const lines: string[] = [];
+  if (all && linked.mentions.length > 0) lines.push(`mentions: ${linked.mentions.join(", ")}`);
+  if (linked.unknown.length > 0) lines.push(`not linked, no such item: ${linked.unknown.join(", ")}`);
+  return lines.map((line) => `\n${line}`).join("");
+}
+
 /** One item in full: the header line, its dependencies, then its body (the prose the viewer's detail pane
  *  shows). The parent is not printed separately - a dotted ref already names it (`MCP-3.1` -> `MCP-3`). */
 function fmtItemDetail(detail: ItemDetail, links?: ItemLinks): string {
@@ -270,15 +284,15 @@ function fmtItemDetail(detail: ItemDetail, links?: ItemLinks): string {
   // in the second list is a session that worked on this one.
   if (links !== undefined && links.out.length + links.in.length > 0) {
     lines.push("", "## Links");
-    // A forward link's date is the target's last update, not when this item mentioned it, so it says "updated".
-    const fmtLinks = (heading: string, list: Link[], more: number, dated: string) => {
+    // The date is the linked item's last update, not when the link was made, so it says "updated".
+    const fmtLinks = (heading: string, list: Link[], more: number) => {
       if (list.length === 0) return;
       lines.push(heading);
-      for (const link of list) lines.push(`- ${fmtItem(link)} (${link.how.join(", ")}, ${dated}${link.at.slice(0, 10)})`);
+      for (const link of list) lines.push(`- ${fmtItem(link)} (${link.how.join(", ")}, updated ${link.at.slice(0, 10)})`);
       if (more > 0) lines.push(`- and ${more} older: get_item with links: "all" lists them`);
     };
-    fmtLinks("To:", links.out, links.moreOut, "updated ");
-    fmtLinks("From:", links.in, links.moreIn, "");
+    fmtLinks("To:", links.out, links.moreOut);
+    fmtLinks("From:", links.in, links.moreIn);
   }
   return lines.join("\n");
 }
@@ -817,7 +831,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         const item = await createItem(db, { projectId: p.id, area, parent, ref, title, body, status, deps, start, due, sources }, ACTOR);
         await store.persist();
         return text(
-          `created ${fmtItem(item)}${deps?.length ? `\ndepends on: ${deps.join(", ")}` : ""}${fmtSourcesWritten(item.addedSources, item.body, item.clearedSources)}`,
+          `created ${fmtItem(item)}${deps?.length ? `\ndepends on: ${deps.join(", ")}` : ""}${fmtLinked(item.linked, true)}${fmtSourcesWritten(item.addedSources, item.body, item.clearedSources)}`,
         );
       }),
   );
@@ -987,7 +1001,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         const item = await editItem(db, { projectId: p.id, ref, title, body, deps, start, due, sources }, ACTOR);
         await store.persist();
         return text(
-          `edited ${fmtItem(item)}${deps ? `\ndepends on: ${deps.length ? deps.join(", ") : "(nothing)"}` : ""}` +
+          `edited ${fmtItem(item)}${deps ? `\ndepends on: ${deps.length ? deps.join(", ") : "(nothing)"}` : ""}${fmtLinked(item.linked, true)}` +
             `${fmtSourcesWritten(item.addedSources, body === undefined ? null : item.body, item.clearedSources)}${fmtReferenceChanges(item.referenceChanges)}`,
         );
       }),
@@ -1176,7 +1190,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         const itemId = (await resolveRef(db, p, ref)).id;
         const saved = await addComment(db, { projectId: p.id, body: comment, itemId, audience }, ACTOR);
         await store.persist();
-        return text(`commented${saved.itemId ? ` on ${ref}` : ""}`);
+        return text(`commented${saved.itemId ? ` on ${ref}` : ""}${fmtLinked(saved.linked, false)}`);
       }),
   );
 
@@ -1254,9 +1268,9 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
     async ({ project, id, comment }): Promise<CallToolResult> =>
       guarded(async () => {
         const p = await resolveProject(db, caller, project);
-        await editComment(db, p.id, id, comment, ACTOR);
+        const edited = await editComment(db, p.id, id, comment, ACTOR);
         await store.persist();
-        return text("comment updated");
+        return text(`comment updated${fmtLinked(edited.linked, false)}`);
       }),
   );
 

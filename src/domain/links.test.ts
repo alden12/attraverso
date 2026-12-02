@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { freshDb } from "../db/testing";
-import { items } from "../db/schema";
+import { items, users } from "../db/schema";
 import type { Database } from "../db/client";
 import { createProject } from "./projects";
 import { createItem, deleteItem, getItem } from "./items";
@@ -61,7 +61,18 @@ describe("itemLinks", () => {
     await addComment(db, { projectId: apm.id, itemId: (await getItem(db, apm.id, "DOC-1"))!.id, body: "Blocked on CTX-1." }, ACTOR);
 
     const links = await linksOf(db, ownerId, apm, "CTX-1");
-    expect(links.in.sort()).toEqual(["CTX-2 depends on", "DOC-1 comment mentions", "LOG-1 mentions", "pr-reviewer:VIEW-1 mentions"]);
+    // A comment's mention is its item's, so DOC-1 links in through its comment.
+    expect(links.in.sort()).toEqual(["CTX-2 depends on", "DOC-1 mentions", "LOG-1 mentions", "pr-reviewer:VIEW-1 mentions"]);
+  });
+
+  it("links back only from the owner's projects, though another person's has the same key", async () => {
+    const { db, ownerId } = await freshDb();
+    const apm = await createProject(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    await createItem(db, { projectId: apm.id, area: "A", title: "one" }, ACTOR);
+    const [stranger] = await db.insert(users).values({ issuer: "test", subject: "stranger" }).returning();
+    const theirs = await createProject(db, { key: "theirs", name: "Theirs", type: "software", ownerId: stranger!.id }, ACTOR);
+    await createItem(db, { projectId: theirs.id, area: "B", title: "names apm:A-1" }, ACTOR);
+    expect((await linksOf(db, ownerId, apm, "A-1")).in).toEqual([]);
   });
 
   it("leaves deleted items out both ways", async () => {

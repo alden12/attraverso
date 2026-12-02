@@ -231,7 +231,17 @@ export const items = pgTable(
   ],
 );
 
-// Directed: `dependsOnId` must be done before `itemId` can start.
+/**
+ * The kinds of edge between items (`CTX-18.1`). `depends`: the target must be done before the item can start.
+ * `mentions`: the item's title, body or a comment on it names the target, recorded when that text is written so
+ * links are read by lookup rather than by searching text. One table for both, so the plan has one set of edges;
+ * the price is that **every query meaning a dependency filters on `depends`**, or a mention would start blocking
+ * work, closing cycles and flagging Next.
+ */
+export const EDGE_KINDS = ["depends", "mentions"] as const;
+export type EdgeKind = (typeof EDGE_KINDS)[number];
+
+// Directed: from `itemId` to `dependsOnId`, which for a `depends` edge must be done before `itemId` can start.
 export const dependencies = pgTable(
   "dependencies",
   {
@@ -241,9 +251,14 @@ export const dependencies = pgTable(
     dependsOnId: text("depends_on_id")
       .notNull()
       .references(() => items.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<EdgeKind>().notNull().default("depends"),
     createdAt: text("created_at").notNull().$defaultFn(timestamp),
   },
-  (t) => [primaryKey({ columns: [t.itemId, t.dependsOnId] }), index("dependencies_depends_on").on(t.dependsOnId)],
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.dependsOnId, t.kind] }),
+    index("dependencies_depends_on").on(t.dependsOnId),
+    check("dependencies_kind", sql`${t.kind} IN ('depends', 'mentions')`),
+  ],
 );
 
 /**
@@ -273,9 +288,15 @@ export const scopedDependencies = pgTable(
      *  names may not be loaded, and a constraint would make the unresolved case unstorable. */
     targetProject: text("target_project").notNull(),
     targetRef: text("target_ref").notNull(),
+    kind: text("kind").$type<EdgeKind>().notNull().default("depends"),
     createdAt: text("created_at").notNull().$defaultFn(timestamp),
   },
-  (t) => [primaryKey({ columns: [t.itemId, t.targetProject, t.targetRef] })],
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.targetProject, t.targetRef, t.kind] }),
+    // Back links ask "what names apm:CTX-18?", from every other project.
+    index("scoped_dependencies_target").on(t.targetProject, t.targetRef),
+    check("scoped_dependencies_kind", sql`${t.kind} IN ('depends', 'mentions')`),
+  ],
 );
 
 /**

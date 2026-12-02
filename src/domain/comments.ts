@@ -32,11 +32,12 @@
  * observations". Two words for two things, one careless description away from colliding.
  */
 import { and, count, desc, eq, isNull, like } from "drizzle-orm";
-import type { Database } from "../db/client";
+import type { Database, Tx } from "../db/client";
 import { one } from "../db/rows";
 import { comments } from "../db/schema";
 import type { OwnedProjectId } from "./owned";
 import { mutate, type Actor } from "./events";
+import { setMentions, type Mentions } from "./mentions";
 
 export type Comment = typeof comments.$inferSelect;
 
@@ -134,7 +135,13 @@ export interface AddComment {
   audience?: Audience;
 }
 
-export async function addComment(db: Database, input: AddComment, actor: Actor): Promise<Comment> {
+/** A written comment, and what its item mentions now (`CTX-18.1`): a comment's mentions are its item's. */
+export type WrittenComment = Comment & { linked?: Mentions };
+
+/** Recompute the mentions of the item a comment is on; a legacy project-level comment has none to change. */
+const relink = async (tx: Tx, itemId: string | null): Promise<{ linked?: Mentions }> => (itemId === null ? {} : { linked: await setMentions(tx, itemId) });
+
+export async function addComment(db: Database, input: AddComment, actor: Actor): Promise<WrittenComment> {
   const audience = input.audience ?? "user";
   if (!AUDIENCES.includes(audience)) throw new Error(`unknown audience "${audience}" (expected ${AUDIENCES.join(" | ")})`);
   const body = input.body.trim();
@@ -148,7 +155,7 @@ export async function addComment(db: Database, input: AddComment, actor: Actor):
     const comment = one(
       await tx.insert(comments).values({ projectId: input.projectId, itemId: input.itemId ?? null, body, audience, actor }).returning(),
     );
-    return { result: comment, event: { projectId: input.projectId, entityType: "comment", entityId: comment.id, kind: "created", after: comment } };
+    return { result: { ...comment, ...(await relink(tx, comment.itemId)) }, event: { projectId: input.projectId, entityType: "comment", entityId: comment.id, kind: "created", after: comment } };
   });
 }
 
@@ -185,7 +192,7 @@ export async function resolveComment(db: Database, projectId: OwnedProjectId, id
 
 /** Revise a comment's text. `created_at` deliberately does not move: it records when the thing was observed,
  *  which an edit does not change, and the event log already records when the edit happened. */
-export async function editComment(db: Database, projectId: OwnedProjectId, idPrefix: string, body: string, actor: Actor): Promise<Comment> {
+export async function editComment(db: Database, projectId: OwnedProjectId, idPrefix: string, body: string, actor: Actor): Promise<WrittenComment> {
   const trimmed = body.trim();
   if (trimmed === "") throw new Error("a comment needs a body");
   const before = await resolveComment(db, projectId, idPrefix);
@@ -195,17 +202,17 @@ export async function editComment(db: Database, projectId: OwnedProjectId, idPre
   if (trimmed.length > MAX_BODY) throw tooLong(trimmed, before.itemId);
   return mutate(db, actor, async (tx) => {
     const after = one(await tx.update(comments).set({ body: trimmed }).where(eq(comments.id, before.id)).returning());
-    return { result: after, event: { projectId, entityType: "comment", entityId: after.id, kind: "updated", before, after } };
+    return { result: { ...after, ...(await relink(tx, after.itemId)) }, event: { projectId, entityType: "comment", entityId: after.id, kind: "updated", before, after } };
   });
 }
 
 /** Remove a comment. The deleted row rides along in the event, so it stays in the audit trail rather than
  *  vanishing - which is what makes deletion safe to offer at all. */
-export async function deleteComment(db: Database, projectId: OwnedProjectId, idPrefix: string, actor: Actor): Promise<Comment> {
+export async function deleteComment(db: Database, projectId: OwnedProjectId, idPrefix: string, actor: Actor): Promise<WrittenComment> {
   const before = await resolveComment(db, projectId, idPrefix);
   return mutate(db, actor, async (tx) => {
     await tx.delete(comments).where(eq(comments.id, before.id));
-    return { result: before, event: { projectId, entityType: "comment", entityId: before.id, kind: "deleted", before } };
+    return { result: { ...before, ...(await relink(tx, before.itemId)) }, event: { projectId, entityType: "comment", entityId: before.id, kind: "deleted", before } };
   });
 }
 

@@ -234,6 +234,7 @@ interface StoreItem {
   title: string;
   status: string;
   deps?: string[];
+  mentions?: string[];
   parent?: string;
   start?: string;
   due?: string;
@@ -374,6 +375,7 @@ export async function fetchPlan(): Promise<Plan> {
         status: item.status as Status,
         title: item.title,
         deps: item.deps ?? [],
+        mentions: item.mentions ?? [],
         parent: item.parent ?? null,
         start: item.start,
         due: item.due,

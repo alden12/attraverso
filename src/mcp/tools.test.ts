@@ -973,11 +973,11 @@ describe("get_item links", () => {
     tools = toolsOf(db, ownerId);
   });
 
-  it("dates a forward link by the target's update, and a back link plainly", async () => {
+  it("dates a link by the linked item's update", async () => {
     const reply = said(await tools.get("get_item")!({ project: "apm", ref: "A-2" }));
     expect(reply).toMatch(/## Links\nTo:\n- B-1 .*named by it \(mentions, updated \d{4}-\d\d-\d\d\)/);
     const back = said(await tools.get("get_item")!({ project: "apm", ref: "B-1" }));
-    expect(back).toMatch(/From:\n- A-2 .*points out \(mentions, \d{4}-\d\d-\d\d\)/);
+    expect(back).toMatch(/From:\n- A-2 .*points out \(mentions, updated \d{4}-\d\d-\d\d\)/);
   });
 
   it("shows the newest few, counts the rest, and lists every one when asked", async () => {

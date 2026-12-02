@@ -14,28 +14,29 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Database, Tx } from "../db/client";
 import { timestamp } from "../db/ids";
 import { rowsOf } from "../db/rows";
-import { dependencies, items, projects, scopedDependencies } from "../db/schema";
+import { dependencies, items, projects, scopedDependencies, type EdgeKind } from "../db/schema";
 import { isNestedUnder, splitScope } from "../../scripts/tickets";
 import type { OwnedProjectId } from "./owned";
 
 /**
- * The refs an item depends on, ordered stably (area then sort_path) so a reply and an export never disagree.
+ * The refs an item depends on (or, given `mentions`, mentions), ordered stably (area then sort_path) so a reply and an
+ * export never disagree.
  *
  * Scoped refs (`PROJ-11`) come last, ordered by project then ref. They cannot be interleaved by sort path,
  * because the point of one is that the item it names may not be loaded to have a sort path - and a listing
  * whose order depended on which other store file happened to be open would not be deterministic.
  */
-export async function dependencyRefs(tx: Tx, itemId: string): Promise<string[]> {
+export async function dependencyRefs(tx: Tx, itemId: string, kind: EdgeKind = "depends"): Promise<string[]> {
   const rows = await tx
     .select({ ref: items.ref })
     .from(dependencies)
     .innerJoin(items, eq(dependencies.dependsOnId, items.id))
-    .where(eq(dependencies.itemId, itemId))
+    .where(and(eq(dependencies.itemId, itemId), eq(dependencies.kind, kind)))
     .orderBy(asc(items.areaKey), asc(items.sortPath));
   const scoped = await tx
     .select({ project: scopedDependencies.targetProject, ref: scopedDependencies.targetRef })
     .from(scopedDependencies)
-    .where(eq(scopedDependencies.itemId, itemId))
+    .where(and(eq(scopedDependencies.itemId, itemId), eq(scopedDependencies.kind, kind)))
     .orderBy(asc(scopedDependencies.targetProject), asc(scopedDependencies.targetRef));
   return [...rows.map((row) => row.ref), ...scoped.map(scopedRef)];
 }
@@ -53,21 +54,21 @@ export const scopedRef = (target: { project: string; ref: string }): string => `
  * Items with no dependencies are simply absent from the map rather than present with an empty array; callers
  * default with `?? []`, which is the same shape the store exporter already uses.
  */
-export async function dependencyRefsByItem(db: Database, projectId: OwnedProjectId): Promise<Map<string, string[]>> {
+export async function dependencyRefsByItem(db: Database, projectId: OwnedProjectId, kind: EdgeKind = "depends"): Promise<Map<string, string[]>> {
   const dependent = alias(items, "dependent");
   const rows = await db
     .select({ itemId: dependencies.itemId, ref: items.ref })
     .from(dependencies)
     .innerJoin(items, eq(dependencies.dependsOnId, items.id))
     .innerJoin(dependent, eq(dependencies.itemId, dependent.id))
-    .where(eq(dependent.projectId, projectId))
+    .where(and(eq(dependent.projectId, projectId), eq(dependencies.kind, kind)))
     .orderBy(asc(items.areaKey), asc(items.sortPath));
 
   const scoped = await db
     .select({ itemId: scopedDependencies.itemId, project: scopedDependencies.targetProject, ref: scopedDependencies.targetRef })
     .from(scopedDependencies)
     .innerJoin(dependent, eq(scopedDependencies.itemId, dependent.id))
-    .where(eq(dependent.projectId, projectId))
+    .where(and(eq(dependent.projectId, projectId), eq(scopedDependencies.kind, kind)))
     .orderBy(asc(scopedDependencies.targetProject), asc(scopedDependencies.targetRef));
 
   const byItem = new Map<string, string[]>();
@@ -153,11 +154,11 @@ export async function setDependencies(
   }
 
   const now = timestamp();
-  await tx.delete(dependencies).where(eq(dependencies.itemId, item.id));
+  await tx.delete(dependencies).where(and(eq(dependencies.itemId, item.id), eq(dependencies.kind, "depends")));
   if (wanted.length > 0) {
     await tx.insert(dependencies).values(wanted.map((ref) => ({ itemId: item.id, dependsOnId: found.get(ref)!, createdAt: now })));
   }
-  await tx.delete(scopedDependencies).where(eq(scopedDependencies.itemId, item.id));
+  await tx.delete(scopedDependencies).where(and(eq(scopedDependencies.itemId, item.id), eq(scopedDependencies.kind, "depends")));
   if (scoped.length > 0) {
     await tx
       .insert(scopedDependencies)
@@ -194,12 +195,12 @@ async function findCycleThrough(tx: Tx, startId: string): Promise<string[] | nul
     WITH RECURSIVE walk(id, path) AS (
       SELECT depends_on_id, ARRAY[item_id, depends_on_id]
         FROM dependencies
-       WHERE item_id = ${startId}
+       WHERE item_id = ${startId} AND kind = 'depends'
       UNION ALL
       SELECT d.depends_on_id, w.path || d.depends_on_id
         FROM dependencies d
         JOIN walk w ON d.item_id = w.id
-       WHERE d.depends_on_id <> ALL(w.path) OR d.depends_on_id = ${startId}
+       WHERE d.kind = 'depends' AND (d.depends_on_id <> ALL(w.path) OR d.depends_on_id = ${startId})
     )
     SELECT path FROM walk WHERE id = ${startId} LIMIT 1
   `);

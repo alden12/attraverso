@@ -227,7 +227,10 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
     // state too: check every live edge with a moving end against both ends' refs as they will be.
     const rowById = new Map(all.map((row) => [row.id, row]));
     const movingIds = [...moving].map(id);
-    const edges = await tx.select().from(dependencies).where(or(inArray(dependencies.itemId, movingIds), inArray(dependencies.dependsOnId, movingIds)));
+    const edges = await tx
+      .select()
+      .from(dependencies)
+      .where(and(eq(dependencies.kind, "depends"), or(inArray(dependencies.itemId, movingIds), inArray(dependencies.dependsOnId, movingIds))));
     for (const edge of edges) {
       const item = rowById.get(edge.itemId);
       const target = rowById.get(edge.dependsOnId);
@@ -283,9 +286,11 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
         .update(scopedDependencies)
         .set({ targetRef: to })
         .where(and(eq(scopedDependencies.targetProject, self.key), eq(scopedDependencies.targetRef, from), inArray(scopedDependencies.itemId, owned)))
-        .returning({ itemId: scopedDependencies.itemId });
-      if (moved.length === 0) continue;
-      const owners = await tx.select({ id: items.id, projectId: items.projectId }).from(items).where(inArray(items.id, moved.map((row) => row.itemId)));
+        .returning({ itemId: scopedDependencies.itemId, kind: scopedDependencies.kind });
+      // A mention's edge moves with it here, and its text is rewritten with the other mentions.
+      const retargeted = moved.filter((row) => row.kind === "depends");
+      if (retargeted.length === 0) continue;
+      const owners = await tx.select({ id: items.id, projectId: items.projectId }).from(items).where(inArray(items.id, retargeted.map((row) => row.itemId)));
       for (const owner of owners) {
         const before = `${self.key}:${from}`;
         const target = `${self.key}:${to}`;

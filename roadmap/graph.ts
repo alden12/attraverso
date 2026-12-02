@@ -1057,6 +1057,7 @@ export function buildEdges(
   hoveredEdgeId: string | null,
   hiddenIds: Set<string>,
   collapsed: Set<string> = new Set(),
+  showMentions = false,
 ): Edge[] {
   const visibleIds = new Set(items.map((item) => item.id));
   // Where an edge ends when its item's area is collapsed (`VIEW-34`): on the area's summary box instead.
@@ -1128,7 +1129,31 @@ export function buildEdges(
       }),
   );
 
-  return [...aggregate(withinPlan, endOf, collapsed.size > 0), ...ghostEdges.filter((edge, index, all) => all.findIndex((other) => other.source === edge.source && other.target === edge.target) === index)];
+  // Mentions (`CTX-18.1`): an item's text naming another, a link rather than an order, so hidden unless asked for, as
+  // done items are, and lit by a selection or hover at either end so an open item still shows what it names. Dotted
+  // and thin, so a dependency (which says what waits on what) still reads first; and not drawn where a dependency
+  // already joins the two, nor to another project, whose placeholders are for dependencies.
+  const depPairs = new Set(items.flatMap((item) => item.deps.map((dep) => `${dep}->${item.id}`)));
+  const mentionEdges: Edge[] = items.flatMap((item) =>
+    (item.mentions ?? [])
+      .filter((target) => visibleIds.has(target) && !structuralEdge(target, item.id) && !depPairs.has(`${target}->${item.id}`))
+      .map((target) => {
+        const id = `${item.id}~>${target}`;
+        const lit = selectedId === item.id || selectedId === target || (hoveredId != null && (item.id === hoveredId || target === hoveredId)) || id === hoveredEdgeId;
+        return {
+          id,
+          source: item.id,
+          target,
+          type: "smoothstep",
+          pathOptions: { borderRadius: 12 },
+          hidden: hiddenIds.has(item.id) || hiddenIds.has(target) || (!showMentions && !lit),
+          zIndex: -1,
+          style: { stroke: lit ? hueOf(item) : "#7c8aa0", strokeWidth: lit ? 1.8 : 1, strokeDasharray: "2 4", opacity: lit ? 0.9 : 0.35 },
+        };
+      }),
+  );
+
+  return [...aggregate([...withinPlan, ...mentionEdges], endOf, collapsed.size > 0), ...ghostEdges.filter((edge, index, all) => all.findIndex((other) => other.source === edge.source && other.target === edge.target) === index)];
 }
 
 /**

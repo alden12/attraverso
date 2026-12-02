@@ -51,7 +51,8 @@ const COVERAGE: Record<string, Coverage> = {
     table: scopedDependencies,
     // Folded onto the dependent item's `deps:` beside the local ones, as `apm:DIST-1` (`PROJ-11`). A scoped
     // edge is a dependency that happens to name a project, not a second kind of thing, so it shares the key.
-    exported: ["targetProject", "targetRef"],
+    // `kind` is which list it is in: `deps:` or `mentions:` (`CTX-18.1`).
+    exported: ["targetProject", "targetRef", "kind"],
     // `itemId` is implied by which item carries the list; `createdAt` matches `dependencies`, which omits it
     // for the same reason - it is not information anyone reads out of a plan file.
     omitted: ["itemId", "createdAt"],
@@ -76,7 +77,7 @@ const COVERAGE: Record<string, Coverage> = {
   },
   dependencies: {
     table: dependencies,
-    exported: ["itemId", "dependsOnId"], // folded onto the dependent item as `deps: [ref, ...]`
+    exported: ["itemId", "dependsOnId", "kind"], // folded onto the item as `deps: [ref, ...]` or `mentions:`, by kind
     omitted: ["createdAt"], // regenerated on import; not user-facing, and not part of the round trip
   },
   sourceReferences: {

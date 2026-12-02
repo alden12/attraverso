@@ -35,6 +35,8 @@ import {
   writeAtomic,
 } from "../src/serialise/store";
 import { referencesPathFor } from "../src/serialise/paths";
+import { refreshMentions } from "../src/domain/mentions";
+import type { OwnedProjectId } from "../src/domain/owned";
 
 async function main(): Promise<void> {
   const paths = resolveStorePaths(storePathsIn(process.argv));
@@ -60,6 +62,10 @@ async function main(): Promise<void> {
   try {
     // FK-validates every dependency and parent, and rejects two files that hold the same project.
     for (const { store } of stores) await importStore(db, store);
+    // Mentions are loaded as written (`CTX-18.1`), so text edited by hand can leave them stale, and a plan written
+    // before they were stored has none. Recomputed here, a stale list is a file that differs from what a save writes,
+    // and `--fix` writes the right one.
+    for (const { store } of stores) for (const project of store.projects) await refreshMentions(db, project.id as OwnedProjectId, "apm:check");
 
     const canonical = await canonicalForms(db, stores);
     // The plan files and their references files (real data, so held to the same standard): every one a save
@@ -86,7 +92,8 @@ async function main(): Promise<void> {
   if (drifted.length > 0) {
     console.error(
       `store: NOT CANONICAL\n${drifted.map((line) => `  - ${line}`).join("\n")}\n` +
-        "  Edited outside the tools, so the next save would rewrite it and bury its real change in the diff.\n" +
+        "  Edited outside the tools, so the next save would rewrite it and bury its real change in the diff;\n" +
+        "  or text edited by hand names other items than its `mentions:` list says.\n" +
         "  Run `yarn apm:check --fix` and commit the result on its own.",
     );
     process.exit(1);

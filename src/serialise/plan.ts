@@ -95,6 +95,9 @@ const itemSchema = z.object({
   priority: z.number().optional(),
   parent: z.string().optional(),
   deps: z.array(z.string()).optional(),
+  /** The refs the item's title, body or comments name (`CTX-18.1`), written by the tools when that text is and loaded as
+   *  written, never recomputed, so a hand edit to the text can leave them stale. Scoped refs as in `deps`. */
+  mentions: z.array(z.string()).optional(),
   /** Planned dates, `YYYY-MM-DD` (`CAL-1`). Not validated here: the importer restores rows rather than
    *  judging them, so a hand-edited date loads and `edit_item` is where it gets corrected. */
   start: z.string().optional(),
@@ -240,6 +243,7 @@ export function asPlan(store: Store): Store {
           // A scoped ref (`PROJ-11`) names an item in another project, so `present` never holds it: keeping it
           // is the point, since an unresolved edge is what the viewer draws as a placeholder.
           deps: item.deps?.filter((ref) => splitScope(ref) !== null || present.has(ref)),
+          mentions: item.mentions?.filter((ref) => splitScope(ref) !== null || present.has(ref)),
           parent: item.parent !== undefined && present.has(item.parent) ? item.parent : undefined,
         })),
       };
@@ -268,29 +272,35 @@ export async function exportStore(db: Database, ownerId: string): Promise<Store>
 
     const idToRef = new Map(itemRows.map((i) => [i.id, i.ref]));
     const depRows = await db
-      .select({ itemId: dependencies.itemId, dependsOnId: dependencies.dependsOnId })
+      .select({ itemId: dependencies.itemId, dependsOnId: dependencies.dependsOnId, kind: dependencies.kind })
       .from(dependencies)
       .innerJoin(items, eq(dependencies.itemId, items.id))
       .where(eq(items.projectId, p.id));
     const scopedDepRows = await db
-      .select({ itemId: scopedDependencies.itemId, project: scopedDependencies.targetProject, ref: scopedDependencies.targetRef })
+      .select({ itemId: scopedDependencies.itemId, project: scopedDependencies.targetProject, ref: scopedDependencies.targetRef, kind: scopedDependencies.kind })
       .from(scopedDependencies)
       .innerJoin(items, eq(scopedDependencies.itemId, items.id))
       .where(eq(items.projectId, p.id));
 
-    const depsByRef = new Map<string, string[]>();
+    // Each kind of edge is a key of its own (`deps:`, `mentions:`), since a dependency is set by hand and a mention
+    // follows the text: one list holding both would be edited as if they were the same thing.
+    const edgesByRef = { depends: new Map<string, string[]>(), mentions: new Map<string, string[]>() };
+    const addEdge = (kind: keyof typeof edgesByRef, ref: string, target: string) => {
+      const byRef = edgesByRef[kind];
+      (byRef.get(ref) ?? byRef.set(ref, []).get(ref)!).push(target);
+    };
     for (const d of depRows) {
       const ref = idToRef.get(d.itemId);
       const dependsOn = idToRef.get(d.dependsOnId);
       if (ref === undefined || dependsOn === undefined) continue;
-      (depsByRef.get(ref) ?? depsByRef.set(ref, []).get(ref)!).push(dependsOn);
+      addEdge(d.kind, ref, dependsOn);
     }
-    // Written into the same `deps:` list rather than a key of their own: a scoped ref is a dependency that
-    // happens to name a project, and a second key would make every reader handle two shapes of one idea.
+    // Written into the same list as the kind's local refs rather than a key of their own: a scoped ref is an edge
+    // that happens to name a project, and a second key would make every reader handle two shapes of one idea.
     for (const d of scopedDepRows) {
       const ref = idToRef.get(d.itemId);
       if (ref === undefined) continue;
-      (depsByRef.get(ref) ?? depsByRef.set(ref, []).get(ref)!).push(`${d.project}:${d.ref}`);
+      addEdge(d.kind, ref, `${d.project}:${d.ref}`);
     }
 
     // Position order, not sorted: here the order *is* the data, unlike `deps`, which is sorted for a stable
@@ -371,7 +381,8 @@ export async function exportStore(db: Database, ownerId: string): Promise<Store>
         created_at: a.createdAt,
       })),
       items: itemRows.map((i) => {
-        const deps = depsByRef.get(i.ref);
+        const deps = edgesByRef.depends.get(i.ref);
+        const mentions = edgesByRef.mentions.get(i.ref);
         return {
           ref: i.ref,
           area: i.areaKey,
@@ -380,6 +391,7 @@ export async function exportStore(db: Database, ownerId: string): Promise<Store>
           sort_path: i.sortPath,
           parent: i.parentId ? opt(idToRef.get(i.parentId)) : undefined,
           deps: deps && deps.length > 0 ? [...deps].sort() : undefined,
+          mentions: mentions && mentions.length > 0 ? [...mentions].sort() : undefined,
           // Above the body, beside the other one-line fields, so a dated item reads its dates before its prose.
           start: opt(i.startOn),
           due: opt(i.dueOn),
@@ -597,29 +609,37 @@ async function insertStore(tx: Tx, store: Store, owner?: string): Promise<void> 
     // Split by whether the ref names another project (`PROJ-11`). A scope naming *this* project is
     // normalised back to a local ref, matching `setDependencies`, so a file written by hand the long way
     // loads as the same graph as one written by the tools.
-    const scopedInFile = new Map<string, { project: string; ref: string }[]>();
-    const depValues = p.items.flatMap((i) =>
-      (i.deps ?? []).flatMap((depRef) => {
+    // A ref listed twice (a merge, a hand edit) loads as one edge, since a second would break the primary key.
+    for (const [kind, listed] of [
+      ["depends", (i: (typeof p.items)[number]) => i.deps],
+      ["mentions", (i: (typeof p.items)[number]) => i.mentions],
+    ] as const) {
+      const scopedInFile = new Map<string, Map<string, { project: string; ref: string }>>();
+      const localInFile = new Map<string, { itemId: string; dependsOnId: string; kind: typeof kind; createdAt: string }>();
+      for (const i of p.items) {
         const itemId = refToId.get(i.ref);
-        if (itemId === undefined) return [];
-        const split = splitScope(depRef);
-        if (split !== null && split.project !== p.key) {
-          scopedInFile.set(itemId, [...(scopedInFile.get(itemId) ?? []), split]);
-          return [];
+        if (itemId === undefined) continue;
+        for (const target of listed(i) ?? []) {
+          const split = splitScope(target);
+          if (split !== null && split.project !== p.key) {
+            const scoped = scopedInFile.get(itemId) ?? scopedInFile.set(itemId, new Map()).get(itemId)!;
+            scoped.set(target, split);
+            continue;
+          }
+          const dependsOnId = refToId.get(split?.ref ?? target);
+          if (dependsOnId === undefined) continue;
+          // Edge rows carry a created_at not stored in YAML; use the dependent item's, so load stays Date-free
+          // and deterministic (it is not exported, so it never affects the round trip anyway).
+          localInFile.set(`${itemId} ${dependsOnId}`, { itemId, dependsOnId, kind, createdAt: i.created_at });
         }
-        const dependsOnId = refToId.get(split?.ref ?? depRef);
-        if (dependsOnId === undefined) return [];
-        // Dep rows carry a created_at not stored in YAML; use the dependent item's, so load stays Date-free
-        // and deterministic (it is not exported, so it never affects the round trip anyway).
-        return [{ itemId, dependsOnId, createdAt: i.created_at }];
-      }),
-    );
-    if (depValues.length > 0) await tx.insert(dependencies).values(depValues);
+      }
+      if (localInFile.size > 0) await tx.insert(dependencies).values([...localInFile.values()]);
 
-    const scopedValues = [...scopedInFile].flatMap(([itemId, targets]) =>
-      targets.map((target) => ({ itemId, targetProject: target.project, targetRef: target.ref, createdAt: p.created_at })),
-    );
-    if (scopedValues.length > 0) await tx.insert(scopedDependencies).values(scopedValues);
+      const scopedValues = [...scopedInFile].flatMap(([itemId, targets]) =>
+        [...targets.values()].map((target) => ({ itemId, targetProject: target.project, targetRef: target.ref, kind, createdAt: p.created_at })),
+      );
+      if (scopedValues.length > 0) await tx.insert(scopedDependencies).values(scopedValues);
+    }
 
     // The agreed order, positions renumbered from the array so the file's order is the stored order. A ref
     // naming no item is skipped rather than refused, matching how `deps` handles the same hand-edit: the FK
