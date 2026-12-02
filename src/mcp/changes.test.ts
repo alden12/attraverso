@@ -67,9 +67,13 @@ describe("the change feed (VIEW-7)", () => {
     feed = createChangeFeed([plan], async () => (reads++, "same"), 30);
     const page = fakeResponse();
     await feed.subscribe(page.response);
-    // macOS can deliver the file's creation above late, after the watch starts, so count from a settled point.
-    await new Promise((wait) => setTimeout(wait, 150));
-    const settled = reads;
+    // macOS can deliver the file's creation above late, after the watch starts, and under load (the checks run every
+    // suite at once) later than any fixed wait, so count from the point reads stopped moving for a quiet spell.
+    let settled = -1;
+    while (settled !== reads) {
+      settled = reads;
+      await new Promise((wait) => setTimeout(wait, 150));
+    }
     await writeFile(join(dir, "notes.txt"), "unrelated");
     await new Promise((wait) => setTimeout(wait, 150));
     expect(reads).toBe(settled);

@@ -32,11 +32,13 @@ async function upgraded() {
     INSERT INTO items (id, project_id, ref, area_key, sort_path, title, body, status, created_at, updated_at, deleted_at) VALUES
       ('i3', 'p1', 'ABOUT-3', 'ABOUT', '000003', 'An older about', NULL, 'done', '${AT}', '${AT}', '${AT}'),
       ('d1', 'p1', 'DATA-1', 'DATA', '000001', 'schema', 'The schema [ref own1].', 'to-do', '${AT}', '${AT}', NULL),
-      -- p3 ran the newer code before migrating: its protocol and Goal are items already, beside the sections they were.
-      -- Its Background item is deleted, so the section of that title still converts.
+      -- p3 ran the newer code before migrating: its protocol and Notes are items already, beside the sections they were
+      -- (Notes word for word, bar the trailing newline a YAML block keeps). Its Goal item says something else, so it is
+      -- not the section's copy; its Background item is deleted, so the section of that title converts as it is.
       ('c1', 'p3', 'ABOUT-1', 'ABOUT', '000001', 'Protocol: How to work on this project', 'New protocol [ref pn1].', 'context', '${AT}', '${AT}', NULL),
       ('c2', 'p3', 'ABOUT-2', 'ABOUT', '000002', 'Goal', 'New goal.', 'context', '${AT}', '${AT}', NULL),
-      ('c3', 'p3', 'ABOUT-3', 'ABOUT', '000003', 'Background', 'Gone.', 'context', '${AT}', '${AT}', '${AT}');
+      ('c3', 'p3', 'ABOUT-3', 'ABOUT', '000003', 'Background', 'Gone.', 'context', '${AT}', '${AT}', '${AT}'),
+      ('c4', 'p3', 'ABOUT-4', 'ABOUT', '000004', 'Notes', E'Same text [ref nt1].\n', 'context', '${AT}', '${AT}', NULL);
     UPDATE projects SET protocol_item_id = 'c1' WHERE id = 'p3';
     INSERT INTO context_sections (id, project_id, heading, content, sort_order, created_at, updated_at) VALUES
       ('s1', 'p1', 'Goal', 'Durable memory.', 1, '${AT}', '2026-11-21T00:00:00.000Z'),
@@ -46,14 +48,16 @@ async function upgraded() {
       ('s5', 'p2', 'Goal', 'Something else.', 0, '${AT}', '${AT}'),
       ('s6', 'p3', 'protocol', 'Old protocol [ref po1].', 0, '${AT}', '${AT}'),
       ('s7', 'p3', 'Goal', 'Old goal [ref go1].', 1, '${AT}', '${AT}'),
-      ('s8', 'p3', 'Background', 'Old background.', 2, '${AT}', '${AT}');
+      ('s8', 'p3', 'Background', 'Old background.', 2, '${AT}', '${AT}'),
+      ('s9', 'p3', 'Notes', 'Same text [ref nt1].', 3, '${AT}', '${AT}');
     INSERT INTO source_references (id, project_id, key, section_id, item_id, source, detail, quoted_text, actor, recorded_at) VALUES
       ('r1', 'p1', 'yaml1', 's3', NULL, 'user', 'the words', 'YAML is the source of truth', 'test', '${AT}'),
       ('r2', 'p1', 'pr1', 's2', NULL, 'docs', 'CLAUDE.md', 'Call get_project first', 'test', '${AT}'),
       ('r3', 'p1', 'own1', NULL, 'd1', 'test', 'yarn verify', 'schema', 'test', '${AT}'),
       ('r4', 'p3', 'pn1', NULL, 'c1', 'test', 'yarn verify', 'New protocol', 'test', '${AT}'),
       ('r5', 'p3', 'po1', 's6', NULL, 'test', 'yarn verify', 'Old protocol', 'test', '${AT}'),
-      ('r6', 'p3', 'go1', 's7', NULL, 'test', 'yarn verify', 'Old goal', 'test', '${AT}');
+      ('r6', 'p3', 'go1', 's7', NULL, 'test', 'yarn verify', 'Old goal', 'test', '${AT}'),
+      ('r8', 'p3', 'nt1', 's9', NULL, 'test', 'yarn verify', 'Same text', 'test', '${AT}');
   `);
 
   await new PgDialect().migrate(all, session, { migrationsFolder: "(bundled)" });
@@ -106,12 +110,13 @@ describe("migration 0018: context sections become context items", () => {
       { id: "r1", key: "yaml1", ref: "ABOUT-6" },
       { id: "r2", key: "pr1", ref: "ABOUT-4" },
       { id: "r3", key: "own1", ref: "DATA-1" },
-      { id: "r4", key: "pn1", ref: "ABOUT-1" }, // a skipped section's (r5, r6) went with it
+      { id: "r4", key: "pn1", ref: "ABOUT-1" }, // a skipped section's (r5, r8) went with it
+      { id: "r6", key: "go1", ref: "ABOUT-5" }, // a differing Goal converted, its reference with it
     ]);
     await client.close();
   });
 
-  it("skips a section already converted: the protocol when the project points at one, a live context item's title", async () => {
+  it("skips only a section already converted, and keeps one whose same-titled item says something else", async () => {
     const { client, db } = await upgraded();
     const rows = await db.execute<{ ref: string; title: string; body: string | null; deleted: boolean }>(
       sql`SELECT ref, title, body, deleted_at IS NOT NULL AS deleted FROM items WHERE project_id = 'p3' ORDER BY sort_path`,
@@ -120,8 +125,12 @@ describe("migration 0018: context sections become context items", () => {
       { ref: "ABOUT-1", title: "Protocol: How to work on this project", body: "New protocol [ref pn1].", deleted: false },
       { ref: "ABOUT-2", title: "Goal", body: "New goal.", deleted: false },
       { ref: "ABOUT-3", title: "Background", body: "Gone.", deleted: true },
+      // The Notes section was this item word for word, so it was skipped rather than converted twice.
+      { ref: "ABOUT-4", title: "Notes", body: "Same text [ref nt1].\n", deleted: false },
+      // The Goal item says something else, so the section is not its copy: it converts, under a title that does not clash.
+      { ref: "ABOUT-5", title: "Goal (section)", body: "Old goal [ref go1].", deleted: false },
       // Only a deleted item had its title, so this one is not a duplicate.
-      { ref: "ABOUT-4", title: "Background", body: "Old background.", deleted: false },
+      { ref: "ABOUT-6", title: "Background", body: "Old background.", deleted: false },
     ]);
     await client.close();
   });

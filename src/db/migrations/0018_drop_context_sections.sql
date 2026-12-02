@@ -10,13 +10,17 @@
 -- than a plan file does: an item keeps its section's own dates, where `contextAsItems` has only the project's to
 -- stamp, and the area is dated by the migration.
 --
--- **A section already converted is skipped.** The code before this migration reads and writes context items only, so
--- a database that ran it before migrating can hold a section and, beside it, the item it became (a `set_context`
--- re-run, a plan import, a protocol seeded afresh because the project had no pointer). Converting it again would make
--- a duplicate, and a title two context items share is one the title lookups refuse. So a section is left out when its
--- project has a live context item of the same title, and the protocol when the project already points at one (a
--- protocol cannot be deleted, so a pointer is a live item); the skipped section's references go with it, since the
--- item carries its own. `contextAsItems` never meets this, because a plan file holds one form or the other.
+-- **A section already converted is skipped, and only then.** The code before this migration reads and writes context
+-- items only, so a database that ran it before migrating can hold a section and, beside it, the item it became (a
+-- `set_context` re-run, a plan import, a protocol seeded afresh because the project had no pointer). Converting it
+-- again would make a duplicate. So a section is left out when its project has a live context item with the same title
+-- **and the same text** (both trimmed of whitespace, newlines included, since a body keeps the trailing newline a YAML
+-- block ends with; `btrim` alone strips only spaces), and its references go with it, since the item carries its own.
+-- A same-titled item that says something different is not its copy: the section still converts, titled "<heading> (section)", with its references, so nothing is lost and the
+-- pair is there to tidy by hand (two items sharing a title are what the title lookups refuse, hence the suffix). The
+-- protocol is left out whenever the project already points at one: a pointer is a live item (a protocol cannot be
+-- deleted), and the old text is what it replaced. `contextAsItems` never meets any of this, because a plan file holds
+-- one form or the other.
 --
 -- The reference check is replaced first, without its section branches, since by commit the table it read is gone.
 CREATE OR REPLACE FUNCTION "source_references_check"() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -65,8 +69,15 @@ SELECT
   base."top" + row_number() OVER (
     PARTITION BY s."project_id" ORDER BY (s."heading" = 'protocol') DESC, s."sort_order", s."heading"
   ) AS "number",
-  CASE WHEN s."heading" = 'protocol' THEN 'Protocol: How to work on this project' ELSE s."heading" END AS "title",
-  CASE WHEN btrim(s."content") = '' THEN NULL ELSE s."content" END AS "body",
+  CASE
+    WHEN s."heading" = 'protocol' THEN 'Protocol: How to work on this project'
+    WHEN EXISTS (
+      SELECT 1 FROM "items" i
+      WHERE i."project_id" = s."project_id" AND i."status" = 'context' AND i."title" = s."heading" AND i."deleted_at" IS NULL
+    ) THEN s."heading" || ' (section)'
+    ELSE s."heading"
+  END AS "title",
+  CASE WHEN btrim(s."content", E' \t\r\n') = '' THEN NULL ELSE s."content" END AS "body",
   s."heading" = 'protocol' AS "is_protocol",
   s."created_at",
   s."updated_at"
@@ -82,6 +93,7 @@ WHERE CASE
   ELSE NOT EXISTS (
     SELECT 1 FROM "items" i
     WHERE i."project_id" = s."project_id" AND i."status" = 'context' AND i."title" = s."heading" AND i."deleted_at" IS NULL
+      AND btrim(coalesce(i."body", ''), E' \t\r\n') = btrim(s."content", E' \t\r\n')
   )
 END;
 --> statement-breakpoint
@@ -111,7 +123,7 @@ UPDATE "source_references" r SET "item_id" = si."item_id", "section_id" = NULL
 FROM "section_items" si
 WHERE r."section_id" = si."section_id";
 --> statement-breakpoint
--- What is left on a section belongs to one that was skipped, and goes with it.
+-- What is left on a section belongs to a true copy that was skipped, and goes with it.
 DELETE FROM "source_references" WHERE "section_id" IS NOT NULL;
 --> statement-breakpoint
 -- The moved references are checked now rather than at commit, since a table with checks still pending can't be
