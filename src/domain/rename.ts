@@ -80,6 +80,13 @@ const containerOf = (ref: string): string => parentRef(ref) ?? `area:${areaOf(re
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
+ * What may sit either side of a ref for it to be a whole mention, shared by `rewriteRefs` and `mentionedRefs` so what
+ * a rename rewrites and what counts as a link (`CTX-18.1`) are one definition rather than two copies.
+ */
+const REF_BEFORE = "(?<![\\w\\-.:])";
+const REF_AFTER = "(?![\\w]|\\.\\d)";
+
+/**
  * Replace whole-ref mentions in `text` by `map`. A mention is the ref with no word character, `-` or `.` before it
  * (so `MCP-3` is not found inside `XMCP-3` or `apm:MCP-3`, which names a project and is left alone), and no word
  * character or `.digit` after it (so `MCP-3` is not found in `MCP-31` or `MCP-3.1`, which have their own entries).
@@ -88,7 +95,7 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function rewriteRefs(text: string, map: ReadonlyMap<string, string>): { text: string; times: number } {
   if (map.size === 0) return { text, times: 0 };
   const refs = [...map.keys()].sort((a, b) => b.length - a.length).map(escape);
-  const pattern = new RegExp(`(?<![\\w\\-.:])(${refs.join("|")})(?![\\w]|\\.\\d)`, "g");
+  const pattern = new RegExp(`${REF_BEFORE}(${refs.join("|")})${REF_AFTER}`, "g");
   let times = 0;
   const out = text.replace(pattern, (ref) => {
     times += 1;
@@ -103,6 +110,9 @@ export interface MentionedRef {
   ref: string;
 }
 
+/** A ref-shaped token, with an optional `key:` before it naming a project. */
+const MENTION = new RegExp(`${REF_BEFORE}(?:([a-z][a-z0-9-]*):)?([A-Za-z][A-Za-z0-9]*-\\d+(?:\\.\\d+)*)${REF_AFTER}`, "g");
+
 /**
  * Every ref-shaped mention in `text`, by the boundaries `rewriteRefs` uses, so what counts as a link (`CTX-18.1`) and
  * what a rename rewrites cannot differ. Ref-shaped is all it can know: `ISO-8601` looks like a ref, so a caller keeps
@@ -110,7 +120,7 @@ export interface MentionedRef {
  */
 export function mentionedRefs(text: string): MentionedRef[] {
   const found = new Map<string, MentionedRef>();
-  for (const match of text.matchAll(/(?<![\w\-.:])(?:([a-z][a-z0-9-]*):)?([A-Za-z][A-Za-z0-9]*-\d+(?:\.\d+)*)(?![\w]|\.\d)/g)) {
+  for (const match of text.matchAll(MENTION)) {
     const mention = { project: match[1] ?? null, ref: match[2]! };
     found.set(`${mention.project ?? ""}:${mention.ref}`, mention);
   }

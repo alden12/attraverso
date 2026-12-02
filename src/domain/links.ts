@@ -35,7 +35,11 @@ export interface Link {
   ref: string;
   title: string;
   status: string;
-  /** When the linking text or edge was last written: the item's update, or the comment's creation. Sorts newest first. */
+  /**
+   * What the list sorts by, newest first. Forward, the linked item's last update, so recently active targets come
+   * first (when this item's own text was written is one date for every forward link, so it would order nothing). Back,
+   * the linking item's last update, or the comment's creation.
+   */
   at: string;
   how: LinkKind[];
 }
@@ -75,28 +79,41 @@ export async function itemLinks(db: Database, ownerId: string, project: OwnedPro
     }
   };
 
-  // Forward: dependencies, in this project and named across.
+  // Forward: dependencies in this project.
   for (const row of await db
     .select(ROW)
     .from(dependencies)
     .innerJoin(items, eq(dependencies.dependsOnId, items.id))
     .where(and(eq(dependencies.itemId, item.id), isNull(items.deletedAt))))
     add(out, row, "depends on");
-  const scoped = await db.select().from(scopedDependencies).where(eq(scopedDependencies.itemId, item.id));
-  for (const target of scoped) {
-    const projectId = idOfKey.get(target.targetProject);
-    if (projectId === undefined) continue; // a project that isn't loaded: the "depends on" line still names it
-    const row = (await db.select(ROW).from(items).where(and(eq(items.projectId, projectId), eq(items.ref, target.targetRef), isNull(items.deletedAt))))[0];
-    if (row !== undefined) add(out, row, "depends on");
-  }
 
-  // Forward: what the title and body mention, kept where it names an item.
+  // Forward: dependencies named across projects, and what the title and body mention where it names an item. Gathered
+  // first and fetched one query per project rather than one per ref, since a long body holds dozens of ref-shaped
+  // tokens and on the hosted server each query is a network round trip.
+  const scopedTargets: { projectId: string; ref: string }[] = [];
+  for (const target of await db.select().from(scopedDependencies).where(eq(scopedDependencies.itemId, item.id))) {
+    const projectId = idOfKey.get(target.targetProject);
+    if (projectId !== undefined) scopedTargets.push({ projectId, ref: target.targetRef }); // one not loaded: the "depends on" line still names it
+  }
+  const mentioned: { projectId: string; ref: string }[] = [];
   for (const mention of mentionedRefs(`${item.title}\n${item.body ?? ""}`)) {
     const projectId = mention.project === null ? project.id : idOfKey.get(mention.project);
-    if (projectId === undefined || (projectId === project.id && mention.ref === item.ref)) continue;
-    const row = (await db.select(ROW).from(items).where(and(eq(items.projectId, projectId), eq(items.ref, mention.ref), isNull(items.deletedAt))))[0];
-    if (row !== undefined) add(out, row, "mentions");
+    if (projectId !== undefined && !(projectId === project.id && mention.ref === item.ref)) mentioned.push({ projectId, ref: mention.ref });
   }
+  const wanted = new Map<string, Set<string>>(); // project id -> refs
+  for (const { projectId, ref } of [...scopedTargets, ...mentioned]) wanted.set(projectId, (wanted.get(projectId) ?? new Set()).add(ref));
+  const rowsByKey = new Map<string, Row>();
+  for (const [projectId, refs] of wanted)
+    for (const row of await db
+      .select(ROW)
+      .from(items)
+      .where(and(eq(items.projectId, projectId), inArray(items.ref, [...refs]), isNull(items.deletedAt))))
+      rowsByKey.set(`${row.projectId}:${row.ref}`, row);
+  for (const [list, how] of [[scopedTargets, "depends on"], [mentioned, "mentions"]] as const)
+    for (const { projectId, ref } of list) {
+      const row = rowsByKey.get(`${projectId}:${ref}`);
+      if (row !== undefined) add(out, row, how);
+    }
 
   // Back: dependents, in this project and from others naming it.
   for (const row of await db

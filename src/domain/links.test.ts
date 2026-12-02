@@ -86,4 +86,28 @@ describe("itemLinks", () => {
         .where(and(eq(items.projectId, apm.id), eq(items.ref, `LOG-${n}`)));
     expect(await linksOf(db, ownerId, apm, "A-1", 3)).toEqual({ out: [], in: ["LOG-5 mentions", "LOG-4 mentions", "LOG-3 mentions"], moreOut: 0, moreIn: 2 });
   });
+
+  it("follows a dependency on another project's item both ways, and never doubles one inside a project", async () => {
+    const { db, ownerId } = await freshDb();
+    const apm = await createProject(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    const cloud = await createProject(db, { key: "apm-cloud", name: "Cloud", type: "software", ownerId }, ACTOR);
+    await createItem(db, { projectId: cloud.id, area: "OPS", title: "auth" }, ACTOR);
+    await createItem(db, { projectId: apm.id, area: "MCP", title: "server" }, ACTOR);
+    // A scoped edge and a mention of the same item: one link naming both.
+    await createItem(db, { projectId: apm.id, area: "MCP", title: "hosted", deps: ["apm-cloud:OPS-1", "MCP-1"], body: "Needs apm-cloud:OPS-1." }, ACTOR);
+    // A scoped edge naming its own project resolves to the same item as a plain one.
+    await createItem(db, { projectId: apm.id, area: "MCP", title: "also", deps: ["apm:MCP-1"] }, ACTOR);
+
+    expect((await linksOf(db, ownerId, apm, "MCP-2")).out.sort()).toEqual(["MCP-1 depends on", "apm-cloud:OPS-1 depends on+mentions"]);
+    expect((await linksOf(db, ownerId, cloud, "OPS-1")).in).toEqual(["apm:MCP-2 depends on+mentions"]);
+    expect((await linksOf(db, ownerId, apm, "MCP-1")).in.sort()).toEqual(["MCP-2 depends on", "MCP-3 depends on"]);
+  });
+
+  it("does not count an item's own comments as linking to it", async () => {
+    const { db, ownerId } = await freshDb();
+    const apm = await createProject(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    const one = await createItem(db, { projectId: apm.id, area: "A", title: "one" }, ACTOR);
+    await addComment(db, { projectId: apm.id, itemId: one.id, body: "A-1 is stuck." }, ACTOR);
+    expect((await linksOf(db, ownerId, apm, "A-1")).in).toEqual([]);
+  });
 });

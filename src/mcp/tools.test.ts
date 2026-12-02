@@ -22,6 +22,7 @@ import { createProjectWithDefaults, DEFAULT_PROTOCOL } from "../domain/projects"
 import { setSection } from "../domain/context";
 import { addComment, SHORT_ID } from "../domain/comments";
 import { INSTRUCTIONS, registerTools } from "./tools";
+import { LINKS_SHOWN } from "../domain/links";
 
 const ACTOR = "test";
 type Handler = (args: Record<string, unknown>) => Promise<CallToolResult>;
@@ -955,5 +956,36 @@ describe("listing a window of dates (CAL-2)", () => {
     expect(said(await tools.get("list_items")!({ project: "apm", to: "2026-10-31" }))).toMatch(/^1 item dated up to 2026-10-31/);
     expect(said(await tools.get("list_items")!({ project: "apm", from: "2026-11-08", to: "2026-11-02" }))).toMatch(/from 2026-11-08 is after to/);
     expect(said(await tools.get("list_items")!({ project: "apm", from: "this week" }))).toMatch(/not a calendar date/);
+  });
+});
+
+/** `get_item`'s `## Links` block (`CTX-18.1`): the cap, the count of the rest, and `links: "all"`. */
+describe("get_item links", () => {
+  let tools: Map<string, Handler>;
+
+  beforeAll(async () => {
+    const { db, ownerId } = await freshDb();
+    const apm = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    await createItem(db, { projectId: apm.id, area: "A", title: "target" }, ACTOR);
+    await createItem(db, { projectId: apm.id, area: "B", title: "named by it" }, ACTOR);
+    await createItem(db, { projectId: apm.id, area: "A", title: "points out", body: "See B-1." }, ACTOR);
+    for (let n = 1; n <= LINKS_SHOWN + 2; n++) await createItem(db, { projectId: apm.id, area: "LOG", title: `session ${n}`, body: "Worked on A-1." }, ACTOR);
+    tools = toolsOf(db, ownerId);
+  });
+
+  it("dates a forward link by the target's update, and a back link plainly", async () => {
+    const reply = said(await tools.get("get_item")!({ project: "apm", ref: "A-2" }));
+    expect(reply).toMatch(/## Links\nTo:\n- B-1 .*named by it \(mentions, updated \d{4}-\d\d-\d\d\)/);
+    const back = said(await tools.get("get_item")!({ project: "apm", ref: "B-1" }));
+    expect(back).toMatch(/From:\n- A-2 .*points out \(mentions, \d{4}-\d\d-\d\d\)/);
+  });
+
+  it("shows the newest few, counts the rest, and lists every one when asked", async () => {
+    const capped = said(await tools.get("get_item")!({ project: "apm", ref: "A-1" }));
+    expect(capped.match(/^- LOG-\d+ /gm)).toHaveLength(LINKS_SHOWN);
+    expect(capped).toContain('- and 2 older: get_item with links: "all" lists them');
+    const all = said(await tools.get("get_item")!({ project: "apm", ref: "A-1", links: "all" }));
+    expect(all.match(/^- LOG-\d+ /gm)).toHaveLength(LINKS_SHOWN + 2);
+    expect(all).not.toContain("older");
   });
 });

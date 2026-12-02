@@ -270,14 +270,15 @@ function fmtItemDetail(detail: ItemDetail, links?: ItemLinks): string {
   // in the second list is a session that worked on this one.
   if (links !== undefined && links.out.length + links.in.length > 0) {
     lines.push("", "## Links");
-    const fmtLinks = (heading: string, list: Link[], more: number) => {
+    // A forward link's date is the target's last update, not when this item mentioned it, so it says "updated".
+    const fmtLinks = (heading: string, list: Link[], more: number, dated: string) => {
       if (list.length === 0) return;
       lines.push(heading);
-      for (const link of list) lines.push(`- ${fmtItem(link)} (${link.how.join(", ")}, ${link.at.slice(0, 10)})`);
+      for (const link of list) lines.push(`- ${fmtItem(link)} (${link.how.join(", ")}, ${dated}${link.at.slice(0, 10)})`);
       if (more > 0) lines.push(`- and ${more} older: get_item with links: "all" lists them`);
     };
-    fmtLinks("To:", links.out, links.moreOut);
-    fmtLinks("From:", links.in, links.moreIn);
+    fmtLinks("To:", links.out, links.moreOut, "updated ");
+    fmtLinks("From:", links.in, links.moreIn, "");
   }
   return lines.join("\n");
 }
