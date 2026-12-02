@@ -54,7 +54,8 @@ export function contextAsItems(project: Project): Project {
   if (sections.length === 0) return rest;
 
   // The protocol first, then the others in the order the file had them.
-  const ordered = [...sections.filter(([heading]) => heading === PROTOCOL_HEADING), ...sections.filter(([heading]) => heading !== PROTOCOL_HEADING)];
+  // One stable sort rather than two filters: equal keys keep their order, so only the protocol moves.
+  const ordered = [...sections].sort(([a], [b]) => Number(b === PROTOCOL_HEADING) - Number(a === PROTOCOL_HEADING));
   const first = nextNumber(project, CONTEXT_AREA);
   const converted = ordered.map(([heading, body], index) => {
     const ref = `${CONTEXT_AREA}-${first + index}`;
