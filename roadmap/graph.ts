@@ -1122,7 +1122,8 @@ export function buildEdges(
           style: {
             stroke: lit ? hueOf(item) : "#7c8aa0",
             strokeWidth: lit ? 2.5 : crossArea ? 1.2 : 1.5,
-            strokeDasharray: crossArea ? "6 5" : undefined, // dashed: reads at a glance as a cross-group link
+            // Solid, so a dependency never reads as a mention's dotted line; a cross-group one is told apart by being
+            // thinner and fainter instead.
             opacity: lit ? 1 : crossArea ? 0.4 : 0.6,
           },
         };
@@ -1152,7 +1153,7 @@ export function buildEdges(
           pathOptions: { borderRadius: 12 },
           hidden: hiddenIds.has(item.id) || hiddenIds.has(target) || (!showMentions && !lit),
           zIndex: -1,
-          style: { stroke: lit ? hueOf(item) : "#7c8aa0", strokeWidth: lit ? 1.8 : 1, strokeDasharray: "2 4", opacity: lit ? 0.9 : 0.35 },
+          style: { stroke: lit ? hueOf(item) : "#7c8aa0", strokeWidth: lit ? 1.8 : 1, strokeDasharray: "2 4", opacity: lit ? 0.75 : 0.3 },
         };
       }),
   );
