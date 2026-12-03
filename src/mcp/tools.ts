@@ -28,7 +28,7 @@ import { itemLinks, LINKS_SHOWN, type ItemLinks, type Link } from "../domain/lin
 import type { Mentions } from "../domain/mentions";
 import { resumeProject, type ContextPack, type PackBoard } from "../domain/memory";
 import { setNext, type NextItem } from "../domain/next";
-import { listAreas, MAX_AREA_DESCRIPTION, MAX_AREA_NAME, setArea, type AreaSummary } from "../domain/areas";
+import { listAreas, MAX_AREA_DESCRIPTION, MAX_AREA_NAME, MIN_AREA_BODY, setArea, type AreaSummary } from "../domain/areas";
 import { aggregateSeries, listMetrics, recordMeasurements, type Measurement } from "../domain/measurements";
 import { toRecords } from "../serialise/measurements";
 import { search, DEFAULT_LIMIT as SEARCH_LIMIT, type SearchHit } from "../domain/search";
@@ -198,7 +198,8 @@ const fmtAreas = (list: AreaSummary[]): string => {
     .map(
       (a) =>
         `${a.key.padEnd(key)}  ${String(a.open).padStart(3)} open of ${String(a.total).padEnd(total)}${a.name === null ? "" : `  ${a.name}`}` +
-        (a.description === null ? "" : ` - ${a.description}`),
+        (a.description === null ? "" : ` - ${a.description}`) +
+        (a.maxBody === null ? "" : ` (bodies at most ${a.maxBody} characters)`),
     )
     .join("\n");
 };
@@ -592,6 +593,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
             key: z.string().describe('The ref prefix, e.g. "MCP". This is what list_items takes as `area`.'),
             name: z.string().nullable().describe("Null for an area nobody has named with set_area."),
             description: z.string().nullable().describe("What the area holds, in a line or two; null where nobody has said."),
+            maxBody: z.number().int().nullable().describe("The longest body its items may have, or null for no limit (set_area's max_body)."),
             open: z.number().int().describe("Items not done and not deleted."),
             total: z.number().int(),
           }),
@@ -620,20 +622,31 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         `${MAX_AREA_NAME} characters and shorter reads better, since it is read on the map at every zoom), and a line or ` +
         "two on what belongs in it, which the viewer shows with the area and list_areas returns. Omit a field to leave " +
         `it; pass description: null to clear it. The description is at most ${MAX_AREA_DESCRIPTION} characters - a longer ` +
-        "account is a context item (create_item with status `context`).",
+        "account is a context item (create_item with status `context`). max_body caps the body of every item in the area, " +
+        "for an area of brief records (a LOG of what a session worked on, kept to a title and links); create_item and " +
+        "edit_item then refuse a longer one.",
       inputSchema: {
         project: z.string(),
         key: z.string().describe('The area\'s ref prefix, e.g. "VIEW".'),
         name: z.string().optional().describe(`A word or two, at most ${MAX_AREA_NAME} characters; shorter reads better.`),
         description: z.string().nullable().optional().describe("What belongs in it, in a line or two. Null clears it."),
+        max_body: z
+          .number()
+          .int()
+          .nullable()
+          .optional()
+          .describe(`The longest body an item in this area may have, in characters (at least ${MIN_AREA_BODY}). Null removes the limit.`),
       },
     },
-    async ({ project, key, name, description }): Promise<CallToolResult> =>
+    async ({ project, key, name, description, max_body }): Promise<CallToolResult> =>
       guarded(async () => {
         const p = await resolveProject(db, caller, project);
-        const area = await setArea(db, p.id, { key, name, description }, ACTOR);
+        const area = await setArea(db, p.id, { key, name, description, maxBody: max_body }, ACTOR);
         await store.persist();
-        return text(`${area.key}: ${area.name}${area.description === null ? "" : `\n${area.description}`}`);
+        return text(
+          `${area.key}: ${area.name}${area.description === null ? "" : `\n${area.description}`}` +
+            (area.maxBody === null ? "" : `\nItem bodies here are at most ${area.maxBody} characters.`),
+        );
       }),
   );
 

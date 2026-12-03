@@ -16,7 +16,7 @@
  */
 import { and, asc, eq, isNull, max, notInArray, sql } from "drizzle-orm";
 import { CLOSED_STATUSES } from "../../scripts/tickets";
-import type { Database } from "../db/client";
+import type { Database, Tx } from "../db/client";
 import { areas, items } from "../db/schema";
 import { maybeOne, one } from "../db/rows";
 import { mutate, type Actor } from "./events";
@@ -29,6 +29,8 @@ export interface AreaSummary {
   name: string | null;
   /** What it is for, in a sentence or two, or null where nobody has said. */
   description: string | null;
+  /** The longest body its items may have, or null for no limit (`CTX-18.2`). */
+  maxBody: number | null;
   /** Items not done and not soft-deleted: the count that matches what a board shows. */
   open: number;
   /** Every item in it, so "8 of 24 left" is answerable without a second call. */
@@ -59,13 +61,13 @@ export async function listAreas(db: Database, projectId: OwnedProjectId): Promis
   const meta = new Map(
     (await db.select().from(areas).where(eq(areas.projectId, projectId)).orderBy(asc(areas.sortOrder))).map((a) => [
       a.key,
-      { name: a.name, description: a.description, sortOrder: a.sortOrder },
+      { name: a.name, description: a.description, maxBody: a.maxBody, sortOrder: a.sortOrder },
     ]),
   );
 
   const unnamed = Number.MAX_SAFE_INTEGER;
   return counts
-    .map((row) => ({ key: row.key, name: meta.get(row.key)?.name ?? null, description: meta.get(row.key)?.description ?? null, open: row.open, total: row.total }))
+    .map((row) => ({ key: row.key, name: meta.get(row.key)?.name ?? null, description: meta.get(row.key)?.description ?? null, maxBody: meta.get(row.key)?.maxBody ?? null, open: row.open, total: row.total }))
     .sort((a, b) => (meta.get(a.key)?.sortOrder ?? unnamed) - (meta.get(b.key)?.sortOrder ?? unnamed) || a.key.localeCompare(b.key));
 }
 
@@ -90,6 +92,33 @@ export interface AreaMeta {
   key: string;
   name: string;
   description: string | null;
+  maxBody: number | null;
+}
+
+/**
+ * The smallest body limit an area takes. Below this, a body could not hold even a few refs, and the limit would be a
+ * mistake rather than a policy.
+ */
+export const MIN_AREA_BODY = 40;
+
+/**
+ * Refuse a body longer than its area allows (`CTX-18.2`). The limit is the area's data, set with `setArea`, so the
+ * domain never asks what an area is called: a LOG area, which keeps each session's record to a title and links, is
+ * one use of it, not a special case. **The refusal names where the rest goes**, as the comment cap's does (`CTX-2`): a
+ * limit with no destination loses what was written rather than relocating it. Checked on create and edit, never on
+ * import or on rename: a plan file someone edited by hand still loads, and an item moved into a capped area keeps a
+ * body that was written under its old area's rules (decided on #198's review, 2026-12-03), until it is next edited.
+ */
+export async function assertBodyFits(tx: Tx, projectId: string, area: string, body: string | null | undefined): Promise<void> {
+  if (body === null || body === undefined) return;
+  const row = (await tx.select({ maxBody: areas.maxBody }).from(areas).where(and(eq(areas.projectId, projectId), eq(areas.key, area))))[0];
+  const limit = row?.maxBody ?? null;
+  if (limit === null || body.length <= limit) return;
+  throw new Error(
+    `an item's body in ${area} is at most ${limit} characters (this is ${body.length}), set on the area with set_area. ` +
+      "Keep it to what the area is for, and move the rest to the other item it is about: a comment there (add_comment with " +
+      "its ref), or, if it is settled description, that item's own body (edit_item).",
+  );
 }
 
 /**
@@ -106,7 +135,7 @@ export interface AreaMeta {
 export async function setArea(
   db: Database,
   projectId: OwnedProjectId,
-  input: { key: string; name?: string; description?: string | null },
+  input: { key: string; name?: string; description?: string | null; maxBody?: number | null },
   actor: Actor,
 ): Promise<AreaMeta> {
   const key = input.key.trim().toUpperCase();
@@ -127,6 +156,11 @@ export async function setArea(
     );
   }
 
+  const maxBody = input.maxBody;
+  if (maxBody !== undefined && maxBody !== null && (!Number.isInteger(maxBody) || maxBody < MIN_AREA_BODY)) {
+    throw new Error(`an area's body limit is a whole number of characters, at least ${MIN_AREA_BODY}; null removes it`);
+  }
+
   return mutate(db, actor, async (tx) => {
     const before = maybeOne(await tx.select().from(areas).where(and(eq(areas.projectId, projectId), eq(areas.key, key))));
     const after =
@@ -139,6 +173,7 @@ export async function setArea(
                 key,
                 name: name ?? key,
                 description: description ?? null,
+                maxBody: maxBody ?? null,
                 // After every existing row, so naming an area does not reorder the ones already named.
                 sortOrder: ((await tx.select({ last: max(areas.sortOrder) }).from(areas).where(eq(areas.projectId, projectId)))[0]?.last ?? -1) + 1,
               })
@@ -147,12 +182,12 @@ export async function setArea(
         : one(
             await tx
               .update(areas)
-              .set({ ...(name !== undefined && { name }), ...(description !== undefined && { description }) })
+              .set({ ...(name !== undefined && { name }), ...(description !== undefined && { description }), ...(maxBody !== undefined && { maxBody }) })
               .where(eq(areas.id, before.id))
               .returning(),
           );
     return {
-      result: { key: after.key, name: after.name, description: after.description },
+      result: { key: after.key, name: after.name, description: after.description, maxBody: after.maxBody },
       event: { projectId, entityType: "area", entityId: after.id, kind: before === null ? "created" : "edited", before, after },
     };
   });

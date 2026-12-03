@@ -13,6 +13,7 @@ import { dependencies, items, projects } from "../db/schema";
 import type { OwnedProjectId } from "./owned";
 import { mutate, type Actor, type EventInput } from "./events";
 import { dependencyRefs, setDependencies } from "./dependencies";
+import { assertBodyFits } from "./areas";
 import { setMentions, type Mentions } from "./mentions";
 import { listComments, type Comment } from "./comments";
 import { addSources, liveSources, NO_SOURCES, referenceChanges, retireRemovedPointers, type AddedSource, type ReferenceChange, type SourcesInput } from "./references";
@@ -162,6 +163,7 @@ export async function insertItem(tx: Tx, input: NewItem, actor: Actor): Promise<
   const dueOn = input.due ?? null;
   assertDates(startOn, dueOn);
   const { ref, path, area, parentId } = await allocate(tx, input.projectId, input);
+  await assertBodyFits(tx, input.projectId, area, input.body === undefined ? undefined : bareForm(input.body));
   const item = one(
     await tx
       .insert(items)
@@ -345,6 +347,7 @@ export async function editItem(db: Database, input: EditItem, actor: Actor): Pro
   return mutate(db, actor, async (tx) => {
     const before = maybeOne(await tx.select().from(items).where(and(eq(items.projectId, input.projectId), eq(items.ref, input.ref))));
     if (before === null) throw new Error(`no ticket "${input.ref}" in this project`);
+    if (input.body !== undefined) await assertBodyFits(tx, input.projectId, before.areaKey, bareForm(input.body));
     const changes: Partial<typeof items.$inferInsert> = { updatedAt: timestamp() };
     if (input.title !== undefined) changes.title = input.title;
     if (input.body !== undefined) changes.body = bareForm(input.body);

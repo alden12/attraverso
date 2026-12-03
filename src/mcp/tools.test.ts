@@ -794,10 +794,29 @@ describe("list_areas returns records", () => {
     // as one whose name happens to be its prefix.
     expect((result.structuredContent as { areas: unknown[] }).areas).toEqual([
       // The protocol's area, named when it is seeded (CTX-19.2); a context item is not open work.
-      { key: "ABOUT", name: "About", description: expect.any(String), open: 0, total: 1 },
-      { key: "MCP", name: null, description: null, open: 1, total: 2 },
+      { key: "ABOUT", name: "About", description: expect.any(String), maxBody: null, open: 0, total: 1 },
+      { key: "MCP", name: null, description: null, maxBody: null, open: 1, total: 2 },
     ]);
     expect(said(result)).toMatch(/MCP +1 open of 2/); // padded into a column, since this is scanned
+  });
+
+  it("carries the body limit set_area's max_body gives, and create_item refuses past it", async () => {
+    const { db, ownerId } = await freshDb();
+    await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    const tools = toolsOf(db, ownerId);
+
+    expect(said(await tools.get("set_area")!({ project: "apm", key: "LOG", max_body: 60 }))).toContain("at most 60 characters");
+    await tools.get("create_item")!({ project: "apm", area: "LOG", title: "session", body: "x".repeat(60) });
+    const listed = await tools.get("list_areas")!({ project: "apm" });
+    expect((listed.structuredContent as { areas: { key: string; maxBody: number | null }[] }).areas.find((a) => a.key === "LOG")?.maxBody).toBe(60);
+    expect(said(listed)).toContain("bodies at most 60 characters");
+
+    const refused = await tools.get("create_item")!({ project: "apm", area: "LOG", title: "too long", body: "x".repeat(61) });
+    expect(refused.isError).toBe(true);
+    expect(said(refused)).toContain("add_comment");
+    // null removes it, and the reply then says nothing about a limit.
+    expect(said(await tools.get("set_area")!({ project: "apm", key: "LOG", max_body: null }))).not.toContain("at most");
+    expect((await tools.get("create_item")!({ project: "apm", area: "LOG", title: "long", body: "x".repeat(61) })).isError).toBeUndefined();
   });
 });
 

@@ -182,6 +182,9 @@ export const areas = pgTable(
     name: text("name").notNull(),
     description: text("description"),
     colour: text("colour"), // stable hue, so the viewer stops assigning by first-seen order
+    // The longest body an item in this area may have, or none (`CTX-18.2`): how an area of brief records (a LOG of
+    // links) stays brief, stated as data so the domain never branches on what an area is called.
+    maxBody: integer("max_body"),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: text("created_at").notNull().$defaultFn(timestamp),
   },

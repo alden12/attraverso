@@ -24,6 +24,12 @@ const areaSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
   colour: z.string().optional(),
+  // The file refuses only what can never be a limit (a fraction, zero, a negative), named rather than failing at insert
+  // or refusing every body in the area. The policy minimum, `MIN_AREA_BODY`, stays a write-time rule in `setArea`, as
+  // the comment cap does, so a committed plan keeps loading whatever that minimum later becomes. Bodies past the
+  // limit are not checked either: that rule is about the bodies, so a file written before the limit still loads
+  // (`CTX-18.2`).
+  max_body: z.number().int().positive().optional(),
   sort_order: z.number(),
   id: z.string(),
   created_at: z.string(),
@@ -376,6 +382,7 @@ export async function exportStore(db: Database, ownerId: string): Promise<Store>
         name: a.name,
         description: opt(a.description),
         colour: opt(a.colour),
+        max_body: opt(a.maxBody),
         sort_order: a.sortOrder,
         id: a.id,
         created_at: a.createdAt,
@@ -565,6 +572,7 @@ async function insertStore(tx: Tx, store: Store, owner?: string): Promise<void> 
           name: a.name,
           description: a.description ?? null,
           colour: a.colour ?? null,
+          maxBody: a.max_body ?? null,
           sortOrder: a.sort_order,
           createdAt: a.created_at,
         })),

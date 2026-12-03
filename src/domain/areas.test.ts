@@ -7,8 +7,10 @@ import { describe, expect, it } from "vitest";
 import { freshDb } from "../db/testing";
 import { areas } from "../db/schema";
 import { createProject } from "./projects";
-import { createItem, deleteItem, setStatus } from "./items";
-import { listAreas, MAX_AREA_DESCRIPTION, MAX_AREA_NAME, setArea } from "./areas";
+import { createItem, deleteItem, editItem, setStatus } from "./items";
+import { stringify } from "yaml";
+import { exportStore, importStore, parseStore } from "../serialise/plan";
+import { listAreas, MAX_AREA_DESCRIPTION, MAX_AREA_NAME, MIN_AREA_BODY, setArea } from "./areas";
 
 const ACTOR = "test";
 const project = (db: Awaited<ReturnType<typeof freshDb>>["db"], ownerId: string) =>
@@ -23,7 +25,7 @@ describe("listAreas", () => {
     await createItem(db, { projectId: p.id, area: "MCP", title: "server" }, ACTOR);
     expect(await db.select().from(areas)).toHaveLength(0);
 
-    expect(await listAreas(db, p.id)).toEqual([{ key: "MCP", name: null, description: null, open: 1, total: 1 }]);
+    expect(await listAreas(db, p.id)).toEqual([{ key: "MCP", name: null, description: null, maxBody: null, open: 1, total: 1 }]);
     await close();
   });
 
@@ -35,7 +37,7 @@ describe("listAreas", () => {
     await deleteItem(db, { projectId: p.id, ref: "MCP-3" }, ACTOR);
 
     // A deleted item is in neither count: it is not work left, and it is not work that was done.
-    expect(await listAreas(db, p.id)).toEqual([{ key: "MCP", name: null, description: null, open: 1, total: 2 }]);
+    expect(await listAreas(db, p.id)).toEqual([{ key: "MCP", name: null, description: null, maxBody: null, open: 1, total: 2 }]);
     await close();
   });
 
@@ -45,7 +47,7 @@ describe("listAreas", () => {
     await createItem(db, { projectId: p.id, area: "DATA", title: "schema" }, ACTOR);
     await createItem(db, { projectId: p.id, area: "DATA", title: "the storage model", status: "context" }, ACTOR);
 
-    expect(await listAreas(db, p.id)).toEqual([{ key: "DATA", name: null, description: null, open: 1, total: 2 }]);
+    expect(await listAreas(db, p.id)).toEqual([{ key: "DATA", name: null, description: null, maxBody: null, open: 1, total: 2 }]);
     await close();
   });
 
@@ -72,10 +74,10 @@ describe("setArea (PROJ-3)", () => {
     const p = await project(db, ownerId);
     await createItem(db, { projectId: p.id, area: "VIEW", title: "graph" }, ACTOR);
 
-    expect(await setArea(db, p.id, { key: "view", name: "Viewer" }, ACTOR)).toEqual({ key: "VIEW", name: "Viewer", description: null });
+    expect(await setArea(db, p.id, { key: "view", name: "Viewer" }, ACTOR)).toEqual({ key: "VIEW", name: "Viewer", description: null, maxBody: null });
     await setArea(db, p.id, { key: "VIEW", description: "Everything you see in the browser." }, ACTOR);
     expect(await listAreas(db, p.id)).toEqual([
-      { key: "VIEW", name: "Viewer", description: "Everything you see in the browser.", open: 1, total: 1 },
+      { key: "VIEW", name: "Viewer", description: "Everything you see in the browser.", maxBody: null, open: 1, total: 1 },
     ]);
     await setArea(db, p.id, { key: "VIEW", description: null }, ACTOR);
     expect((await listAreas(db, p.id))[0]).toMatchObject({ name: "Viewer", description: null });
@@ -104,5 +106,71 @@ describe("setArea (PROJ-3)", () => {
     await expect(setArea(db, p.id, { key: "VIEW", name: "x".repeat(MAX_AREA_NAME + 1) }, ACTOR)).rejects.toThrow(/description/);
     await expect(setArea(db, p.id, { key: "VIEW", description: "x".repeat(MAX_AREA_DESCRIPTION + 1) }, ACTOR)).rejects.toThrow(/context item/);
     await close();
+  });
+});
+
+describe("an area's body limit (CTX-18.2)", () => {
+  it("refuses a longer body on create and edit, naming where the rest goes, and allows one that fits", async () => {
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    expect(await setArea(db, p.id, { key: "LOG", maxBody: 60 }, ACTOR)).toMatchObject({ key: "LOG", maxBody: 60 });
+    await createItem(db, { projectId: p.id, area: "LOG", title: "Memory design", body: "CTX-18, CTX-18.1" }, ACTOR);
+    await expect(createItem(db, { projectId: p.id, area: "LOG", title: "too long", body: "x".repeat(61) }, ACTOR)).rejects.toThrow(
+      /at most 60 characters \(this is 61\).*add_comment/,
+    );
+    await expect(editItem(db, { projectId: p.id, ref: "LOG-1", body: "y".repeat(61) }, ACTOR)).rejects.toThrow(/at most 60/);
+    // A title edit never meets it, and other areas have no limit.
+    await editItem(db, { projectId: p.id, ref: "LOG-1", title: "Medium-term memory design" }, ACTOR);
+    await createItem(db, { projectId: p.id, area: "CTX", title: "long", body: "z".repeat(500) }, ACTOR);
+    await close();
+  });
+
+  it("is removed with null, refuses a limit below the minimum, and lists with the area", async () => {
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    await expect(setArea(db, p.id, { key: "LOG", maxBody: MIN_AREA_BODY - 1 }, ACTOR)).rejects.toThrow(/at least/);
+    await expect(setArea(db, p.id, { key: "LOG", maxBody: 50.5 }, ACTOR)).rejects.toThrow(/whole number/);
+    await setArea(db, p.id, { key: "LOG", maxBody: 50 }, ACTOR);
+    await createItem(db, { projectId: p.id, area: "LOG", title: "one" }, ACTOR);
+    expect((await listAreas(db, p.id))[0]).toMatchObject({ key: "LOG", maxBody: 50 });
+    // Naming it later leaves the limit alone; null removes it.
+    await setArea(db, p.id, { key: "LOG", name: "Log" }, ACTOR);
+    expect((await listAreas(db, p.id))[0]).toMatchObject({ name: "Log", maxBody: 50 });
+    await setArea(db, p.id, { key: "LOG", maxBody: null }, ACTOR);
+    await editItem(db, { projectId: p.id, ref: "LOG-1", body: "w".repeat(200) }, ACTOR);
+    await close();
+  });
+
+  it("round-trips through the plan file, and a body already past it still loads", async () => {
+    const origin = await freshDb();
+    const p = await project(origin.db, origin.ownerId);
+    await createItem(origin.db, { projectId: p.id, area: "LOG", title: "written before the limit", body: "v".repeat(100) }, ACTOR);
+    await setArea(origin.db, p.id, { key: "LOG", maxBody: 50 }, ACTOR);
+    const store = await exportStore(origin.db, origin.ownerId);
+    expect(store.projects[0]?.areas).toMatchObject([{ key: "LOG", max_body: 50 }]);
+    await origin.close();
+
+    const target = await freshDb();
+    await importStore(target.db, store);
+    const [loaded] = (await exportStore(target.db, target.ownerId)).projects;
+    expect(loaded?.areas).toMatchObject([{ key: "LOG", max_body: 50 }]);
+    expect(loaded?.items.find((item) => item.ref === "LOG-1")?.body).toBe("v".repeat(100));
+    await target.close();
+  });
+
+  it("refuses a limit in the plan file that can never be one, by name, and loads one under today's minimum", async () => {
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    await setArea(db, p.id, { key: "LOG", maxBody: 50 }, ACTOR);
+    const store = await exportStore(db, ownerId);
+    await close();
+    const withLimit = (maxBody: number) =>
+      stringify({ ...store, projects: store.projects.map((proj) => ({ ...proj, areas: proj.areas.map((a) => ({ ...a, max_body: maxBody })) })) });
+
+    expect(parseStore(withLimit(MIN_AREA_BODY)).projects[0]?.areas).toMatchObject([{ max_body: MIN_AREA_BODY }]);
+    for (const bad of [50.5, 0, -1]) expect(() => parseStore(withLimit(bad))).toThrow(/max_body/);
+    // Below the minimum `setArea` enforces, but a whole positive number: a committed plan must keep loading if that
+    // minimum is ever raised, so the policy is a write-time rule and the file only refuses what can't be a limit.
+    expect(parseStore(withLimit(MIN_AREA_BODY - 1)).projects[0]?.areas).toMatchObject([{ max_body: MIN_AREA_BODY - 1 }]);
   });
 });
