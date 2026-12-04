@@ -15,10 +15,11 @@
  */
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { isStoreFile, layoutPathFor, LEGACY_STORE_SUFFIX, referencesPathFor, STORE_FILE } from "./paths";
+import { findStoresDown, walkRootFor } from "./discover";
 import type { Database } from "../db/client";
 import { ensureUser, LOCAL_IDENTITY } from "../domain/users";
 import { appendMeasurements, loadMeasurements, measurementsDirFor, readMeasurements, type MeasurementRecord } from "./measurements";
@@ -83,12 +84,73 @@ export function resolveStorePath(explicit?: string): string {
  * paths. Repeating `--store` avoids the question entirely.
  */
 export function resolveStorePaths(explicit?: string[]): [string, ...string[]] {
+  return resolveStores(explicit).paths;
+}
+
+/**
+ * `resolveStorePaths`, saying whether finding the plans below stopped at a bound (`IMP-21`), for the startup line.
+ *
+ * **Discovered, the plans are every one up and down** (`IMP-21`): the nearest up from the working directory (as
+ * ever), then every plan below the repo's root, or below the working directory outside a repo (`findStoresDown`), so
+ * a repo's nested plans and an org folder's cloned repos load with nothing named. **The nearest up stays primary**, so
+ * a project created at runtime lands where it always did; outside a repo with nothing up, the first found below is.
+ * `--store` and `APM_STORE_PATH` still win outright and walk nothing, so a setup that names its files is unchanged.
+ */
+export function resolveStores(explicit?: string[]): { paths: [string, ...string[]]; capped: boolean; skipped: { path: string; reason: string }[] } {
   const listed = pathList(explicit) ?? pathList([process.env.APM_STORE_PATH]);
-  if (listed !== undefined) return listed;
-  const repo = repoRootAbove(process.cwd());
-  const [first, ...rest] = findStoreUp(process.cwd(), repo);
-  if (first !== undefined) return [first, ...rest];
-  return [repo === undefined ? homeStorePath() : join(repo, STORE_FILE)];
+  if (listed !== undefined) return { paths: listed, capped: false, skipped: [] };
+  const cwd = process.cwd();
+  const repo = repoRootAbove(cwd);
+  const up = findStoreUp(cwd, repo);
+  const root = walkRootFor(cwd, repo, homedir());
+  const down = root === undefined ? { paths: [], capped: false } : findStoresDown(root);
+  const primary = up[0] ?? (repo !== undefined ? join(repo, STORE_FILE) : (down.paths[0] ?? homeStorePath()));
+  const kept = [...new Set([primary, ...up])];
+  const { extra, skipped } = keepDistinct(kept, down.paths.filter((path) => !kept.includes(path)));
+  const [first, ...rest] = [...kept, ...extra] as [string, ...string[]];
+  return { paths: [first, ...rest], capped: down.capped, skipped };
+}
+
+/**
+ * The plans found below, less any that would stop the server starting (`IMP-21`): one holding a project already
+ * loaded (a second clone of a repo, or an app that keeps a plan per session under one key), or one that does not
+ * parse. **Found plans are optional, named ones are not**: a plan nobody asked for must never take the server down,
+ * so each is skipped with its reason, for the startup line, where a named file that clashes still fails loudly in
+ * `open`. First found wins, after the plans up from the working directory, which always load.
+ */
+function keepDistinct(kept: string[], found: string[]): { extra: string[]; skipped: { path: string; reason: string }[] } {
+  const owner = new Map<string, string>();
+  const keysOf = (path: string): string[] => {
+    if (!existsSync(path)) return [];
+    const store = parseStore(readFileSync(path, "utf8"));
+    return store.projects.flatMap((project) => [`key ${project.key}`, `id ${project.id}`]);
+  };
+  for (const path of kept) {
+    try {
+      for (const handle of keysOf(path)) owner.set(handle, path);
+    } catch {
+      // A named or nearest plan that does not parse fails in `open`, with its own message.
+    }
+  }
+  const extra: string[] = [];
+  const skipped: { path: string; reason: string }[] = [];
+  for (const path of found) {
+    let handles: string[];
+    try {
+      handles = keysOf(path);
+    } catch {
+      skipped.push({ path, reason: "does not parse" });
+      continue;
+    }
+    const clash = handles.find((handle) => owner.has(handle));
+    if (clash !== undefined) {
+      skipped.push({ path, reason: `its project ${clash.replace(/^key /, "")} is already loaded from ${displayPath(owner.get(clash)!)}` });
+      continue;
+    }
+    for (const handle of handles) owner.set(handle, path);
+    extra.push(path);
+  }
+  return { extra, skipped };
 }
 
 /**

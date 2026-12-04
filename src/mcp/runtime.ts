@@ -10,7 +10,8 @@ import { basename } from "node:path";
 import type { Database } from "../db/client";
 import { createInMemoryDb } from "../db/memory";
 import { requireCurrentSchema } from "../db/schemaVersion";
-import { accessTo, createStoreFile, displayPath, resolveStorePaths, storePathsIn, type StoreAccess } from "../serialise/store";
+import { accessTo, createStoreFile, displayPath, resolveStores, storePathsIn, type StoreAccess } from "../serialise/store";
+import { MAX_PLANS, MAX_REPOS } from "../serialise/discover";
 import { createUnavailableMediaStore } from "../media/store";
 import { isLegacyStore } from "../serialise/paths";
 import { fileSources, type ViewerSources } from "./viewer";
@@ -41,14 +42,24 @@ export const storeArg = (): string | undefined => storeArgs()?.[0];
  */
 export async function fileBacked(): Promise<Runtime> {
   const { db } = await createInMemoryDb();
-  const store = createStoreFile(resolveStorePaths(storeArgs()));
+  const { paths, capped, skipped } = resolveStores(storeArgs());
+  const store = createStoreFile(paths);
   const { created } = await store.open(db);
   return {
     db,
     access: accessTo(store, db),
     // Media resolves against the primary store, which is also where a project created at runtime lands.
     sources: { ...fileSources(store.path), fileOf: (key) => displayPath(store.fileOf(key)) },
-    describe: `store: ${store.paths.join(", ")}${created ? ", created" : ""}${legacyNote(store.paths)}`,
+    describe:
+      `store: ${store.paths.join(", ")}${created ? ", created" : ""}${legacyNote(store.paths)}` +
+      // Said, so a plan missing from a big org folder is visible before anyone goes looking (`IMP-21`).
+      (capped ? `; stopped looking for plans at ${MAX_PLANS} plans or ${MAX_REPOS} repos, so some may be missing: name them with --store` : "") +
+      // The first few by name; an app keeping a plan per session under one key would otherwise fill the line.
+      skipped
+        .slice(0, 3)
+        .map(({ path, reason }) => `; skipped ${displayPath(path)}: ${reason}`)
+        .join("") +
+      (skipped.length > 3 ? `; and ${skipped.length - 3} more skipped` : ""),
   };
 }
 
