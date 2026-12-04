@@ -839,6 +839,47 @@ export function endOnBoxes(edges: Edge[], nested: NestedPlan[], hiddenIds: Set<s
   });
 }
 
+/**
+ * How many cards a graph can draw before zooming out starts thinning them (`VIEW-63.2`): below this every card is
+ * drawn at every zoom, since the DOM copes and a thinned area would only look emptier than it is.
+ */
+export const THIN_FROM_CARDS = 250;
+/** The zooms below which every 2nd, then every 3rd, card is drawn: inside the cards' fade (`FADE_BANDS`, 0.35 to 0.1). */
+export const THIN_BELOW_ZOOM: readonly (readonly [zoom: number, every: number])[] = [
+  [0.2, 3],
+  [0.3, 2],
+];
+
+/**
+ * Draw every `n`th card at this zoom (1 is all of them). The cheap stand-in for levels of detail (`VIEW-78`): every
+ * card is a DOM node, several plans on one graph made zooming sluggish, and zoomed that far out a card is a faint
+ * shape whose job is only to say the area has things in it, which a third of them still say.
+ */
+export function thinningFor(zoom: number, cards: number): number {
+  if (cards <= THIN_FROM_CARDS) return 1;
+  return THIN_BELOW_ZOOM.find(([below]) => zoom < below)?.[1] ?? 1;
+}
+
+/**
+ * Each leaf card's place among its siblings (the cards sharing its area or ticket box), in reading order, so that
+ * keeping every `n`th by it thins each box evenly rather than emptying one corner. Ticket boxes aren't ranked, since
+ * they frame what's in them and are always kept, as are ghosts and overviews.
+ */
+export function thinningRanks(nodes: readonly RoadmapNode[]): Map<string, number> {
+  const groups = new Map<string, RoadmapNode[]>();
+  for (const node of nodes) {
+    if (node.type !== "item") continue;
+    const parent = node.parentId ?? "";
+    groups.set(parent, [...(groups.get(parent) ?? []), node]);
+  }
+  const ranks = new Map<string, number>();
+  for (const group of groups.values()) {
+    group.sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
+    group.forEach((node, rank) => ranks.set(node.id, rank));
+  }
+  return ranks;
+}
+
 /** Every project key in a nested tree, for telling a link to a drawn project from one to a project not loaded. */
 const keysOf = (nested: NestedPlan[]): string[] => nested.flatMap((plan) => [plan.key, ...keysOf(plan.nested)]);
 
