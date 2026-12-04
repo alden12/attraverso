@@ -30,7 +30,8 @@ const areaSchema = z.object({
   // limit are not checked either: that rule is about the bodies, so a file written before the limit still loads
   // (`CTX-18.2`).
   max_body: z.number().int().positive().optional(),
-  // Likewise only what can never be a count; `MAX_SHOW_RECENT` is `setArea`'s rule (`CTX-18.3`).
+  // Likewise only what can never be a count; `MAX_SHOW_RECENT` is `setArea`'s rule, and get_project clamps to it on
+  // read, so a larger one here loads and shows no more (`CTX-18.3`).
   show_recent: z.number().int().positive().optional(),
   sort_order: z.number(),
   id: z.string(),

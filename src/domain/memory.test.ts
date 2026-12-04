@@ -5,14 +5,14 @@
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { freshDb } from "../db/testing";
-import { events, comments } from "../db/schema";
+import { areas, events, comments } from "../db/schema";
 import { createProject, setDirection } from "./projects";
 import { createItem, deleteItem, setStatus } from "./items";
 import { setNext } from "./next";
 import { getSection, listSections, setSection, PROTOCOL_HEADING } from "./context";
 import { addComment, deleteComment, editComment, listComments, MAX_BODY, shortCommentId } from "./comments";
-import { FULL_BOARD_LIMIT, resumeProject } from "./memory";
-import { setArea } from "./areas";
+import { FULL_BOARD_LIMIT, MAX_RECENT_BODY, resumeProject } from "./memory";
+import { MAX_SHOW_RECENT, setArea } from "./areas";
 
 const ACTOR = "test";
 
@@ -128,6 +128,30 @@ describe("resume", () => {
       { ref: "LOG-3", title: "compaction 3", body: "state 3" },
       { ref: "LOG-2", title: "compaction 2", body: "state 2" },
     ]);
+    await close();
+  });
+
+  it("bounds the recent block on read, whatever the plan file says (CTX-18.3)", async () => {
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    const long = "x".repeat(MAX_RECENT_BODY + 50);
+    for (let n = 0; n < MAX_SHOW_RECENT + 3; n++) await createItem(db, { projectId: p.id, area: "LOG", title: `compaction ${n}`, status: "done", body: long }, ACTOR);
+    await createItem(db, { projectId: p.id, area: "LOG", title: "short", status: "done", body: "fits" }, ACTOR);
+    await setArea(db, p.id, { key: "LOG", showRecent: 2 }, ACTOR);
+    // What a hand-edited or merged plan file can hold: setArea refuses it, the loader does not.
+    await db.update(areas).set({ showRecent: 50 }).where(eq(areas.key, "LOG"));
+
+    // No body limit on the area: at most MAX_SHOW_RECENT items, each long body cut to MAX_RECENT_BODY and saying so.
+    let items = (await resumeProject(db, p.id)).recent[0]!.items;
+    expect(items).toHaveLength(MAX_SHOW_RECENT);
+    expect(items[0]!.body).toBe("fits");
+    expect(items[1]!.body).toBe(`${"x".repeat(MAX_RECENT_BODY)} [cut: get_item for the rest]`);
+
+    // A limit on the area cuts to it, including bodies written before it was set, which loading never checks.
+    await setArea(db, p.id, { key: "LOG", maxBody: 100 }, ACTOR);
+    items = (await resumeProject(db, p.id)).recent[0]!.items;
+    expect(items[1]!.body).toBe(`${"x".repeat(100)} [cut: get_item for the rest]`);
+    expect(items[0]!.body).toBe("fits");
     await close();
   });
 

@@ -9,6 +9,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { repoRootAbove } from "../serialise/store";
 
 /** What a project's hook runs: its own install when it has one, which `npx` finds before fetching. */
 export const HOOK_COMMAND = "npx -y attraverso compacted";
@@ -42,9 +43,13 @@ export function installHook(path: string, command: string, force: boolean): "wri
   return "written";
 }
 
-/** The command line: `attraverso install-hooks [--force]`, from the project's root. */
-export function runInstallHooks(args: string[]): void {
-  const path = join(process.cwd(), ".claude", "settings.json");
+/**
+ * The command line: `attraverso install-hooks [--force]`. Written at the root of the git repo `cwd` is in, since that
+ * is where Claude Code reads a project's settings: run from `packages/app`, a file there would report success and
+ * never fire. The same notion of "the project" the server's plan discovery stops at; outside a repo, `cwd` itself.
+ */
+export function runInstallHooks(args: string[], cwd: string = process.cwd()): void {
+  const path = join(repoRootAbove(cwd) ?? cwd, ".claude", "settings.json");
   const outcome = installHook(path, HOOK_COMMAND, args.includes("--force"));
   if (outcome === "refused") {
     process.stderr.write(`${path} already has a different attraverso compaction hook: rerun with --force to replace it\n`);

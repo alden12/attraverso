@@ -36,7 +36,9 @@
  * **What was worked on lately is the one exception to "named, not carried"** (`CTX-18.3`): an area that sets
  * `show_recent` (a LOG, one item per compaction) has its newest few items carried with their bodies, since "what did
  * we do last time" is the question a returning session asks first, and `git log` answers it only for code. Bounded
- * by `MAX_SHOW_RECENT` items of a capped area, so it cannot grow the way comments did.
+ * on read, not only where it is set, so it cannot grow the way comments did: at most `MAX_SHOW_RECENT` items, each
+ * body cut to its area's limit and never past `MAX_RECENT_BODY`. A plan file loads whatever it says (a hand edit, a
+ * merge, a body written before its area was capped), and every session pays for this block on its first read.
  *
  * There is no `checkpointSession` counterpart any more (`CTX-10`): a call that only fires at a tidy ending
  * never fires, so everything that matters is written when it happens.
@@ -50,7 +52,7 @@ import type { OwnedProjectId } from "./owned";
 import { listSections, protocolItem } from "./context";
 import { countComments } from "./comments";
 import { getNext, type NextItem } from "./next";
-import { listAreas, type AreaSummary } from "./areas";
+import { listAreas, MAX_SHOW_RECENT, type AreaSummary } from "./areas";
 
 /** One board line. The same three fields `list_items` renders, because the pack must not be a second
  *  rendering of the same row (`CTX-4`). */
@@ -153,11 +155,20 @@ export async function resumeProject(db: Database, projectId: OwnedProjectId): Pr
   };
 }
 
+/**
+ * The most of one item's body the recent block carries, for an area with no body limit of its own (or a larger one).
+ * A comment's cap, since a LOG item's body plays the same part: a few sentences on where things stand.
+ */
+export const MAX_RECENT_BODY = 800;
+
+/** A body cut to `limit` characters, saying so and where the rest is, so a cut one is not read as the whole. */
+const clip = (body: string, limit: number): string => (body.length <= limit ? body : `${body.slice(0, limit).trimEnd()} [cut: get_item for the rest]`);
+
 /** The newest items of each area that asks for them with `show_recent`, in the areas' display order. Any status: a
  *  LOG item is done the moment it is written, and that is the point of it. */
 async function recentItems(db: Database, projectId: OwnedProjectId): Promise<ContextPack["recent"]> {
   const shown = await db
-    .select({ key: areas.key, name: areas.name, count: areas.showRecent })
+    .select({ key: areas.key, name: areas.name, count: areas.showRecent, maxBody: areas.maxBody })
     .from(areas)
     .where(and(eq(areas.projectId, projectId), isNotNull(areas.showRecent)))
     .orderBy(asc(areas.sortOrder));
@@ -168,8 +179,9 @@ async function recentItems(db: Database, projectId: OwnedProjectId): Promise<Con
       .from(items)
       .where(and(eq(items.projectId, projectId), eq(items.areaKey, area.key), isNull(items.deletedAt)))
       .orderBy(desc(items.createdAt), desc(items.sortPath))
-      .limit(area.count ?? 0);
-    if (rows.length > 0) recent.push({ area: area.key, name: area.name, items: rows.map((row) => ({ ...row, body: row.body ?? "" })) });
+      .limit(Math.min(area.count ?? 0, MAX_SHOW_RECENT));
+    const limit = Math.min(area.maxBody ?? MAX_RECENT_BODY, MAX_RECENT_BODY);
+    if (rows.length > 0) recent.push({ area: area.key, name: area.name, items: rows.map((row) => ({ ...row, body: clip(row.body ?? "", limit) })) });
   }
   return recent;
 }

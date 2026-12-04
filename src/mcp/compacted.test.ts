@@ -1,10 +1,12 @@
 /** The after-compaction hook (`CTX-18.3`): the checklist and its installer. */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { join, resolve } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { viteNodeBin } from "../../scripts/viteNode";
 import { CHECKLIST } from "./compacted";
-import { HOOK_COMMAND, installHook } from "./installHooks";
+import { HOOK_COMMAND, installHook, runInstallHooks } from "./installHooks";
 
 const dirs: string[] = [];
 const scratch = (): string => {
@@ -21,6 +23,17 @@ describe("the checklist", () => {
     expect(CHECKLIST).toContain('create_item in area "LOG"');
     expect(CHECKLIST).toContain("add_comment on it listing the refs");
   });
+
+  // The hook depends on the dispatch: were `compacted` to fall through to the stdio server, every compaction would
+  // wait on stdin until the hook timed out, and the checklist would stop arriving with nothing to say so. Spawned with
+  // stdin closed, as the hook runs it.
+  it("is what `server.ts compacted` prints, and all it does", () => {
+    const core = resolve(__dirname, "../..");
+    const result = spawnSync(process.execPath, [viteNodeBin(), "src/mcp/server.ts", "compacted"], { cwd: core, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 30_000 });
+    if (result.error) throw result.error;
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe(CHECKLIST);
+  }, 40_000);
 });
 
 describe("installHook", () => {
@@ -48,5 +61,37 @@ describe("installHook", () => {
     expect(read(path).hooks.SessionStart[0]!.hooks[0]!.command).toBe(mine);
     expect(installHook(path, HOOK_COMMAND, true)).toBe("written");
     expect(read(path).hooks.SessionStart).toEqual([{ matcher: "compact", hooks: [{ type: "command", command: HOOK_COMMAND }] }]);
+  });
+});
+
+describe("runInstallHooks", () => {
+  it("writes at the root of the git repo it is run in, not the directory it is run from", () => {
+    const root = scratch();
+    mkdirSync(join(root, ".git"));
+    const nested = join(root, "packages", "app");
+    mkdirSync(nested, { recursive: true });
+    const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      runInstallHooks([], nested);
+    } finally {
+      out.mockRestore();
+    }
+    expect(existsSync(join(root, ".claude", "settings.json"))).toBe(true);
+    expect(existsSync(join(nested, ".claude"))).toBe(false);
+  });
+
+  it("writes in the directory itself outside a repo, and exits 1 when refused", () => {
+    const dir = scratch();
+    const path = join(dir, ".claude", "settings.json");
+    installHook(path, "vite-node server.ts compacted", false);
+    const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      runInstallHooks([], dir);
+      expect(process.exitCode).toBe(1);
+    } finally {
+      err.mockRestore();
+      process.exitCode = undefined;
+    }
+    expect(JSON.parse(readFileSync(path, "utf8")).hooks.SessionStart[0].hooks[0].command).toBe("vite-node server.ts compacted");
   });
 });

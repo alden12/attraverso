@@ -45,16 +45,16 @@ async function main(): Promise<void> {
 // server Claude launches, as it always was. Only the first argument is a subcommand: `--store` and the rest are
 // read by whichever mode runs. `compacted` and `install-hooks` are the after-compaction hook and its installer
 // (CTX-18.3).
+const SUBCOMMANDS: Record<string, (args: string[]) => Promise<void>> = {
+  viewer: runViewer,
+  compacted: async () => runCompacted(),
+  "install-hooks": async (args) => runInstallHooks(args),
+};
 const subcommand = process.argv[2];
 const viewer = subcommand === "viewer";
-const run =
-  subcommand === "compacted"
-    ? async () => runCompacted()
-    : subcommand === "install-hooks"
-      ? async () => runInstallHooks(process.argv.slice(3))
-      : viewer
-        ? () => runViewer(process.argv.slice(3))
-        : main;
+// Own keys only, so an argument like `toString` is not read off the prototype as a subcommand.
+const chosen = subcommand !== undefined && Object.hasOwn(SUBCOMMANDS, subcommand) ? SUBCOMMANDS[subcommand] : undefined;
+const run = chosen === undefined ? main : () => chosen(process.argv.slice(3));
 
 run().catch((error) => {
   // A person at a terminal gets the reason, not a stack: in viewer mode the likely failure is no plan here, which
