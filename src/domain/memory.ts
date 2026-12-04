@@ -50,7 +50,7 @@ import { maybeOne } from "../db/rows";
 import { areas, items, projects } from "../db/schema";
 import type { OwnedProjectId } from "./owned";
 import { listSections, protocolItem } from "./context";
-import { countComments } from "./comments";
+import { countComments, MAX_BODY } from "./comments";
 import { getNext, type NextItem } from "./next";
 import { listAreas, MAX_SHOW_RECENT, type AreaSummary } from "./areas";
 
@@ -159,7 +159,7 @@ export async function resumeProject(db: Database, projectId: OwnedProjectId): Pr
  * The most of one item's body the recent block carries, for an area with no body limit of its own (or a larger one).
  * A comment's cap, since a LOG item's body plays the same part: a few sentences on where things stand.
  */
-export const MAX_RECENT_BODY = 800;
+export const MAX_RECENT_BODY = MAX_BODY;
 
 /** A body cut to `limit` characters, saying so and where the rest is, so a cut one is not read as the whole. */
 const clip = (body: string, limit: number): string => (body.length <= limit ? body : `${body.slice(0, limit).trimEnd()} [cut: get_item for the rest]`);

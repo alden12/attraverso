@@ -1,8 +1,8 @@
 /**
- * Where vite-node's CLI is, for core's two places that launch it by path: `setup:desktop` (written into Claude
- * Desktop's config) and `checkStore.test.ts` (spawned on this Node). One lookup so those two cannot drift apart. Not
- * the only one in the repo: the reviewer's `grammarLoad.test.ts` keeps its own copy, because another package may import
- * only `attraverso/library` from core, so it cannot call this.
+ * Where vite-node's CLI is, for core's places that launch it by path: `setup:desktop` (written into Claude Desktop's
+ * config), and `checkStore.test.ts` and `compacted.test.ts` (spawned on this Node). One lookup so they cannot drift
+ * apart. Not the only one in the repo: the reviewer's `grammarLoad.test.ts` keeps its own copy, because another package
+ * may import only `attraverso/library` from core, so it cannot call this.
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
