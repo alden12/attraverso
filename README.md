@@ -55,6 +55,11 @@ npx attraverso install-hooks
 # learned into the plan (comments, context items) and leaves LOG items linking to them
 ```
 
+Then ask the agent to cap the LOG area's bodies, so a LOG item stays a sentence on its topic with its
+links in comments:
+
+> Set the LOG area's name to "Log" and its max_body to 200.
+
 | | | |
 | :-: | :-: | :-: |
 | <img src="docs/screenshots/desktop-board.jpg" alt="The board: status columns, area lanes, the agreed order first" width="340"> | <img src="docs/screenshots/desktop-calendar.jpg" alt="The calendar: items on their planned days, or when they were filed or last changed" width="340"> | <img src="docs/screenshots/mobile-graph.jpg" alt="The graph on a phone, with the views in a bar along the bottom" width="150"> |
