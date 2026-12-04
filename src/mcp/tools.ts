@@ -642,12 +642,15 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         max_body: z
           .number()
           .int()
+          .min(MIN_AREA_BODY)
           .nullable()
           .optional()
           .describe(`The longest body an item in this area may have, in characters (at least ${MIN_AREA_BODY}). Null removes the limit.`),
         show_recent: z
           .number()
           .int()
+          .min(1)
+          .max(MAX_SHOW_RECENT)
           .nullable()
           .optional()
           .describe(`How many of the area's newest items get_project shows, with their bodies (1 to ${MAX_SHOW_RECENT}). Null stops it.`),
