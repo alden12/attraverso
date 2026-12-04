@@ -1,6 +1,6 @@
 import dagre from "@dagrejs/dagre";
 import type { Edge, Node } from "@xyflow/react";
-import { STATUSES, type RoadmapItem, type Status, splitScope } from "../scripts/tickets";
+import { areasOf, STATUSES, type RoadmapItem, type Status, splitScope } from "../scripts/tickets";
 
 export type ColourMode = "status" | "area";
 
@@ -76,6 +76,11 @@ export const overviewIdFor = (area: string): string => `overview:${area}`;
 export type RoadmapNode = AreaNode | TicketNode | ItemNode | GhostNode | OverviewNode;
 
 /** The placeholder's node id, namespaced so it can never collide with a ref in this project. */
+/** A line's muted resting grey, and the brighter grey it lights to when it has no hue of its own. Named because App
+ *  tells a resting line apart by its stroke when it lights the hovered or clicked one. */
+export const EDGE_REST = "#7c8aa0";
+export const EDGE_LIT = "#cbd5e1";
+
 export const ghostIdFor = (project: string, ref: string): string => `elsewhere:${project}:${ref}`;
 
 /** The pseudo-area one foreign project's placeholders are boxed in. */
@@ -753,7 +758,6 @@ export interface NestedPlan {
   key: string;
   name: string;
   items: RoadmapItem[];
-  areas: string[];
   colours: Record<string, string>;
   memory: LayoutMemory;
   hiddenIds: Set<string>;
@@ -771,10 +775,17 @@ export interface NestedPlan {
  * Ids already in the namespace are a nested plan's own nested plan's, scoped one level down, and kept as they are.
  */
 function nestedBox(plan: NestedPlan, colourMode: ColourMode): BuiltArea {
-  const built = buildGraph(plan.items, plan.areas, plan.colours, colourMode, null, plan.hiddenIds, plan.memory, new Set(), "every-pair", plan.nested);
+  // Only its visible cards, closed up from its memory as its own page draws them with a filter on (App's compact
+  // pass), so the box is sized to what is drawn rather than leaving holes where the hidden (done) work would sit.
+  const visible = plan.hiddenIds.size === 0 ? plan.items : plan.items.filter((item) => !plan.hiddenIds.has(item.id));
+  const order: Order = visible.length === plan.items.length ? "every-pair" : "neighbours";
+  const built = buildGraph(visible, areasOf(visible), plan.colours, colourMode, null, new Set(), plan.memory, new Set(), order, plan.nested);
   const kept = built.filter((node) => node.type !== "ghost" && !(node.type === "area" && node.data.foreign === true && node.data.nested === undefined));
   const prefix = ghostIdFor(plan.key, "");
-  const scoped = (id: string): string => (id.startsWith("elsewhere:") ? id : `${prefix}${id}`);
+  // A deeper nested plan's box and name label (`area:elsewhere:key`, `overview:elsewhere:key`) are namespaced already,
+  // and keep their ids, which `endOnBoxes` ends lines on and a click reads the plan's key from.
+  const namespaced = (id: string): boolean => id.startsWith("elsewhere:") || id.startsWith("area:elsewhere:") || id.startsWith("overview:elsewhere:");
+  const scoped = (id: string): string => (namespaced(id) ? id : `${prefix}${id}`);
   const boxId = `area:${foreignArea(plan.key)}`;
   let width = 0;
   let height = 0;
@@ -1028,7 +1039,7 @@ export function buildGraph(
   // than a node beside each dependent: the layout places boxes and has nowhere to put a loose node, and
   // grouping by project is also what makes the picture readable - "these four come from apm-cloud".
   // A nested plan drawn here has its own box with its real cards in (`VIEW-63.2`), which these links reach instead.
-  const nestedKeys = new Set(nested.map((plan) => plan.key));
+  const nestedKeys = new Set(keysOf(nested));
   const ghostAreas: BuiltArea[] = [...new Set([...dependentsByGhost.keys()].map((id) => id.split(":")[1]!))]
     .filter((project) => !nestedKeys.has(project))
     .sort()
@@ -1246,7 +1257,7 @@ export function buildEdges(
         animated: selectedEnd,
         zIndex: -1,
         style: {
-          stroke: lit ? "#cbd5e1" : "#7c8aa0",
+          stroke: lit ? EDGE_LIT : EDGE_REST,
           strokeWidth: lit ? 2.5 : 1.2,
           strokeDasharray: "6 5",
           opacity: lit ? 1 : 0.4, // a selection lights its own edges, and leaves the rest as they were (VIEW-76)
@@ -1278,7 +1289,7 @@ export function buildEdges(
           animated: selectedEnd,
           zIndex: -1, // -> effective z 2: above box backgrounds (0) and nested boxes (1), below leaf cards (3)
           style: {
-            stroke: lit ? hueOf(item) : "#7c8aa0",
+            stroke: lit ? hueOf(item) : EDGE_REST,
             strokeWidth: lit ? 2.5 : crossArea ? 1.2 : 1.5,
             // Solid, so a dependency never reads as a mention's dotted line; a cross-group one is told apart by being
             // thinner and fainter instead.
@@ -1311,7 +1322,7 @@ export function buildEdges(
           pathOptions: { borderRadius: 12 },
           hidden: hiddenIds.has(item.id) || hiddenIds.has(target) || (!showMentions && !lit),
           zIndex: -1,
-          style: { stroke: lit ? hueOf(item) : "#7c8aa0", strokeWidth: lit ? 1.8 : 1, strokeDasharray: "2 4", opacity: lit ? 0.75 : 0.3 },
+          style: { stroke: lit ? hueOf(item) : EDGE_REST, strokeWidth: lit ? 1.8 : 1, strokeDasharray: "2 4", opacity: lit ? 0.75 : 0.3 },
         };
       }),
   );

@@ -532,8 +532,10 @@ describe("uploads when the store cannot hold them (OPS-11)", () => {
   });
 
   it("tells the page uploads are off, so it can hide the control instead of offering a 501", async () => {
-    const plan = (await (await fetch(`${origin3}/api/store`)).json()) as { path: string | null; uploadsDisabled: string | null };
+    const plan = (await (await fetch(`${origin3}/api/store`)).json()) as { path: string | null; uploadsDisabled: string | null; nesting: Record<string, string> };
     expect(plan.uploadsDisabled).toContain("not available in cloud mode");
+    // No plan files, so nothing is nested in anything (`VIEW-63.2`).
+    expect(plan.nesting).toEqual({});
     // Null, not a string: cloud mode has no plan file, and the viewer's toolbar has to survive that rather
     // than call .split() on it.
     expect(plan.path).toBeNull();
@@ -543,6 +545,39 @@ describe("uploads when the store cannot hold them (OPS-11)", () => {
     const store = createUnavailableMediaStore("nope");
     await expect(store.read("deadbeef", "image/png")).resolves.toBeNull();
     await expect(store.put(PNG, "image/png")).rejects.toThrow("nope");
+  });
+});
+
+describe("which plan is nested in which, from where their files sit (VIEW-63.2)", () => {
+  let base: string;
+  let close: () => Promise<void>;
+  let stop: () => Promise<void>;
+
+  beforeAll(async () => {
+    const fresh = await freshDb();
+    close = fresh.close;
+    for (const key of ["parent", "child", "beside"]) await createProject(fresh.db, { key, name: key, type: "software", ownerId: fresh.ownerId }, ACTOR);
+    // `child`'s plan sits in a folder below `parent`'s; `beside`'s in a sibling folder whose name merely starts the same.
+    const paths: Record<string, string> = { parent: "/repo/attraverso.yaml", child: "/repo/packages/sub/attraverso.yaml", beside: "/repo-other/attraverso.yaml" };
+    const host = createViewerHost(
+      fresh.db,
+      { media: createUnavailableMediaStore("none"), storePath: "/repo/attraverso.yaml", pathOf: (key) => paths[key] ?? null },
+      { persist: async () => {}, refresh: async () => false, appendMeasurements: async () => {} },
+      { ownerId: fresh.ownerId },
+    );
+    const url = await host.open("parent");
+    base = url.slice(0, url.indexOf("/?"));
+    stop = host.close;
+  });
+
+  afterAll(async () => {
+    await stop();
+    await close();
+  });
+
+  it("sends each nested plan's parent in the feed", async () => {
+    const plan = (await (await fetch(`${base}/api/store`)).json()) as { nesting: Record<string, string> };
+    expect(plan.nesting).toEqual({ child: "parent" });
   });
 });
 

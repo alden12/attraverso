@@ -23,7 +23,7 @@ import { Metrics } from "./Metrics";
 import { canWrite, emptyViewNotice, saveLayout, setInNext, type Plan, type Selection } from "./store";
 import { useExtensions } from "./extensions";
 import { areasOf, STATUSES, type Status, splitScope } from "../scripts/tickets";
-import { areaColours, buildGraph, buildEdges, endOnBoxes, filteredOut, memoryOf, nestedEdges, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
+import { areaColours, buildGraph, buildEdges, EDGE_LIT, EDGE_REST, endOnBoxes, filteredOut, memoryOf, nestedEdges, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 import { ItemNodeView } from "./ItemNode";
 import { AreaGroupNode, AreaOverviewNode } from "./AreaGroupNode";
 import { TicketGroupNode } from "./TicketGroupNode";
@@ -36,6 +36,7 @@ import { spanBy, type CalendarDates } from "./calendarDates";
 import type { BoardGroup } from "./Board";
 import { Logo } from "./Logo";
 import { Search } from "./Search";
+import { ProjectMenu, useShownNested } from "./ProjectMenu";
 import { fetchHostTabs, fetchItem, type HostTab, type ItemDetail, type SearchHit } from "./store";
 import { ReferencedBody } from "./References";
 import { Comments } from "./Comments";
@@ -86,7 +87,6 @@ const pageSrc = (path: string): string =>
 const HostTabIcon = () => icon(<><circle cx="6" cy="5" r="2" /><circle cx="6" cy="19" r="2" /><circle cx="18" cy="19" r="2" /><path d="M6 7v10M18 17V10a3 3 0 0 0-3-3h-4M13 5l-2 2 2 2" /></>);
 // A framed list of three rows, a small cell and a long one each, like Material's "view list": the agreed order.
 const NextIcon = () => icon(<><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M8.5 4v16M3 9.33h18M3 14.67h18" /></>);
-const CaretIcon = () => icon(<path d="M6 9l6 6 6-6" />);
 // A cog: every setting, at the sidebar's foot. Feather's "settings" icon (MIT).
 const GearIcon = () =>
   icon(
@@ -145,116 +145,10 @@ function usePreference<T extends string>(key: string, fallback: T, allowed: read
   return [value, set];
 }
 
-/**
- * Which nested plans are drawn on the graph (`VIEW-63.2`), by key, kept per browser like the other preferences. None
- * by default: every nested plan's cards are DOM nodes of their own, and three plans already made the graph sluggish
- * (`VIEW-78`), so a nested plan shows only when it's ticked in the project menu.
- */
-function useShownNested(): [Set<string>, (key: string, shown: boolean) => void] {
-  const KEY = "attraverso:nested-shown";
-  const [shown, setShown] = useState<Set<string>>(() => {
-    try {
-      const stored: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-      return new Set(Array.isArray(stored) ? stored.filter((key): key is string => typeof key === "string") : []);
-    } catch {
-      return new Set();
-    }
-  });
-  const toggle = useCallback((key: string, on: boolean) => {
-    setShown((current) => {
-      const next = new Set(current);
-      if (on) next.add(key);
-      else next.delete(key);
-      try {
-        localStorage.setItem(KEY, JSON.stringify([...next]));
-      } catch {
-        // unavailable storage: the choice still holds until the next remount
-      }
-      return next;
-    });
-  }, []);
-  return [shown, toggle];
-}
-
 /** A planned date (`CAL-1`) as a reader says it, "Mon 2 Nov 2026". Formatted in UTC because the date is a day,
  *  not an instant: in local time, midnight UTC is still the previous evening for anyone west of Greenwich. */
 const fmtDay = (day: string): string =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-
-/**
- * The wide screen's project menu (`VIEW-63.2`): switch project, and tick which nested plans the graph draws. Closes on
- * a pick, a click outside or Escape. A nested plan's checkbox is enabled only while its parent is drawn, since its box
- * sits inside the parent's.
- */
-function ProjectMenu(props: {
-  label: string;
-  current: string | null;
-  projects: { key: string; name: string }[];
-  nested: { key: string; name: string; depth: number; parent: string }[];
-  drawn: Set<string>;
-  shown: Set<string>;
-  onSwitch: (key: string) => void;
-  onShow: (key: string, shown: boolean) => void;
-}) {
-  const { label, current, projects, nested, drawn, shown, onSwitch, onShow } = props;
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent) => {
-      if (root.current !== null && !root.current.contains(event.target as Node)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [open]);
-  const more = nested.filter((plan) => drawn.has(plan.key)).length;
-  return (
-    <div className="project-menu" ref={root}>
-      <button type="button" className="next-fab project-fab" aria-haspopup="true" aria-expanded={open} title="Switch project, or show the plans nested in this one" onClick={() => setOpen(!open)}>
-        <span className="next-fab__label">{label}</span>
-        {more > 0 && <span className="project-fab__more" title={`${more} nested plan${more === 1 ? "" : "s"} drawn on the graph`}>+{more}</span>}
-        <CaretIcon />
-      </button>
-      {open && (
-        <div className="project-menu__panel">
-          <div className="project-menu__label">Projects</div>
-          {projects.map((candidate) => (
-            <button
-              type="button"
-              key={candidate.key}
-              className="project-menu__project"
-              aria-current={candidate.key === current}
-              onClick={() => {
-                setOpen(false);
-                if (candidate.key !== current) onSwitch(candidate.key);
-              }}
-            >
-              {candidate.name}
-            </button>
-          ))}
-          {nested.length > 0 && (
-            <>
-              <div className="project-menu__label">Show on this graph</div>
-              {nested.map((plan) => (
-                <label key={plan.key} className="project-menu__nested" style={{ paddingLeft: 12 + plan.depth * 16 }} data-disabled={plan.depth > 0 && !drawn.has(plan.parent)}>
-                  <input type="checkbox" checked={shown.has(plan.key)} disabled={plan.depth > 0 && !drawn.has(plan.parent)} onChange={(event) => onShow(plan.key, event.target.checked)} />
-                  {plan.name}
-                </label>
-              ))}
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export function App({ plan, selection, focus, reload }: { plan: Plan; selection: Selection; focus: string | null; reload: () => void }) {
   const project = selection.project;
@@ -440,6 +334,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // A line clicked, kept lit until the canvas or another line is clicked, so where it goes can be followed without
   // holding the pointer on it.
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  // Line ids repeat across plans (`A->B`), so a line clicked on one plan would light its namesake on the next.
+  useEffect(() => setSelectedEdgeId(null), [project?.key]);
   const [layoutNonce, setLayoutNonce] = useState(0); // bump to force a fresh auto-layout (e.g. after reset)
   // Which detail-pane sections are collapsed. Held here rather than in each section, so the choice survives
   // the pane unmounting - which happens on every item click. Images and comments start folded: they sit below
@@ -536,7 +432,6 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
             key: p.key,
             name: p.name,
             items: p.items,
-            areas: own,
             colours: areaColours(own, p.areaOrder),
             memory: p.layout,
             hiddenIds: filteredOut(p.items, new Set(), hiddenStatuses),
@@ -816,8 +711,9 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
         const clicked = edge.id === selectedEdgeId;
         if (!clicked && edge.id !== hoveredEdgeId) return edge;
         // Brightened from the resting grey, keeping a hue `buildEdges` already lit it with.
-        const resting = edge.style?.stroke === undefined || edge.style.stroke === "#7c8aa0";
-        return { ...edge, hidden: false, animated: clicked || edge.animated, style: { ...edge.style, strokeWidth: 2.5, opacity: 1, stroke: clicked ? "#e2e8f0" : resting ? "#cbd5e1" : edge.style!.stroke } };
+        // Lit, never unhidden: a clicked line a filter has since hidden stays hidden.
+        const resting = edge.style?.stroke === undefined || edge.style.stroke === EDGE_REST;
+        return { ...edge, animated: clicked || edge.animated, style: { ...edge.style, strokeWidth: 2.5, opacity: 1, stroke: clicked ? "#e2e8f0" : resting ? EDGE_LIT : edge.style!.stroke } };
       }),
     );
   }, [items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, selectedEdgeId, hiddenIds, collapsedAreas, showMentions, setEdges, nestedPlans, project]);

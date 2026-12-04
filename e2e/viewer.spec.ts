@@ -600,6 +600,55 @@ test.describe("several projects in one store", () => {
 });
 
 /**
+ * A plan nested below the one shown (`VIEW-63.2`), from a route mock whose `nesting` puts `sub` inside `apm`, as the
+ * host does for a plan file in a folder below another's.
+ */
+test.describe("a nested plan on its parent's graph", () => {
+  const NESTED = {
+    path: "/tmp/repo/attraverso.yaml",
+    nesting: { sub: "apm" },
+    store: {
+      projects: [
+        { key: "apm", name: "AI PM", items: [{ ref: "MCP-1", area: "MCP", title: "the stdio server", status: "to-do", deps: ["sub:SUB-1"] }] },
+        { key: "sub", name: "The sub plan", items: [{ ref: "SUB-1", area: "SUB", title: "a nested card", status: "to-do" }] },
+      ],
+    },
+  };
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.route("**/api/store", (route) => route.fulfill({ json: NESTED }));
+  });
+
+  test("ticks it onto the graph, keeps the tick across a reload, and opens its card on its own page", async ({ page }) => {
+    // Cleared once rather than in an init script, which would run again on the reload and wipe the tick under test.
+    await page.goto("/#apm");
+    await page.evaluate(() => window.localStorage.clear());
+    await page.reload();
+    await expect(page.locator(".item-node", { hasText: "MCP-1" })).toBeVisible();
+    // Not drawn until ticked: its link ends on a placeholder for now.
+    await expect(page.locator('[data-nested="true"]')).toHaveCount(0);
+
+    await page.locator(".project-fab").click();
+    const tick = page.locator(".project-menu__nested", { hasText: "The sub plan" }).getByRole("checkbox");
+    await expect(tick).not.toBeChecked();
+    await tick.check();
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-nested="true"]')).toHaveCount(1);
+    await expect(page.locator(".project-fab__more")).toHaveText("+1");
+    const card = page.locator('.react-flow__node[data-id="elsewhere:sub:SUB-1"]');
+    await expect(card).toBeVisible();
+
+    await page.reload();
+    await expect(card).toBeVisible();
+
+    await card.click();
+    await expect(page).toHaveURL(/#sub\/SUB-1$/);
+    await expect(page.locator("aside.detail .detail__id")).toHaveText("SUB-1");
+  });
+});
+
+/**
  * The calendar (`CAL-3`). From a route mock, with dates relative to today, so the items land in the month the
  * calendar opens on whatever day the suite runs.
  */
@@ -761,6 +810,9 @@ test.describe("the layout's memory (VIEW-23.1)", () => {
 
 test.describe("the map follows the filters (VIEW-23.1)", () => {
   test.beforeEach(async ({ page }) => {
+    // Big enough that the fixture's whole map is on screen, so culling (`onlyRenderVisibleElements`) draws every card
+    // and the restore tests compare all of them.
+    await page.setViewportSize({ width: 2400, height: 1600 });
     await page.addInitScript(() => window.localStorage.clear());
     await page.goto("/#demo");
     await expect(page.locator(".react-flow__node").first()).toBeVisible();
@@ -782,13 +834,6 @@ test.describe("the map follows the filters (VIEW-23.1)", () => {
     }
     return previous;
   };
-  // Where each card drawn now sits, against where it sat before. Only the cards drawn both times compare: a card off
-  // screen isn't drawn (`onlyRenderVisibleElements`), and one at the edge can come and go with the fold.
-  const expectSamePlaces = (now: Record<string, string>, before: Record<string, string>) => {
-    const both = Object.keys(now).filter((id) => id in before);
-    expect(both.length).toBeGreaterThan(Object.keys(before).length / 2);
-    expect(Object.fromEntries(both.map((id) => [id, now[id]]))).toEqual(Object.fromEntries(both.map((id) => [id, before[id]])));
-  };
 
   test("closes up around what a filter leaves, and opens back out exactly when it goes", async ({ page }) => {
     const before = await transforms(page);
@@ -798,7 +843,7 @@ test.describe("the map follows the filters (VIEW-23.1)", () => {
     // Something visible moved in to fill the space, rather than leaving a hole where the area was.
     expect(Object.keys(filtered).some((id) => filtered[id] !== before[id])).toBe(true);
     await settings(page, area);
-    expectSamePlaces(await transforms(page), before);
+    expect(await transforms(page)).toEqual(before);
   });
 
   // Collapsing an area is the same move as a filter (VIEW-34), so it has to restore the map the same way.
@@ -815,7 +860,7 @@ test.describe("the map follows the filters (VIEW-23.1)", () => {
 
     await page.locator(".area-box--collapsed").click();
     await expect(page.locator(".area-box--collapsed")).toHaveCount(0);
-    expectSamePlaces(await transforms(page), before);
+    expect(await transforms(page)).toEqual(before);
   });
 
   test("collapses and expands every area from the view settings", async ({ page }) => {
@@ -825,7 +870,7 @@ test.describe("the map follows the filters (VIEW-23.1)", () => {
     await expect(page.locator(".react-flow__node-item:visible")).toHaveCount(0);
     await settings(page, "expand all");
     await expect(page.locator(".area-box--collapsed")).toHaveCount(0);
-    expectSamePlaces(await transforms(page), before);
+    expect(await transforms(page)).toEqual(before);
   });
 });
 

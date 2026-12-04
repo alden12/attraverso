@@ -218,7 +218,6 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     key: "sub",
     name: "The sub plan",
     items: [item("SUB-1"), item("SUB-2", ["SUB-1", "apm:MCP-2", "gone:X-1"]), item("SUB-2.1")],
-    areas: ["SUB"],
     colours: {},
     memory: {},
     hiddenIds: new Set(),
@@ -257,6 +256,44 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     const hidden: NestedPlan = { ...sub, hiddenIds: new Set(["SUB-2"]) };
     const edges = endOnBoxes([...buildEdges(shown, {}, "area", null, null, null, new Set()), ...nestedEdges([hidden], "apm", "area", false)], [hidden], new Set());
     for (const edge of edges.filter((edge) => edge.source === "elsewhere:sub:SUB-2" || edge.target === "elsewhere:sub:SUB-2")) expect(edge.hidden).toBe(true);
+  });
+
+  it("sizes the box to the cards it draws, so hidden work leaves no holes in it", () => {
+    const sizeOf = (plan: NestedPlan) => buildGraph(shown, ["MCP"], {}, "area", null, new Set(), {}, new Set(), "every-pair", [plan]).find((node) => node.id === "area:elsewhere:sub")!.style;
+    const many: NestedPlan = { ...sub, items: [...sub.items, ...["SUB-3", "SUB-4", "SUB-5", "SUB-6", "SUB-7", "SUB-8"].map((id) => item(id))] };
+    const done = new Set(["SUB-3", "SUB-4", "SUB-5", "SUB-6", "SUB-7", "SUB-8"]);
+    expect(sizeOf({ ...many, hiddenIds: done })).toEqual(sizeOf(sub));
+    const drawn = buildGraph(shown, ["MCP"], {}, "area", null, new Set(), {}, new Set(), "every-pair", [{ ...many, hiddenIds: done }]).map((node) => node.id);
+    expect(drawn.some((id) => id === "elsewhere:sub:SUB-3")).toBe(false);
+  });
+
+  describe("two levels deep", () => {
+    const subsub: NestedPlan = { key: "subsub", name: "Deeper", items: [item("DEEP-1"), item("DEEP-2")], colours: {}, memory: {}, hiddenIds: new Set(), nested: [] };
+    const outer: NestedPlan = { ...sub, nested: [subsub] };
+    // The shown plan links straight to the grandchild, and to a card it doesn't have.
+    const linked = [...shown, item("MCP-3", ["subsub:DEEP-1"]), item("MCP-4", ["subsub:DEEP-9"])];
+    const deep = buildGraph(linked, ["MCP"], {}, "area", null, new Set(), {}, new Set(), "every-pair", [outer]);
+
+    it("gives every node its own id, with no placeholder for the grandchild", () => {
+      const ids = deep.map((node) => node.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(deep.filter((node) => node.type === "ghost")).toEqual([]);
+      expect(ids).toEqual(expect.arrayContaining(["area:elsewhere:subsub", "elsewhere:subsub:DEEP-1"]));
+    });
+
+    it("keeps the grandchild's box id, inside the child's box, with its cards inside it", () => {
+      const box = deep.find((node) => node.id === "area:elsewhere:subsub")!;
+      expect(box.parentId).toBe("area:elsewhere:sub");
+      expect(box.data).toMatchObject({ nested: "subsub" });
+      expect(deep.find((node) => node.id === "elsewhere:subsub:area:DEEP")!.parentId).toBe("area:elsewhere:subsub");
+    });
+
+    it("ends a line to the grandchild on its card, and a stale one on its box", () => {
+      const ids = new Set(deep.map((node) => node.id));
+      const edges = endOnBoxes(buildEdges(linked, {}, "area", null, null, null, new Set()), [outer], new Set());
+      expect(edges.map((edge) => [edge.source, edge.target])).toEqual(expect.arrayContaining([["elsewhere:subsub:DEEP-1", "MCP-3"], ["area:elsewhere:subsub", "MCP-4"]]));
+      for (const edge of edges) expect([ids.has(edge.source), ids.has(edge.target)]).toEqual([true, true]);
+    });
   });
 
   it("ends a line on the box when the plan has no such card, or when zoomed far out, but never joins a box to its own card", () => {
