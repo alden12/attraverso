@@ -32,6 +32,7 @@ import { mutate, type Actor, type EventInput } from "./events";
 import { ALLOCATION_LOCK, type Item } from "./items";
 import type { OwnedProjectId } from "./owned";
 import { listProjects } from "./projects";
+import { relinkArrived, setMentions, unlinkDeparted } from "./mentions";
 import { areaOf, isNestedUnder, isRef, parentRef } from "../../scripts/tickets";
 
 export interface Rename {
@@ -285,11 +286,22 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
       const moved = await tx
         .update(scopedDependencies)
         .set({ targetRef: to })
-        .where(and(eq(scopedDependencies.targetProject, self.key), eq(scopedDependencies.targetRef, from), inArray(scopedDependencies.itemId, owned)))
+        .where(
+          and(
+            eq(scopedDependencies.targetProject, self.key),
+            eq(scopedDependencies.targetRef, from),
+            inArray(scopedDependencies.itemId, owned),
+            // A dependency always follows the item. A mention moves only where its text is rewritten to match: this
+            // project's, and only when mentions are rewritten. Another project's prose isn't rewritten yet (`MCP-31.1`),
+            // so its mention stays on the old ref its text still names, now a tombstone, and reads as unresolved
+            // (`CTX-18.5`), which is what `apm:check` recomputes from that text.
+            input.rewriteMentions === false
+              ? eq(scopedDependencies.kind, "depends")
+              : or(eq(scopedDependencies.kind, "depends"), inArray(scopedDependencies.itemId, tx.select({ id: items.id }).from(items).where(eq(items.projectId, input.projectId)))),
+          ),
+        )
         .returning({ itemId: scopedDependencies.itemId, kind: scopedDependencies.kind });
-      // A mention's edge moves here too, but not its text: these edges belong to other projects, whose prose a rename
-      // does not rewrite yet (`MCP-31.1`), so the edge says the new ref while the text still names the old one until
-      // that item's text is next written. Only a dependency's move is logged, since a mention's is derived from text.
+      // Only a dependency's move is logged, since a mention's is derived from its text.
       const retargeted = moved.filter((row) => row.kind === "depends");
       if (retargeted.length === 0) continue;
       const owners = await tx.select({ id: items.id, projectId: items.projectId }).from(items).where(inArray(items.id, retargeted.map((row) => row.itemId)));
@@ -346,6 +358,17 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
         proseEvents.push({ projectId: input.projectId, entityType: "comment", entityId: comment.id, kind: "mentions-renamed", before: { body: comment.body }, after: { body: body.text } });
       }
     }
+
+    // The mention edges end as writing every text now would leave them (`CTX-18.5`), which is what `apm:check`
+    // recomputes. Text left naming the old refs no longer names a live item (each is a tombstone now), so its links
+    // become unresolved rows on those refs; and the new refs may be ones a text named before anything held them.
+    if (input.rewriteMentions === false) await unlinkDeparted(tx, input.projectId, [...map.keys()].map((from) => ({ id: id(from), ref: from })));
+    await relinkArrived(tx, input.projectId, [...map.values()]);
+    // A moved item's own text may name its old ref (now a tombstone, so unresolved) or its new one (itself, so no
+    // edge), which neither pass above sees, since both read other items' edges. Recomputing the moved items from their
+    // text applies `setMentions`' rules by construction, and a rename moves a handful of items. Only the live ones: a
+    // deleted descendant moves with its parent, but its text is no longer read, so its edges stay as deletion left them.
+    for (const from of map.keys()) if (byRef.get(from)!.deletedAt === null) await setMentions(tx, id(from));
 
     const moved = [...map].map(([from, to]) => ({ from, to })).sort((a, b) => a.from.localeCompare(b.from, undefined, { numeric: true }));
     const correlationId = uuidv7();

@@ -1,11 +1,14 @@
 /** Mentions as edges (`CTX-18.1`): written when the text is, kept in the plan file, and never a dependency. */
 import { describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { scopedDependencies } from "../db/schema";
 import { freshDb } from "../db/testing";
 import { createProject } from "./projects";
 import { createItem, deleteItem, editItem, getItem, getItemDetail } from "./items";
 import { addComment, deleteComment, editComment, shortCommentId } from "./comments";
 import { dependencyRefs } from "./dependencies";
-import { refreshMentions } from "./mentions";
+import { refreshAllMentions, refreshMentions } from "./mentions";
+import { renameItems } from "./rename";
 import { getNext, setNext } from "./next";
 import { exportStore, importStore } from "../serialise/plan";
 import type { Database } from "../db/client";
@@ -13,6 +16,9 @@ import type { OwnedProject } from "./owned";
 
 const ACTOR = "test";
 
+/** The links a reader sees: the stored mentions that resolve, as `get_item` and the reply list them. */
+const linkedOf = async (db: Database, project: OwnedProject, ref: string) =>
+  (await mentionsOf(db, project, ref)).filter((mention) => !mention.startsWith(`${project.key}:`));
 const mentionsOf = async (db: Database, project: OwnedProject, ref: string) => dependencyRefs(db, (await getItem(db, project.id, ref))!.id, "mentions");
 
 async function plan() {
@@ -28,7 +34,8 @@ describe("mentions are written with the text", () => {
     const { db, apm } = await plan();
     const made = await createItem(db, { projectId: apm.id, area: "B", title: "after A-1", body: "Then A-2, not A-9, dated ISO-8601, and B-1 is itself." }, ACTOR);
     expect(made.linked).toEqual({ mentions: ["A-1", "A-2"], unknown: ["A-9"] }); // ISO is no area here, so just a word
-    expect(await mentionsOf(db, apm, "B-1")).toEqual(["A-1", "A-2"]);
+    // Stored, the unresolved ones too (`CTX-18.5`), so an item arriving on one of those refs can link it.
+    expect(await mentionsOf(db, apm, "B-1")).toEqual(["A-1", "A-2", "apm:A-9", "apm:ISO-8601"]);
   });
 
   it("follows an edit to the title or body, and leaves them alone otherwise", async () => {
@@ -113,6 +120,19 @@ describe("a mention is never a dependency", () => {
   });
 });
 
+describe("refreshAllMentions", () => {
+  it("catches up every project's mentions, an unresolved one written before they were kept included", async () => {
+    const { db, ownerId, apm } = await plan();
+    await createProject(db, { key: "cloud", name: "Cloud", type: "software", ownerId }, ACTOR);
+    const b = await createItem(db, { projectId: apm.id, area: "B", title: "b", body: "to follow in A-9" }, ACTOR);
+    // As text written before this change left it: no row waiting on A-9.
+    await db.delete(scopedDependencies).where(eq(scopedDependencies.itemId, b.id));
+    expect(await refreshAllMentions(db, ACTOR)).toEqual([expect.objectContaining({ key: "apm" }), { key: "cloud", linked: 0 }]);
+    await createItem(db, { projectId: apm.id, ref: "A-9", title: "nine" }, ACTOR);
+    expect(await linkedOf(db, apm, "B-1")).toEqual(["A-9"]);
+  });
+});
+
 describe("mentions in the plan file", () => {
   it("round-trip as their own key, loaded as written even when the text says otherwise", async () => {
     const origin = await plan();
@@ -141,5 +161,137 @@ describe("mentions in the plan file", () => {
     const loaded = { ...apm, id: project!.id } as OwnedProject;
     expect(await refreshMentions(target.db, loaded.id, ACTOR)).toBe(2);
     expect(await mentionsOf(target.db, loaded, "B-1")).toEqual(["A-1"]);
+  });
+});
+
+/**
+ * `CTX-18.5`: whatever order things are written in, the edges end as writing every text now would leave them, which is
+ * what `apm:check` recomputes, so a plan only the tools wrote is canonical. Each case compares the export before and
+ * after that recompute.
+ */
+describe("the other end's write keeps mentions canonical", () => {
+  async function canonical(db: Database, ownerId: string, projectIds: string[]) {
+    const before = JSON.stringify(await exportStore(db, ownerId));
+    for (const id of projectIds) await refreshMentions(db, id as OwnedProject["id"], ACTOR);
+    expect(JSON.stringify(await exportStore(db, ownerId))).toEqual(before);
+  }
+
+  it("links a ref written before its item existed, once the item is created", async () => {
+    const { db, ownerId, apm } = await plan();
+    await createItem(db, { projectId: apm.id, area: "B", title: "b", body: "to follow in A-3" }, ACTOR);
+    await createItem(db, { projectId: apm.id, area: "A", title: "three" }, ACTOR);
+    expect(await linkedOf(db, apm, "B-1")).toEqual(["A-3"]);
+    await canonical(db, ownerId, [apm.id]);
+  });
+
+  it("unlinks a deleted item, leaving its ref unresolved", async () => {
+    const { db, ownerId, apm } = await plan();
+    await createItem(db, { projectId: apm.id, area: "B", title: "b", body: "A-2" }, ACTOR);
+    await deleteItem(db, { projectId: apm.id, ref: "A-2" }, ACTOR);
+    expect(await linkedOf(db, apm, "B-1")).toEqual([]);
+    await canonical(db, ownerId, [apm.id]);
+  });
+
+  it("keeps another project's mention of a deleted item as written", async () => {
+    const { db, ownerId, apm } = await plan();
+    const cloud = await createProject(db, { key: "cloud", name: "Cloud", type: "software", ownerId }, ACTOR);
+    await createItem(db, { projectId: cloud.id, area: "OPS", title: "ops", body: "needs apm:A-2" }, ACTOR);
+    await deleteItem(db, { projectId: apm.id, ref: "A-2" }, ACTOR);
+    await canonical(db, ownerId, [apm.id, cloud.id]);
+  });
+
+  it("follows a rename that leaves the text as it was, and one whose new ref a text was waiting for", async () => {
+    const { db, ownerId, apm } = await plan();
+    await createItem(db, { projectId: apm.id, area: "B", title: "b", body: "A-1, and C-1 once it exists" }, ACTOR);
+    await renameItems(db, { projectId: apm.id, renames: [{ from: "A-1", to: "C-1" }], rewriteMentions: false }, ACTOR);
+    // The text still says A-1, now a tombstone, and C-1, which the moved item now holds.
+    expect(await linkedOf(db, apm, "B-1")).toEqual(["C-1"]);
+    await canonical(db, ownerId, [apm.id]);
+  });
+
+  it("leaves another project's mention on the old ref in a default rename, while its dependency follows", async () => {
+    const { db, ownerId, apm } = await plan();
+    const cloud = await createProject(db, { key: "cloud", name: "Cloud", type: "software", ownerId }, ACTOR);
+    const ops = await createItem(db, { projectId: cloud.id, area: "OPS", title: "ops", body: "needs apm:A-2", deps: ["apm:A-2"] }, ACTOR);
+    await createItem(db, { projectId: apm.id, area: "B", title: "b", body: "after A-2" }, ACTOR);
+    await renameItems(db, { projectId: apm.id, renames: [{ from: "A-2", to: "C-1" }] }, ACTOR);
+    // This project's text is rewritten and its link follows; the other's text still says apm:A-2, so its mention does.
+    expect(await linkedOf(db, apm, "B-1")).toEqual(["C-1"]);
+    expect(await dependencyRefs(db, ops.id)).toEqual(["apm:C-1"]);
+    expect(await dependencyRefs(db, ops.id, "mentions")).toEqual(["apm:A-2"]);
+    await canonical(db, ownerId, [apm.id, cloud.id]);
+  });
+
+  it("follows a chain of renames that leaves the text naming the middle ref", async () => {
+    const { db, ownerId, apm } = await plan();
+    await createItem(db, { projectId: apm.id, area: "B", title: "b", body: "A-1 then A-2" }, ACTOR);
+    await renameItems(db, { projectId: apm.id, renames: [{ from: "A-1", to: "A-2" }, { from: "A-2", to: "A-3" }], rewriteMentions: false }, ACTOR);
+    // A-2 now holds what was A-1, and A-1 is a tombstone.
+    expect(await linkedOf(db, apm, "B-1")).toEqual(["A-2"]);
+    await canonical(db, ownerId, [apm.id]);
+  });
+
+  it("links a rename onto a ref a text was waiting for, with the text rewritten", async () => {
+    const { db, ownerId, apm } = await plan();
+    await createItem(db, { projectId: apm.id, area: "B", title: "b", body: "A-2 now, C-1 later" }, ACTOR);
+    await renameItems(db, { projectId: apm.id, renames: [{ from: "A-1", to: "C-1" }] }, ACTOR);
+    expect(await linkedOf(db, apm, "B-1")).toEqual(["A-2", "C-1"]);
+    await canonical(db, ownerId, [apm.id]);
+  });
+
+  it("never links a renamed item to itself, whichever of its refs its own text names", async () => {
+    const { db, ownerId, apm } = await plan();
+    // Arriving on a ref its own text was waiting for, in both modes.
+    await createItem(db, { projectId: apm.id, area: "B", title: "b", body: "will be C-1" }, ACTOR);
+    await createItem(db, { projectId: apm.id, area: "B", title: "b", body: "will be C-2" }, ACTOR);
+    // A deleted child moves with it, and its text is not read again, so it keeps no edges.
+    await createItem(db, { projectId: apm.id, parent: "B-1", title: "gone", body: "see A-1 and Z-9" }, ACTOR);
+    await deleteItem(db, { projectId: apm.id, ref: "B-1.1" }, ACTOR);
+    await renameItems(db, { projectId: apm.id, renames: [{ from: "B-1", to: "C-1" }] }, ACTOR);
+    const [exported] = (await exportStore(db, ownerId)).projects;
+    expect(exported!.items.find((item) => item.ref === "C-1.1")!.mentions).toBeUndefined();
+    await renameItems(db, { projectId: apm.id, renames: [{ from: "B-2", to: "C-2" }], rewriteMentions: false }, ACTOR);
+    expect(await mentionsOf(db, apm, "C-1")).toEqual([]);
+    expect(await mentionsOf(db, apm, "C-2")).toEqual([]);
+    // Leaving a ref its own text names: it is a tombstone now, so the mention is unresolved.
+    await createItem(db, { projectId: apm.id, area: "D", title: "D-1: d" }, ACTOR);
+    await renameItems(db, { projectId: apm.id, renames: [{ from: "D-1", to: "E-1" }], rewriteMentions: false }, ACTOR);
+    expect(await mentionsOf(db, apm, "E-1")).toEqual(["apm:D-1"]);
+    await canonical(db, ownerId, [apm.id]);
+  });
+
+  it("gives a deleted item no links later, nor keeps the refs it was waiting on", async () => {
+    const { db, ownerId, apm } = await plan();
+    await createItem(db, { projectId: apm.id, area: "B", title: "b", body: "A-3 later" }, ACTOR);
+    await deleteItem(db, { projectId: apm.id, ref: "B-1" }, ACTOR);
+    await createItem(db, { projectId: apm.id, area: "A", title: "three" }, ACTOR);
+    const [exported] = (await exportStore(db, ownerId)).projects;
+    expect(exported!.items.find((item) => item.ref === "B-1")!.mentions).toBeUndefined();
+    await canonical(db, ownerId, [apm.id]);
+  });
+
+  it("keeps no token that could never be a ref, written or loaded", async () => {
+    const { db, ownerId, apm } = await plan();
+    await createItem(db, { projectId: apm.id, area: "B", title: "b", body: "branch `imp-17-multi`, Apache-2.0, A-01, cloud:ops-3 and A-9" }, ACTOR);
+    expect(await mentionsOf(db, apm, "B-1")).toEqual(["apm:A-9"]);
+    // A hand-written file loads the same.
+    const [exported] = (await exportStore(db, ownerId)).projects;
+    const edited = { ...exported!, items: exported!.items.map((item) => (item.ref === "B-1" ? { ...item, mentions: ["A-9", "imp-17", "A-01"] } : item)) };
+    const target = await freshDb();
+    await importStore(target.db, { projects: [edited] });
+    expect(await mentionsOf(target.db, { ...apm, id: exported!.id } as OwnedProject, "B-1")).toEqual(["apm:A-9"]);
+    await canonical(db, ownerId, [apm.id]);
+  });
+
+  it("round-trips an unresolved mention through the plan file, written bare", async () => {
+    const origin = await plan();
+    await createItem(origin.db, { projectId: origin.apm.id, area: "B", title: "b", body: "A-1 and A-9" }, ACTOR);
+    const [exported] = (await exportStore(origin.db, origin.ownerId)).projects;
+    expect(exported!.items.find((item) => item.ref === "B-1")!.mentions).toEqual(["A-1", "A-9"]);
+    const target = await freshDb();
+    await importStore(target.db, { projects: [exported!] });
+    await createItem(target.db, { projectId: exported!.id as OwnedProject["id"], area: "A", ref: "A-9", title: "nine" }, ACTOR);
+    const loaded = { ...origin.apm, id: exported!.id } as OwnedProject;
+    expect(await linkedOf(target.db, loaded, "B-1")).toEqual(["A-1", "A-9"]);
   });
 });

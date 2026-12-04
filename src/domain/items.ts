@@ -9,12 +9,12 @@ import { and, asc, count, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { Database, Tx } from "../db/client";
 import { sortPath, timestamp } from "../db/ids";
 import { one, maybeOne } from "../db/rows";
-import { dependencies, items, projects } from "../db/schema";
+import { dependencies, items, projects, scopedDependencies } from "../db/schema";
 import type { OwnedProjectId } from "./owned";
 import { mutate, type Actor, type EventInput } from "./events";
 import { dependencyRefs, setDependencies } from "./dependencies";
 import { assertBodyFits } from "./areas";
-import { setMentions, type Mentions } from "./mentions";
+import { relinkArrived, setMentions, unlinkDeparted, type Mentions } from "./mentions";
 import { listComments, type Comment } from "./comments";
 import { addSources, liveSources, NO_SOURCES, referenceChanges, retireRemovedPointers, type AddedSource, type ReferenceChange, type SourcesInput } from "./references";
 import { bareForm } from "../../scripts/references";
@@ -175,6 +175,8 @@ export async function insertItem(tx: Tx, input: NewItem, actor: Actor): Promise<
   // sees the finished row rather than a graph the new item is not in yet.
   if (input.deps && input.deps.length > 0) await setDependencies(tx, item, input.deps);
   const linked = await setMentions(tx, item.id);
+  // Text written before this item existed may name its ref: those mentions link now (`CTX-18.5`).
+  await relinkArrived(tx, input.projectId, [item.ref]);
   const { added: addedSources, cleared: clearedSources } =
     input.sources === undefined ? NO_SOURCES : await addSources(tx, input.projectId, { itemId: item.id }, item.body ?? "", input.sources, actor);
   // The sources ride in the event, as `retiredReferences` does on an edit, so the audit trail has them (`CTX-13`).
@@ -414,8 +416,12 @@ export async function deleteItem(db: Database, args: { projectId: OwnedProjectId
       throw new Error(`${args.ref} has sub-tickets (${children.map((c) => c.ref).join(", ")}) - delete or move those first`);
     }
 
+    // Text naming it still names its ref, which now holds no live item: those mentions become unresolved (`CTX-18.5`).
+    await unlinkDeparted(tx, args.projectId, [{ id: before.id, ref: before.ref }]);
     await tx.delete(dependencies).where(eq(dependencies.itemId, before.id));
     await tx.delete(dependencies).where(eq(dependencies.dependsOnId, before.id));
+    // Its own unresolved mentions go with its by-id ones, or a later item on one of those refs would link a tombstone.
+    await tx.delete(scopedDependencies).where(and(eq(scopedDependencies.itemId, before.id), eq(scopedDependencies.kind, "mentions")));
     const now = timestamp();
     const after = one(await tx.update(items).set({ deletedAt: now, updatedAt: now }).where(eq(items.id, before.id)).returning());
     return { result: after, event: { projectId: args.projectId, entityType: "item", entityId: before.id, kind: "deleted", before, after } };

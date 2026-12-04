@@ -224,14 +224,15 @@ describe("renaming refs", () => {
     await close();
   });
 
-  it("moves another project's mention of a moved ref without logging it as a dependency, and leaves its text", async () => {
+  it("leaves another project's mention of a moved ref on the ref its text still names, unlogged", async () => {
     const { db, ownerId, close, p } = await board();
     const cloud = await createProject(db, { key: "cloud", name: "Cloud", type: "software", ownerId }, ACTOR);
     const ops = await createItem(db, { projectId: cloud.id, area: "OPS", title: "deploy", body: "Needs apm:MCP-2.1 and apm:MCP-1." }, ACTOR);
     expect(ops.linked?.mentions).toEqual(["apm:MCP-1", "apm:MCP-2.1"]);
     const result = await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }] }, ACTOR);
     expect(result.scopedEdges).toBe(0); // counts the dependencies it retargeted, and a mention is none
-    expect(await dependencyRefs(db, ops.id, "mentions")).toEqual(["apm:MCP-1", "apm:TOOL-1.1"]);
+    // Its text isn't rewritten yet (MCP-31.1), so the mention stays on MCP-2.1, a tombstone now, as the text says.
+    expect(await dependencyRefs(db, ops.id, "mentions")).toEqual(["apm:MCP-1", "apm:MCP-2.1"]);
     expect(await dependencyRefs(db, ops.id)).toEqual([]);
     expect(await db.select().from(events).where(eq(events.kind, "dependency-retargeted"))).toEqual([]);
     // Another project's prose is not rewritten yet (MCP-31.1).

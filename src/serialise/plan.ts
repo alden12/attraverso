@@ -16,7 +16,7 @@ import { ensureUserIn, LOCAL_IDENTITY } from "../domain/users";
 import { loadMeasurements, type MeasurementRecord } from "./measurementRecords";
 import { NOT_ACTIONABLE } from "../domain/next";
 import { YAML_FORMAT } from "./format";
-import { splitScope } from "../../scripts/tickets";
+import { isRef, splitScope } from "../../scripts/tickets";
 import { contextAsItems } from "./contextItems";
 
 const areaSchema = z.object({
@@ -306,7 +306,8 @@ export async function exportStore(db: Database, ownerId: string): Promise<Store>
     for (const d of scopedDepRows) {
       const ref = idToRef.get(d.itemId);
       if (ref === undefined) continue;
-      addEdge(d.kind, ref, `${d.project}:${d.ref}`);
+      // An unresolved mention in this project (`CTX-18.5`) is written bare, as its text wrote it.
+      addEdge(d.kind, ref, d.project === p.key ? d.ref : `${d.project}:${d.ref}`);
     }
 
     // Position order, not sorted: here the order *is* the data, unlike `deps`, which is sorted for a stable
@@ -617,6 +618,7 @@ async function insertStore(tx: Tx, store: Store, owner?: string): Promise<void> 
     // Split by whether the ref names another project (`PROJ-11`). A scope naming *this* project is
     // normalised back to a local ref, matching `setDependencies`, so a file written by hand the long way
     // loads as the same graph as one written by the tools.
+    const liveRefToId = new Map(p.items.filter((i) => !i.deleted_at).flatMap((i) => (refToId.has(i.ref) ? [[i.ref, refToId.get(i.ref)!] as const] : [])));
     // A ref listed twice (a merge, a hand edit) loads as one edge, since a second would break the primary key.
     for (const [kind, listed] of [
       ["depends", (i: (typeof p.items)[number]) => i.deps],
@@ -634,7 +636,17 @@ async function insertStore(tx: Tx, store: Store, owner?: string): Promise<void> 
             scoped.set(target, split);
             continue;
           }
-          const dependsOnId = refToId.get(split?.ref ?? target);
+          const dependsOnId = kind === "mentions" ? liveRefToId.get(split?.ref ?? target) : refToId.get(split?.ref ?? target);
+          // A mention naming no live item here is kept, unresolved, as `setMentions` keeps it (`CTX-18.5`), so a
+          // later item on that ref can link it; a dependency's is dropped, as it always was.
+          if (dependsOnId === undefined && kind === "mentions") {
+            const ownRef = split?.ref ?? target;
+            // A token no item could hold is dropped as `setMentions` drops it, so a hand-written file loads the same.
+            if (!isRef(ownRef)) continue;
+            const scoped = scopedInFile.get(itemId) ?? scopedInFile.set(itemId, new Map()).get(itemId)!;
+            scoped.set(`${p.key}:${ownRef}`, { project: p.key, ref: ownRef });
+            continue;
+          }
           if (dependsOnId === undefined) continue;
           // Edge rows carry a created_at not stored in YAML; use the dependent item's, so load stays Date-free
           // and deterministic (it is not exported, so it never affects the round trip anyway).
