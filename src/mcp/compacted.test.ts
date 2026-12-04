@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { viteNodeBin } from "../../scripts/viteNode";
 import { CHECKLIST } from "./compacted";
@@ -62,6 +62,15 @@ describe("installHook", () => {
     expect(installHook(path, HOOK_COMMAND, true)).toBe("written");
     expect(read(path).hooks.SessionStart).toEqual([{ matcher: "compact", hooks: [{ type: "command", command: HOOK_COMMAND }] }]);
   });
+
+  it("leaves a hook that only looks like ours, and adds its own beside it", () => {
+    const path = settingsIn(scratch());
+    const stranger = { matcher: "compact", hooks: [{ type: "command", command: "node server.ts compacted" }] };
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify({ hooks: { SessionStart: [stranger] } }));
+    expect(installHook(path, HOOK_COMMAND, true)).toBe("written");
+    expect(read(path).hooks.SessionStart).toEqual([stranger, { matcher: "compact", hooks: [{ type: "command", command: HOOK_COMMAND }] }]);
+  });
 });
 
 describe("runInstallHooks", () => {
@@ -83,7 +92,7 @@ describe("runInstallHooks", () => {
   it("writes in the directory itself outside a repo, and exits 1 when refused", () => {
     const dir = scratch();
     const path = join(dir, ".claude", "settings.json");
-    installHook(path, "vite-node server.ts compacted", false);
+    installHook(path, "vite-node packages/core/src/mcp/server.ts compacted", false);
     const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     try {
       runInstallHooks([], dir);
@@ -92,6 +101,6 @@ describe("runInstallHooks", () => {
       err.mockRestore();
       process.exitCode = undefined;
     }
-    expect(JSON.parse(readFileSync(path, "utf8")).hooks.SessionStart[0].hooks[0].command).toBe("vite-node server.ts compacted");
+    expect(JSON.parse(readFileSync(path, "utf8")).hooks.SessionStart[0].hooks[0].command).toBe("vite-node packages/core/src/mcp/server.ts compacted");
   });
 });

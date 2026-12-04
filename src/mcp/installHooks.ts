@@ -18,8 +18,13 @@ type Hook = { type?: string; command?: string };
 type Matcher = { matcher?: string; hooks?: Hook[] };
 type Settings = { hooks?: Record<string, Matcher[] | undefined> } & Record<string, unknown>;
 
-/** Whether a hook is this one, in any install (`npx`, a local bin, or this repo's server from source). */
-const isOurs = (hook: Hook): boolean => typeof hook.command === "string" && /\bcompacted\b/.test(hook.command) && /attraverso|server\.ts/.test(hook.command);
+/**
+ * Whether a hook is this one, in any install: `attraverso compacted` covers `npx` and a local bin, and the server's
+ * own path covers this repo running it from source. Exact phrases rather than loose words, so a stranger's hook that
+ * happens to say `compacted` is never taken for ours and removed by `--force`.
+ */
+const OUR_COMMANDS = ["attraverso compacted", "packages/core/src/mcp/server.ts compacted"];
+const isOurs = (hook: Hook): boolean => typeof hook.command === "string" && OUR_COMMANDS.some((ours) => hook.command!.includes(ours));
 
 /**
  * Adds the hook to the settings file at `path`, or says why not. `unchanged` when the same hook is there already;
