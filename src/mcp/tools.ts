@@ -320,7 +320,10 @@ function fmtPack(pack: ContextPack): string {
   // item's date and title, then its body, the one place the pack carries bodies other than the protocol's.
   for (const area of pack.recent) {
     lines.push("", `## ${area.name}: the newest ${area.items.length}`);
-    for (const item of area.items) lines.push(`- ${item.ref} ${item.createdAt.slice(0, 10)} ${item.title}${item.body === "" ? "" : `\n  ${item.body.replace(/\n/g, "\n  ")}`}`);
+    for (const item of area.items) {
+      lines.push(`- ${item.ref} ${item.createdAt.slice(0, 10)} ${item.title}${item.body === "" ? "" : `\n  ${item.body.replace(/\n/g, "\n  ")}`}`);
+      for (const comment of item.comments) lines.push(`  › ${comment}`);
+    }
   }
   // What the project knows, as a tree by ref (`CTX-19.2`), each a get_item away.
   if (pack.contextItems.length > 0)

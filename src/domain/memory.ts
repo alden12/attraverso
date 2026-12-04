@@ -37,20 +37,23 @@
  * `show_recent` (a LOG, one item per compaction) has its newest few items carried with their bodies, since "what did
  * we do last time" is the question a returning session asks first, and `git log` answers it only for code. Bounded
  * on read, not only where it is set, so it cannot grow the way comments did: at most `MAX_SHOW_RECENT` items, each
- * body cut to its area's limit and never past `MAX_RECENT_BODY`. A plan file loads whatever it says (a hand edit, a
- * merge, a body written before its area was capped), and every session pays for this block on its first read.
+ * body cut to its area's limit and never past `MAX_RECENT_BODY`, and each item's newest `MAX_RECENT_COMMENTS`
+ * comments cut to `MAX_RECENT_COMMENT`. The comments are there because a LOG item's links live in one (its refs,
+ * uncapped by the body's limit), and a session should see what the last compaction touched without a `get_item`
+ * per item. A plan file loads whatever it says (a hand edit, a merge, a body written before its area was capped), and
+ * every session pays for this block on its first read.
  *
  * There is no `checkpointSession` counterpart any more (`CTX-10`): a call that only fires at a tidy ending
  * never fires, so everything that matters is written when it happens.
  */
-import { and, asc, desc, eq, isNotNull, isNull, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
 import { CLOSED_STATUSES, parentRef } from "../../scripts/tickets";
 import type { Database } from "../db/client";
 import { maybeOne } from "../db/rows";
-import { areas, items, projects } from "../db/schema";
+import { areas, comments, items, projects } from "../db/schema";
 import type { OwnedProjectId } from "./owned";
 import { listSections, protocolItem } from "./context";
-import { countComments, MAX_BODY } from "./comments";
+import { countComments } from "./comments";
 import { getNext, type NextItem } from "./next";
 import { listAreas, MAX_SHOW_RECENT, type AreaSummary } from "./areas";
 
@@ -109,7 +112,7 @@ export interface ContextPack {
   contextItems: { ref: string; title: string; depth: number }[];
   board: PackBoard;
   /** The newest items of each area that sets `show_recent`, newest first, with their bodies (`CTX-18.3`). */
-  recent: { area: string; name: string; items: { ref: string; title: string; body: string; createdAt: string }[] }[];
+  recent: { area: string; name: string; items: { ref: string; title: string; body: string; createdAt: string; comments: string[] }[] }[];
   /** What the pack deliberately does not carry, so the reply can name it and say how to reach it. */
   held: { sections: number; comments: number };
 }
@@ -157,12 +160,28 @@ export async function resumeProject(db: Database, projectId: OwnedProjectId): Pr
 
 /**
  * The most of one item's body the recent block carries, for an area with no body limit of its own (or a larger one).
- * A comment's cap, since a LOG item's body plays the same part: a few sentences on where things stand.
+ * A LOG item's body is a few sentences on where things stand, which the LOG areas cap at 400 too; an uncapped area
+ * showing its newest five should cost about what three LOG items do, not double it.
  */
-export const MAX_RECENT_BODY = MAX_BODY;
+export const MAX_RECENT_BODY = 400;
+
+/** How many of each recent item's comments the block carries, newest first, and how much of each. A LOG item has
+ *  one, its refs, which 200 characters holds about 25 of; past that it is cut and `get_item` has the rest. */
+export const MAX_RECENT_COMMENTS = 2;
+export const MAX_RECENT_COMMENT = 200;
 
 /** A body cut to `limit` characters, saying so and where the rest is, so a cut one is not read as the whole. */
 const clip = (body: string, limit: number): string => (body.length <= limit ? body : `${body.slice(0, limit).trimEnd()} [cut: get_item for the rest]`);
+
+/** A comment on one line, cut at a word within `MAX_RECENT_COMMENT` and ending in an ellipsis when cut: a comment is a
+ *  remark rather than a statement of where things stand, so a shorter marker than a body's is enough. */
+const clipComment = (body: string): string => {
+  const line = body.replace(/\s+/g, " ").trim();
+  if (line.length <= MAX_RECENT_COMMENT) return line;
+  const cut = line.slice(0, MAX_RECENT_COMMENT - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > 0 ? cut.slice(0, space) : cut).replace(/[\s,;:]+$/, "")}…`;
+};
 
 /** The newest items of each area that asks for them with `show_recent`, in the areas' display order. Any status: a
  *  LOG item is done the moment it is written, and that is the point of it. */
@@ -175,13 +194,29 @@ async function recentItems(db: Database, projectId: OwnedProjectId): Promise<Con
   const recent: ContextPack["recent"] = [];
   for (const area of shown) {
     const rows = await db
-      .select({ ref: items.ref, title: items.title, body: items.body, createdAt: items.createdAt })
+      .select({ id: items.id, ref: items.ref, title: items.title, body: items.body, createdAt: items.createdAt })
       .from(items)
       .where(and(eq(items.projectId, projectId), eq(items.areaKey, area.key), isNull(items.deletedAt)))
       .orderBy(desc(items.createdAt), desc(items.sortPath))
       .limit(Math.min(area.count ?? 0, MAX_SHOW_RECENT));
     const limit = Math.min(area.maxBody ?? MAX_RECENT_BODY, MAX_RECENT_BODY);
-    if (rows.length > 0) recent.push({ area: area.key, name: area.name, items: rows.map((row) => ({ ...row, body: clip(row.body ?? "", limit) })) });
+    if (rows.length === 0) continue;
+    // One query for every shown item's comments, newest first, then each item keeps its newest few.
+    const said = await db
+      .select({ itemId: comments.itemId, body: comments.body })
+      .from(comments)
+      .where(inArray(comments.itemId, rows.map((row) => row.id)))
+      .orderBy(desc(comments.createdAt), desc(comments.id));
+    const byItem = new Map<string, string[]>();
+    for (const comment of said) {
+      const list = byItem.get(comment.itemId!) ?? [];
+      if (list.length < MAX_RECENT_COMMENTS) byItem.set(comment.itemId!, [...list, clipComment(comment.body)]);
+    }
+    recent.push({
+      area: area.key,
+      name: area.name,
+      items: rows.map(({ id, ...row }) => ({ ...row, body: clip(row.body ?? "", limit), comments: byItem.get(id) ?? [] })),
+    });
   }
   return recent;
 }

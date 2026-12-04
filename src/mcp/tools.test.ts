@@ -831,6 +831,10 @@ describe("list_areas returns records", () => {
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
     expect(pack).toContain("## Log: the newest 1");
     expect(pack).toMatch(/- LOG-1 \d{4}-\d{2}-\d{2} Compaction hook\n {2}Checklist rewritten;\n {2}not pushed yet\./);
+
+    // Its comments follow the body, one line each: a LOG item's refs are one.
+    await tools.get("add_comment")!({ project: "apm", ref: "LOG-1", comment: "CTX-18.3, IMP-22" });
+    expect(said(await tools.get("get_project")!({ project: "apm" }))).toContain("  not pushed yet.\n  › CTX-18.3, IMP-22");
   });
 });
 

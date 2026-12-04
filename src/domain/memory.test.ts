@@ -11,7 +11,7 @@ import { createItem, deleteItem, setStatus } from "./items";
 import { setNext } from "./next";
 import { getSection, listSections, setSection, PROTOCOL_HEADING } from "./context";
 import { addComment, deleteComment, editComment, listComments, MAX_BODY, shortCommentId } from "./comments";
-import { FULL_BOARD_LIMIT, MAX_RECENT_BODY, resumeProject } from "./memory";
+import { FULL_BOARD_LIMIT, MAX_RECENT_BODY, MAX_RECENT_COMMENT, resumeProject } from "./memory";
 import { MAX_SHOW_RECENT, setArea } from "./areas";
 
 const ACTOR = "test";
@@ -152,6 +152,28 @@ describe("resume", () => {
     items = (await resumeProject(db, p.id)).recent[0]!.items;
     expect(items[1]!.body).toBe(`${"x".repeat(100)} [cut: get_item for the rest]`);
     expect(items[0]!.body).toBe("fits");
+    await close();
+  });
+
+  it("carries each recent item's newest two comments on one line, cut at a word (CTX-18.3)", async () => {
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    const log = await createItem(db, { projectId: p.id, area: "LOG", title: "compaction", status: "done", body: "where things stand" }, ACTOR);
+    const quiet = await createItem(db, { projectId: p.id, area: "LOG", title: "no comments", status: "done" }, ACTOR);
+    await setArea(db, p.id, { key: "LOG", showRecent: 3 }, ACTOR);
+    await addComment(db, { projectId: p.id, body: "the oldest, left out", itemId: log.id }, ACTOR);
+    await addComment(db, { projectId: p.id, body: "CTX-18.3, CTX-18,\nIMP-22", itemId: log.id }, ACTOR);
+    await addComment(db, { projectId: p.id, body: `${"word ".repeat(60)}end`, itemId: log.id }, ACTOR);
+
+    const [newest, older] = (await resumeProject(db, p.id)).recent[0]!.items;
+    expect(newest!.ref).toBe(quiet.ref);
+    expect(newest!.comments).toEqual([]);
+    const [long, refs] = older!.comments;
+    expect(older!.comments).toHaveLength(2);
+    // Newest first, on one line, a long one cut at a word with an ellipsis.
+    expect(long!.endsWith("word…")).toBe(true);
+    expect(long!.length).toBeLessThanOrEqual(MAX_RECENT_COMMENT);
+    expect(refs).toBe("CTX-18.3, CTX-18, IMP-22");
     await close();
   });
 
