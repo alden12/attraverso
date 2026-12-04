@@ -58,7 +58,7 @@ npx attraverso install-hooks
 Then ask the agent to set up the LOG area, so each LOG item stays a short past-tense note on what happened,
 with its links in comments, and the newest few open every session:
 
-> Set the LOG area's name to "Log", its max_body to 400 and its show_recent to 3.
+> Set the LOG area's name to "Log", its max_body to 500 and its show_recent to 3.
 
 | | | |
 | :-: | :-: | :-: |
