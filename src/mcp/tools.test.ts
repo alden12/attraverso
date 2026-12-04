@@ -345,6 +345,12 @@ describe("search_plan (MCP-24)", () => {
     tools = toolsOf(db, ownerId);
   });
 
+  it("searches every project when none is named, each ref as key:REF", async () => {
+    const reply = said(await tools.get("search_plan")!({ query: "backend framework" }));
+    expect(reply).toContain("across every project");
+    expect(reply).toContain("apm:VIEW-1 [item] Move the host onto Hono when it goes remote");
+  });
+
   it("leads each hit with the address that opens it", async () => {
     const reply = said(await tools.get("search_plan")!({ project: "apm", query: "backend framework" }));
     expect(reply).toContain("VIEW-1 [item] Move the host onto Hono when it goes remote");

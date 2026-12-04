@@ -45,7 +45,7 @@ export async function searchFeed(db: Database, ownerId: string, projectKey: stri
   if (named !== null) {
     const item = await getItem(db, project.id, `${named[1]!.toUpperCase()}-${named[2]}`);
     if (item !== null && item.deletedAt === null) {
-      const lead: SearchHit = { source: "item", ref: item.ref, id: item.ref, title: item.title, snippet: "", rank: Number.MAX_VALUE, audience: null, at: item.updatedAt };
+      const lead: SearchHit = { source: "item", project: project.key, ref: item.ref, id: item.ref, title: item.title, snippet: "", rank: Number.MAX_VALUE, audience: null, at: item.updatedAt };
       return { hits: [lead, ...hits.filter((hit) => !(hit.source === "item" && hit.ref === item.ref))].slice(0, LIMIT), relaxed: false };
     }
   }

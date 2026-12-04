@@ -308,3 +308,25 @@ describe("finding an item by its ref", () => {
     await close();
   });
 });
+
+describe("search across several projects (IMP-21)", () => {
+  it("ranks every project's hits together, says which project each is in, and never reaches another owner's", async () => {
+    const { db, ownerId, mine, close } = await twoProjects();
+    const billing = await createProject(db, { key: "billing", name: "Billing", type: "software", ownerId }, ACTOR);
+    const stranger = await ensureUser(db, { issuer: "local", subject: "someone-else" });
+    const theirs = await createProject(db, { key: "theirs", name: "Theirs", type: "software", ownerId: stranger.id }, ACTOR);
+    await createItem(db, { projectId: mine.id, area: "VIEW", title: "Viewer", body: "The viewer talks to the invoice service." }, ACTOR);
+    await createItem(db, { projectId: billing.id, area: "PAY", title: "Invoices", body: "Invoice numbering restarts each year; the invoice service owns it." }, ACTOR);
+    await createItem(db, { projectId: theirs.id, area: "X", title: "Secret", body: "Their invoice service notes." }, ACTOR);
+
+    const hits = await hitsOf(db, [mine.id, billing.id], "invoice service");
+    expect(hits.map((hit) => `${hit.project}:${hit.ref}`).sort()).toEqual(["billing:PAY-1", "mine:VIEW-1"]);
+    // One ranking: the body that says it twice comes first, whichever project it is in.
+    expect(hits[0]!.project).toBe("billing");
+    // And a ref typed alone finds it in whichever project has it.
+    expect((await hitsOf(db, [mine.id, billing.id], "PAY-1")).map((hit) => `${hit.project}:${hit.ref}`)).toEqual(["billing:PAY-1"]);
+    expect(await hitsOf(db, [], "invoice")).toEqual([]);
+    await close();
+  });
+});
+

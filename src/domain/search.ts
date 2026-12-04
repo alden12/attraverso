@@ -29,6 +29,8 @@ export type SearchSource = "item" | "comment";
 
 export interface SearchHit {
   source: SearchSource;
+  /** The key of the project it is in, so a search across several (`IMP-21`) says where each hit lives. */
+  project: string;
   /**
    * The item this hit is about: its own ref for an item, or the ref of the item a comment hangs off. Null when
    * the hit belongs to the project directly, which only a project-level comment does.
@@ -72,8 +74,21 @@ export interface SearchResult {
  * different *kind* of search rather than the same search spoken differently.
  */
 export interface SearchIndex {
-  search(projectId: OwnedProjectId, query: string, limit?: number): Promise<SearchResult>;
+  search(scope: SearchScope, query: string, limit?: number): Promise<SearchResult>;
 }
+
+/**
+ * What a search covers: one project, or several at once (`IMP-21`), as one ranking, so the best hit wins wherever
+ * it is. Owned ids either way: each was minted by resolving a project its caller owns, which is what keeps a search
+ * across several from reaching another owner's.
+ */
+export type SearchScope = OwnedProjectId | readonly OwnedProjectId[];
+
+/** The scope's ids, as the `IN (...)` every branch of the search filters by. Empty matches nothing. */
+const inScope = (scope: SearchScope): SQL => {
+  const ids = typeof scope === "string" ? [scope] : scope;
+  return ids.length === 0 ? sql`(NULL)` : sql`(${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`;
+};
 
 /** How many hits a search returns when the caller does not say. Sized so a full page of snippets stays cheap. */
 export const DEFAULT_LIMIT = 8;
@@ -106,6 +121,7 @@ const BRACKETED_OPTIONS = `MaxFragments=2,MinWords=6,MaxWords=18,StartSel=${MATC
 
 interface HitRow {
   source: SearchSource;
+  project: string;
   ref: string | null;
   id: string;
   title: string | null;
@@ -200,23 +216,25 @@ const REF_RANK = 1;
  * `CTX-19.1`), and as typed, refs it begins (`CTX-1` finds `CTX-19`). Without an area the number matches in any area.
  * Above every text hit, since someone who typed a ref meant that item.
  */
-async function refHits(db: Database, projectId: OwnedProjectId, query: string, prefix: boolean, limit: number): Promise<SearchHit[]> {
+async function refHits(db: Database, scope: SearchScope, query: string, prefix: boolean, limit: number): Promise<SearchHit[]> {
   const typed = query.trim();
   if (!REF_QUERY.test(typed)) return [];
   // `REF_QUERY` admits letters, digits, one hyphen and dots, none of them special to LIKE, so the pattern needs no
   // escaping and the only `%` in it is the one added here.
   const exact = typed.includes("-") ? typed : `%-${typed}`;
   const result = await db.execute(sql`
-    SELECT i.ref, i.title, i.updated_at AS at, (i.ref ILIKE ${exact}) AS exact
+    SELECT p.key AS project, i.ref, i.title, i.updated_at AS at, (i.ref ILIKE ${exact}) AS exact
       FROM items i
-     WHERE i.project_id = ${projectId}
+      JOIN projects p ON p.id = i.project_id
+     WHERE i.project_id IN ${inScope(scope)}
        AND i.deleted_at IS NULL
        AND (i.ref ILIKE ${exact} OR i.ref ILIKE ${`${exact}.%`}${prefix ? sql` OR i.ref ILIKE ${`${exact}%`}` : sql``})
      ORDER BY exact DESC, length(i.ref), i.area_key, i.sort_path
      LIMIT ${limit}
   `);
-  return rowsOf<{ ref: string; title: string; at: string; exact: boolean }>(result).map((row) => ({
+  return rowsOf<{ project: string; ref: string; title: string; at: string; exact: boolean }>(result).map((row) => ({
     source: "item",
+    project: row.project,
     ref: row.ref,
     id: row.ref,
     title: row.title,
@@ -247,7 +265,7 @@ const OR_QUERY = (query: string, prefix = false) => sql`replace((${tsquery(query
  */
 export async function search(
   db: Database,
-  projectId: OwnedProjectId,
+  scope: SearchScope,
   query: string,
   limit: number = DEFAULT_LIMIT,
   options: { prefix?: boolean; bracketed?: boolean } = {},
@@ -260,10 +278,11 @@ export async function search(
   if (query.trim() === "") return { hits: [], relaxed: false };
 
   // A ref first, then the text hits for what is left of the page, an item already found by its ref not repeated.
-  const byRef = await refHits(db, projectId, query, prefix, limit);
-  const withRefs = (hits: SearchHit[]) => [...byRef, ...hits.filter((hit) => !(hit.source === "item" && byRef.some((found) => found.ref === hit.ref)))].slice(0, limit);
+  const byRef = await refHits(db, scope, query, prefix, limit);
+  const withRefs = (hits: SearchHit[]) =>
+    [...byRef, ...hits.filter((hit) => !(hit.source === "item" && byRef.some((found) => found.ref === hit.ref && found.project === hit.project)))].slice(0, limit);
 
-  const strict = await matching(db, projectId, AND_QUERY(query, prefix), sql`ts_rank`, limit, headline);
+  const strict = await matching(db, scope, AND_QUERY(query, prefix), sql`ts_rank`, limit, headline);
   if (strict.length > 0 || byRef.length > 0) return { hits: withRefs(strict), relaxed: false };
 
   // One extra round trip, and only on a miss - which is already the cheap path.
@@ -283,14 +302,14 @@ export async function search(
   // densely the query covers the document, so ten hits of one term in a ten-word document scores perfectly -
   // the precise inversion of what a relaxed search needs. The real store hid this because both rankers happened
   // to agree on the query it was tested with.
-  const loose = await matching(db, projectId, OR_QUERY(query, prefix), sql`ts_rank`, limit, headline);
+  const loose = await matching(db, scope, OR_QUERY(query, prefix), sql`ts_rank`, limit, headline);
   return { hits: withRefs(loose), relaxed: loose.length > 0 };
 }
 
 /** One pass of the search, for a given tsquery expression and ranking function. */
 async function matching(
   db: Database,
-  projectId: OwnedProjectId,
+  scope: SearchScope,
   q: SQL,
   rank: SQL,
   limit: number,
@@ -299,6 +318,7 @@ async function matching(
   const result = await db.execute(sql`
     WITH matches AS (
       SELECT 'item' AS source,
+             p.key AS project,
              i.ref AS ref,
              i.ref AS id,
              i.title AS title,
@@ -307,7 +327,8 @@ async function matching(
              i.updated_at AS at,
              ${rank}(i.tsv, ${q}) * ${ITEM_BOOST} AS rank
         FROM items i
-       WHERE i.project_id = ${projectId}
+        JOIN projects p ON p.id = i.project_id
+       WHERE i.project_id IN ${inScope(scope)}
          AND i.deleted_at IS NULL
          AND i.tsv @@ ${q}
 
@@ -315,26 +336,28 @@ async function matching(
 
       -- A comment's ref is its *item's* ref, so a hit says which ticket it is evidence about. Left join because
       -- a comment may hang off the project directly rather than off any item.
-      SELECT 'comment', it.ref, n.id, NULL, n.body, n.audience, n.created_at, ${rank}(n.tsv, ${q})
+      SELECT 'comment', p.key, it.ref, n.id, NULL, n.body, n.audience, n.created_at, ${rank}(n.tsv, ${q})
         FROM comments n
+        JOIN projects p ON p.id = n.project_id
         LEFT JOIN items it ON it.id = n.item_id
-       WHERE n.project_id = ${projectId}
+       WHERE n.project_id IN ${inScope(scope)}
          AND n.tsv @@ ${q}
       -- Context is items now (CTX-19.2), so the items branch above finds it, by ref.
     ),
     top AS (
       -- Recency breaks a rank tie: between two equally relevant comments, the later one is the more likely to
       -- still be true. Deterministic on id after that, so a page never reshuffles between identical calls.
-      SELECT * FROM matches ORDER BY rank DESC, at DESC, id ASC LIMIT ${limit}
+      SELECT * FROM matches ORDER BY rank DESC, at DESC, project ASC, id ASC LIMIT ${limit}
     )
-    SELECT source, ref, id, title, audience, at, rank,
+    SELECT source, project, ref, id, title, audience, at, rank,
            ts_headline(${TEXT_SEARCH_CONFIG}, text, ${q}, ${headline}) AS snippet
       FROM top
-     ORDER BY rank DESC, at DESC, id ASC
+     ORDER BY rank DESC, at DESC, project ASC, id ASC
   `);
 
   return rowsOf<HitRow>(result).map((row) => ({
     source: row.source,
+    project: row.project,
     ref: row.ref,
     id: row.id,
     title: row.title,
@@ -349,5 +372,5 @@ async function matching(
 
 /** The one implementation, bound to a database handle. */
 export const postgresSearch = (db: Database): SearchIndex => ({
-  search: (projectId, query, limit) => search(db, projectId, query, limit),
+  search: (scope, query, limit) => search(db, scope, query, limit),
 });

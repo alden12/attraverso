@@ -231,10 +231,12 @@ const parentRef = (ref: string): string | null => (ref.includes(".") ? ref.slice
  * `get_item`, and a snippet without one is unopenable. Agent comments are marked, matching how `fmtPack`
  * presents them, so Claude can tell its own working comments from the user's.
  */
-const fmtHit = (h: SearchHit): string => {
+/** One hit as `search_plan` prints it. `across` (a search of every project) puts the project on each ref, as `key:REF`. */
+const fmtHit = (h: SearchHit, across = false): string => {
+  const at = (ref: string) => (across ? `${h.project}:${ref}` : ref);
   const where =
-    h.source === "item" ? `${h.id} [item] ${h.title ?? ""}`.trimEnd()
-    : h.source === "comment" ? `${h.ref ? `${h.ref} ` : ""}[comment ${shortCommentId(h.id)}]${h.audience === "agent" ? " (agent)" : ""}`
+    h.source === "item" ? `${at(h.id)} [item] ${h.title ?? ""}`.trimEnd()
+    : h.source === "comment" ? `${h.ref ? `${at(h.ref)} ` : across ? `${h.project} ` : ""}[comment ${shortCommentId(h.id)}]${h.audience === "agent" ? " (agent)" : ""}`
     : `[context] ${h.id}`;
   return `${where}\n  ${h.snippet}`;
 };
@@ -1129,12 +1131,13 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
       // The "when" is the load-bearing half. Both recorded failures were an agent that had the information
       // available and did not think to ask for it, and a description that only describes cannot fix that.
       description:
-        "Search this project's written record - item bodies (context items' included) and comments - for ranked snippets with each hit's ref. " +
+        "Search a project's written record - item bodies (context items' included) and comments - for ranked snippets with each hit's ref. " +
+        "Leave out `project` to search every project at once, one ranking across them, each hit's ref as `key:REF`: how a decision recorded in another project is found. " +
         "**Reach for this before designing anything non-trivial, and before filing a item.** Most of what a project has decided lives in its prose rather than its titles, so list_items cannot find it. " +
         "Snippets rather than documents, so a search that finds nothing costs almost nothing and speculative searching is safe. Open what looks relevant with get_item or list_comments. " +
         "Accepts \"quoted phrases\", and -word to exclude.",
       inputSchema: {
-        project: z.string(),
+        project: z.string().optional().describe("The project to search. Leave out to search every project."),
         query: z.string().describe('Words to look for. Stemmed, so "rendering" finds "rendered".'),
         limit: z.number().int().positive().optional().describe(`Defaults to ${SEARCH_LIMIT}.`),
       },
@@ -1155,6 +1158,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         hits: z.array(
           z.object({
             source: z.enum(["item", "comment", "context"]),
+            project: z.string().describe("The key of the project the hit is in."),
             id: z.string().describe("The ref, comment id or heading that addresses this hit."),
             ref: z.string().nullable().describe("The item this hit is about, where there is one."),
             title: z.string().nullable(),
@@ -1168,8 +1172,12 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
     },
     async ({ project, query, limit }): Promise<CallToolResult> =>
       guarded(async () => {
-        const p = await resolveProject(db, caller, project);
-        const { hits, relaxed } = await search(db, p.id, query, limit);
+        // Without a project, every one the caller owns (`IMP-21`): an org's plans are loaded side by side, and a
+        // decision recorded in one is what a session in another needs to find. Owned ids either way, so a search
+        // across several never reaches another owner's.
+        const across = project === undefined;
+        const scope = across ? (await listProjects(db, caller.ownerId)).map((p) => p.id) : (await resolveProject(db, caller, project)).id;
+        const { hits, relaxed } = await search(db, scope, query, limit);
         // A miss is a real answer and worth stating as one - "nothing is recorded about this" is exactly what
         // the caller wanted to know before designing.
         //
@@ -1193,7 +1201,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
           ? `no document contains all of "${query}", so these match some of it, best first`
           : `${hits.length} hit${hits.length === 1 ? "" : "s"} for "${query}", best first`;
         return {
-          content: [{ type: "text", text: `${how}:\n\n${hits.map(fmtHit).join("\n\n")}` }],
+          content: [{ type: "text", text: `${how}${across ? " across every project" : ""}:\n\n${hits.map((hit) => fmtHit(hit, across)).join("\n\n")}` }],
           structuredContent: { query, relaxed, hits: hits.map((h) => ({ ...h, id: h.source === "comment" ? shortCommentId(h.id) : h.id })) },
         };
       }),
