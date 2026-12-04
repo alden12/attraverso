@@ -160,7 +160,7 @@ export async function resumeProject(db: Database, projectId: OwnedProjectId): Pr
 
 /**
  * The most of one item's body the recent block carries, for an area with no body limit of its own (or a larger one).
- * A LOG item's body is a few sentences on where things stand, which the LOG areas cap at 400 too; an uncapped area
+ * A LOG item's body is a few sentences on what happened, which the LOG areas cap at 400 too; an uncapped area
  * showing its newest five should cost about what three LOG items do, not double it.
  */
 export const MAX_RECENT_BODY = 400;

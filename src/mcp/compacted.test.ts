@@ -21,6 +21,8 @@ afterEach(() => {
 describe("the checklist", () => {
   it("asks for one LOG item for the compaction, with its refs in a comment", () => {
     expect(CHECKLIST).toContain('create_item in area "LOG"');
+    expect(CHECKLIST).toContain('a title starting "Compaction: "');
+    expect(CHECKLIST).toContain("in the past tense");
     expect(CHECKLIST).toContain("add_comment on it listing the refs");
   });
 
