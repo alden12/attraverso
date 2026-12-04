@@ -30,6 +30,8 @@ const areaSchema = z.object({
   // limit are not checked either: that rule is about the bodies, so a file written before the limit still loads
   // (`CTX-18.2`).
   max_body: z.number().int().positive().optional(),
+  // Likewise only what can never be a count; `MAX_SHOW_RECENT` is `setArea`'s rule (`CTX-18.3`).
+  show_recent: z.number().int().positive().optional(),
   sort_order: z.number(),
   id: z.string(),
   created_at: z.string(),
@@ -384,6 +386,7 @@ export async function exportStore(db: Database, ownerId: string): Promise<Store>
         description: opt(a.description),
         colour: opt(a.colour),
         max_body: opt(a.maxBody),
+        show_recent: opt(a.showRecent),
         sort_order: a.sortOrder,
         id: a.id,
         created_at: a.createdAt,
@@ -574,6 +577,7 @@ async function insertStore(tx: Tx, store: Store, owner?: string): Promise<void> 
           description: a.description ?? null,
           colour: a.colour ?? null,
           maxBody: a.max_body ?? null,
+          showRecent: a.show_recent ?? null,
           sortOrder: a.sort_order,
           createdAt: a.created_at,
         })),

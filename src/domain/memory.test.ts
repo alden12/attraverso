@@ -12,6 +12,7 @@ import { setNext } from "./next";
 import { getSection, listSections, setSection, PROTOCOL_HEADING } from "./context";
 import { addComment, deleteComment, editComment, listComments, MAX_BODY, shortCommentId } from "./comments";
 import { FULL_BOARD_LIMIT, resumeProject } from "./memory";
+import { setArea } from "./areas";
 
 const ACTOR = "test";
 
@@ -110,6 +111,26 @@ describe("context items through the section interface (CTX-19.2)", () => {
 });
 
 describe("resume", () => {
+  it("carries the newest items of an area that sets show_recent, bodies and all, and nothing for one that doesn't (CTX-18.3)", async () => {
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    for (const n of [1, 2, 3, 4]) await createItem(db, { projectId: p.id, area: "LOG", title: `compaction ${n}`, status: "done", body: `state ${n}` }, ACTOR);
+    await deleteItem(db, { projectId: p.id, ref: "LOG-4" }, ACTOR);
+    await createItem(db, { projectId: p.id, area: "MCP", title: "server" }, ACTOR);
+    expect((await resumeProject(db, p.id)).recent).toEqual([]);
+
+    await setArea(db, p.id, { key: "LOG", name: "Log", showRecent: 2 }, ACTOR);
+    const { recent } = await resumeProject(db, p.id);
+    expect(recent).toHaveLength(1);
+    expect(recent[0]).toMatchObject({ area: "LOG", name: "Log" });
+    // Newest first, the deleted one skipped, done items included: a LOG item is done the moment it is written.
+    expect(recent[0]!.items.map(({ ref, title, body }) => ({ ref, title, body }))).toEqual([
+      { ref: "LOG-3", title: "compaction 3", body: "state 3" },
+      { ref: "LOG-2", title: "compaction 2", body: "state 2" },
+    ]);
+    await close();
+  });
+
   it("assembles direction, sections and open tickets", async () => {
     const { db, ownerId, close } = await freshDb();
     const p = await project(db, ownerId);

@@ -65,7 +65,7 @@ const COVERAGE: Record<string, Coverage> = {
   },
   areas: {
     table: areas,
-    exported: ["id", "key", "name", "description", "colour", "maxBody", "sortOrder", "createdAt"],
+    exported: ["id", "key", "name", "description", "colour", "maxBody", "showRecent", "sortOrder", "createdAt"],
     omitted: ["projectId"], // implied by nesting under the project
   },
   items: {

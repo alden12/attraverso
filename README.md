@@ -52,13 +52,13 @@ Optionally, so a long session keeps what it learned (alpha):
 ```bash
 npx attraverso install-hooks
 # adds a hook to .claude/settings.json: after each compaction, the session files what it
-# learned into the plan (comments, context items) and leaves LOG items linking to them
+# learned into the plan (comments, context items) and leaves a LOG item linking to them
 ```
 
-Then ask the agent to cap the LOG area's bodies, so a LOG item stays a sentence on its topic with its
-links in comments:
+Then ask the agent to set up the LOG area, so each LOG item stays a short note on where things stand,
+with its links in comments, and the newest few open every session:
 
-> Set the LOG area's name to "Log" and its max_body to 200.
+> Set the LOG area's name to "Log", its max_body to 400 and its show_recent to 3.
 
 | | | |
 | :-: | :-: | :-: |

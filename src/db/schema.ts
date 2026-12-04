@@ -185,6 +185,9 @@ export const areas = pgTable(
     // The longest body an item in this area may have, or none (`CTX-18.2`): how an area of brief records (a LOG of
     // links) stays brief, stated as data so the domain never branches on what an area is called.
     maxBody: integer("max_body"),
+    // How many of this area's newest items get_project shows, bodies included, or none (`CTX-18.3`): how a LOG of
+    // compactions becomes "what was worked on lately" at the top of every session, again as data rather than a name.
+    showRecent: integer("show_recent"),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: text("created_at").notNull().$defaultFn(timestamp),
   },

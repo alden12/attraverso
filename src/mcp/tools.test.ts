@@ -794,8 +794,8 @@ describe("list_areas returns records", () => {
     // as one whose name happens to be its prefix.
     expect((result.structuredContent as { areas: unknown[] }).areas).toEqual([
       // The protocol's area, named when it is seeded (CTX-19.2); a context item is not open work.
-      { key: "ABOUT", name: "About", description: expect.any(String), maxBody: null, open: 0, total: 1 },
-      { key: "MCP", name: null, description: null, maxBody: null, open: 1, total: 2 },
+      { key: "ABOUT", name: "About", description: expect.any(String), maxBody: null, showRecent: null, open: 0, total: 1 },
+      { key: "MCP", name: null, description: null, maxBody: null, showRecent: null, open: 1, total: 2 },
     ]);
     expect(said(result)).toMatch(/MCP +1 open of 2/); // padded into a column, since this is scanned
   });
@@ -817,6 +817,20 @@ describe("list_areas returns records", () => {
     // null removes it, and the reply then says nothing about a limit.
     expect(said(await tools.get("set_area")!({ project: "apm", key: "LOG", max_body: null }))).not.toContain("at most");
     expect((await tools.get("create_item")!({ project: "apm", area: "LOG", title: "long", body: "x".repeat(61) })).isError).toBeUndefined();
+  });
+
+  it("shows an area's newest items in get_project once set_area's show_recent asks, under the area's name (CTX-18.3)", async () => {
+    const { db, ownerId } = await freshDb();
+    await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    const tools = toolsOf(db, ownerId);
+    await tools.get("create_item")!({ project: "apm", area: "LOG", title: "Compaction hook", status: "done", body: "Checklist rewritten;\nnot pushed yet." });
+    expect(said(await tools.get("get_project")!({ project: "apm" }))).not.toContain("Compaction hook");
+
+    expect(said(await tools.get("set_area")!({ project: "apm", key: "LOG", name: "Log", show_recent: 3 }))).toContain("shows its newest 3");
+    expect(said(await tools.get("list_areas")!({ project: "apm" }))).toContain("newest 3 shown by get_project");
+    const pack = said(await tools.get("get_project")!({ project: "apm" }));
+    expect(pack).toContain("## Log: the newest 1");
+    expect(pack).toMatch(/- LOG-1 \d{4}-\d{2}-\d{2} Compaction hook\n {2}Checklist rewritten;\n {2}not pushed yet\./);
   });
 });
 

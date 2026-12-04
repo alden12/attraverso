@@ -49,20 +49,12 @@ const subcommand = process.argv[2];
 const viewer = subcommand === "viewer";
 const run =
   subcommand === "compacted"
-    ? async () => runCompacted(await readStdin())
+    ? async () => runCompacted()
     : subcommand === "install-hooks"
       ? async () => runInstallHooks(process.argv.slice(3))
       : viewer
         ? () => runViewer(process.argv.slice(3))
         : main;
-
-/** All of stdin, for the hook, which Claude Code hands the session as JSON; empty at a terminal. */
-async function readStdin(): Promise<string> {
-  if (process.stdin.isTTY) return "";
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
-}
 
 run().catch((error) => {
   // A person at a terminal gets the reason, not a stack: in viewer mode the likely failure is no plan here, which

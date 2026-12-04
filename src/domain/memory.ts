@@ -33,14 +33,19 @@
  * counts the rest by status. A threshold and not a truncation: slicing the first 30 by (area, sort_path)
  * would be an alphabetical prefix presented as a board.
  *
+ * **What was worked on lately is the one exception to "named, not carried"** (`CTX-18.3`): an area that sets
+ * `show_recent` (a LOG, one item per compaction) has its newest few items carried with their bodies, since "what did
+ * we do last time" is the question a returning session asks first, and `git log` answers it only for code. Bounded
+ * by `MAX_SHOW_RECENT` items of a capped area, so it cannot grow the way comments did.
+ *
  * There is no `checkpointSession` counterpart any more (`CTX-10`): a call that only fires at a tidy ending
  * never fires, so everything that matters is written when it happens.
  */
-import { and, asc, eq, isNull, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, notInArray } from "drizzle-orm";
 import { CLOSED_STATUSES, parentRef } from "../../scripts/tickets";
 import type { Database } from "../db/client";
 import { maybeOne } from "../db/rows";
-import { items, projects } from "../db/schema";
+import { areas, items, projects } from "../db/schema";
 import type { OwnedProjectId } from "./owned";
 import { listSections, protocolItem } from "./context";
 import { countComments } from "./comments";
@@ -101,6 +106,8 @@ export interface ContextPack {
    *  to be listed above it, reading as that one's child. */
   contextItems: { ref: string; title: string; depth: number }[];
   board: PackBoard;
+  /** The newest items of each area that sets `show_recent`, newest first, with their bodies (`CTX-18.3`). */
+  recent: { area: string; name: string; items: { ref: string; title: string; body: string; createdAt: string }[] }[];
   /** What the pack deliberately does not carry, so the reply can name it and say how to reach it. */
   held: { sections: number; comments: number };
 }
@@ -139,10 +146,32 @@ export async function resumeProject(db: Database, projectId: OwnedProjectId): Pr
     protocol: protocol === null ? null : { ref: protocol.ref, title: protocol.title, content: protocol.body ?? "" },
     contextItems: rest.map((s) => ({ ref: s.ref, title: s.heading, depth: listedAncestors(s.ref, listed) })),
     board: open.length <= FULL_BOARD_LIMIT ? { kind: "full", items: open } : await trimBoard(db, projectId, open),
+    recent: await recentItems(db, projectId),
     // A count, not the rows: it is one integer that turns "nothing is shown" into "31 comments are not shown,
     // here is the tool". Cheap enough to run on the first call of every session.
     held: { sections: rest.length, comments: await countComments(db, projectId) },
   };
+}
+
+/** The newest items of each area that asks for them with `show_recent`, in the areas' display order. Any status: a
+ *  LOG item is done the moment it is written, and that is the point of it. */
+async function recentItems(db: Database, projectId: OwnedProjectId): Promise<ContextPack["recent"]> {
+  const shown = await db
+    .select({ key: areas.key, name: areas.name, count: areas.showRecent })
+    .from(areas)
+    .where(and(eq(areas.projectId, projectId), isNotNull(areas.showRecent)))
+    .orderBy(asc(areas.sortOrder));
+  const recent: ContextPack["recent"] = [];
+  for (const area of shown) {
+    const rows = await db
+      .select({ ref: items.ref, title: items.title, body: items.body, createdAt: items.createdAt })
+      .from(items)
+      .where(and(eq(items.projectId, projectId), eq(items.areaKey, area.key), isNull(items.deletedAt)))
+      .orderBy(desc(items.createdAt), desc(items.sortPath))
+      .limit(area.count ?? 0);
+    if (rows.length > 0) recent.push({ area: area.key, name: area.name, items: rows.map((row) => ({ ...row, body: row.body ?? "" })) });
+  }
+  return recent;
 }
 
 /**

@@ -28,7 +28,7 @@ import { itemLinks, LINKS_SHOWN, type ItemLinks, type Link } from "../domain/lin
 import type { Mentions } from "../domain/mentions";
 import { resumeProject, type ContextPack, type PackBoard } from "../domain/memory";
 import { setNext, type NextItem } from "../domain/next";
-import { listAreas, MAX_AREA_DESCRIPTION, MAX_AREA_NAME, MIN_AREA_BODY, setArea, type AreaSummary } from "../domain/areas";
+import { listAreas, MAX_AREA_DESCRIPTION, MAX_AREA_NAME, MAX_SHOW_RECENT, MIN_AREA_BODY, setArea, type AreaSummary } from "../domain/areas";
 import { aggregateSeries, listMetrics, recordMeasurements, type Measurement } from "../domain/measurements";
 import { toRecords } from "../serialise/measurements";
 import { search, DEFAULT_LIMIT as SEARCH_LIMIT, type SearchHit } from "../domain/search";
@@ -199,7 +199,8 @@ const fmtAreas = (list: AreaSummary[]): string => {
       (a) =>
         `${a.key.padEnd(key)}  ${String(a.open).padStart(3)} open of ${String(a.total).padEnd(total)}${a.name === null ? "" : `  ${a.name}`}` +
         (a.description === null ? "" : ` - ${a.description}`) +
-        (a.maxBody === null ? "" : ` (bodies at most ${a.maxBody} characters)`),
+        (a.maxBody === null ? "" : ` (bodies at most ${a.maxBody} characters)`) +
+        (a.showRecent === null ? "" : ` (newest ${a.showRecent} shown by get_project)`),
     )
     .join("\n");
 };
@@ -315,6 +316,12 @@ function fmtPack(pack: ContextPack): string {
   const lines = [fmtProject(pack.project)];
   // The protocol leads (CTX-9): a session must see how to operate before anything else it is told.
   if (pack.protocol !== null) lines.push("", `## ${pack.protocol.title} (${pack.protocol.ref})`, pack.protocol.content);
+  // What was worked on lately (`CTX-18.3`), next, since it is what "let's carry on" needs before the board: each
+  // item's date and title, then its body, the one place the pack carries bodies other than the protocol's.
+  for (const area of pack.recent) {
+    lines.push("", `## ${area.name}: the newest ${area.items.length}`);
+    for (const item of area.items) lines.push(`- ${item.ref} ${item.createdAt.slice(0, 10)} ${item.title}${item.body === "" ? "" : `\n  ${item.body.replace(/\n/g, "\n  ")}`}`);
+  }
   // What the project knows, as a tree by ref (`CTX-19.2`), each a get_item away.
   if (pack.contextItems.length > 0)
     lines.push("", "## Context", ...pack.contextItems.map((item) => `${"  ".repeat(item.depth)}- ${item.ref} ${item.title}`));
@@ -594,6 +601,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
             name: z.string().nullable().describe("Null for an area nobody has named with set_area."),
             description: z.string().nullable().describe("What the area holds, in a line or two; null where nobody has said."),
             maxBody: z.number().int().nullable().describe("The longest body its items may have, or null for no limit (set_area's max_body)."),
+            showRecent: z.number().int().nullable().describe("How many of its newest items get_project shows, or null for none (set_area's show_recent)."),
             open: z.number().int().describe("Items not done and not deleted."),
             total: z.number().int(),
           }),
@@ -624,7 +632,8 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         `it; pass description: null to clear it. The description is at most ${MAX_AREA_DESCRIPTION} characters - a longer ` +
         "account is a context item (create_item with status `context`). max_body caps the body of every item in the area, " +
         "for an area of brief records (a LOG of what a session worked on, kept to a title and links); create_item and " +
-        "edit_item then refuse a longer one.",
+        "edit_item then refuse a longer one. show_recent has get_project show the area's newest few items with their " +
+        "bodies, for a record of what was worked on lately.",
       inputSchema: {
         project: z.string(),
         key: z.string().describe('The area\'s ref prefix, e.g. "VIEW".'),
@@ -636,16 +645,23 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
           .nullable()
           .optional()
           .describe(`The longest body an item in this area may have, in characters (at least ${MIN_AREA_BODY}). Null removes the limit.`),
+        show_recent: z
+          .number()
+          .int()
+          .nullable()
+          .optional()
+          .describe(`How many of the area's newest items get_project shows, with their bodies (1 to ${MAX_SHOW_RECENT}). Null stops it.`),
       },
     },
-    async ({ project, key, name, description, max_body }): Promise<CallToolResult> =>
+    async ({ project, key, name, description, max_body, show_recent }): Promise<CallToolResult> =>
       guarded(async () => {
         const p = await resolveProject(db, caller, project);
-        const area = await setArea(db, p.id, { key, name, description, maxBody: max_body }, ACTOR);
+        const area = await setArea(db, p.id, { key, name, description, maxBody: max_body, showRecent: show_recent }, ACTOR);
         await store.persist();
         return text(
           `${area.key}: ${area.name}${area.description === null ? "" : `\n${area.description}`}` +
-            (area.maxBody === null ? "" : `\nItem bodies here are at most ${area.maxBody} characters.`),
+            (area.maxBody === null ? "" : `\nItem bodies here are at most ${area.maxBody} characters.`) +
+            (area.showRecent === null ? "" : `\nget_project shows its newest ${area.showRecent}.`),
         );
       }),
   );

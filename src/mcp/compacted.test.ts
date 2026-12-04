@@ -1,9 +1,9 @@
-/** The after-compaction hook (`CTX-18.3`): the checklist, the LOG items it finds in a transcript, and its installer. */
+/** The after-compaction hook (`CTX-18.3`): the checklist and its installer. */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { checklist, logItemsIn } from "./compacted";
+import { CHECKLIST } from "./compacted";
 import { HOOK_COMMAND, installHook } from "./installHooks";
 
 const dirs: string[] = [];
@@ -16,43 +16,10 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const use = (id: string, name: string, input: object) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
-const result = (id: string, text: string) => JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text }] }] } });
-
-describe("logItemsIn", () => {
-  it("finds the LOG items a session created, by the ref its reply allocated, whatever the server is called", async () => {
-    const path = join(scratch(), "session.jsonl");
-    writeFileSync(
-      path,
-      [
-        use("a", "mcp__attraverso__create_item", { project: "apm", area: "LOG", title: "Mentions as edges", status: "done" }),
-        result("a", "created LOG-3 [done] Mentions as edges"),
-        // Not LOG, so not listed.
-        use("b", "mcp__attraverso__create_item", { project: "apm", area: "CTX", title: "a ticket" }),
-        result("b", "created CTX-30 [to-do] a ticket"),
-        // Refused, so nothing was made.
-        use("c", "mcp__attraverso__create_item", { project: "apm", area: "LOG", title: "too long" }),
-        result("c", "that body is 900 characters, over the LOG area's 400"),
-        "not json at all, create_item",
-        use("d", "mcp__plan__create_item", { project: "pr-reviewer", ref: "LOG-1", title: "Reviews of #199" }),
-        result("d", "created LOG-1 [done] Reviews of #199"),
-      ].join("\n"),
-    );
-    expect(await logItemsIn(path)).toEqual([
-      { project: "apm", ref: "LOG-3", title: "Mentions as edges" },
-      { project: "pr-reviewer", ref: "LOG-1", title: "Reviews of #199" },
-    ]);
-  });
-
-  it("is empty for a transcript that isn't there", async () => {
-    expect(await logItemsIn(join(scratch(), "missing.jsonl"))).toEqual([]);
-  });
-});
-
-describe("checklist", () => {
-  it("lists the LOG items to edit rather than add to, or says there are none", () => {
-    expect(checklist([])).toContain("hasn't written any LOG items yet");
-    expect(checklist([{ project: "apm", ref: "LOG-3", title: "Mentions as edges" }])).toContain("  - apm:LOG-3 Mentions as edges");
+describe("the checklist", () => {
+  it("asks for one LOG item for the compaction, with its refs in a comment", () => {
+    expect(CHECKLIST).toContain('create_item in area "LOG"');
+    expect(CHECKLIST).toContain("add_comment on it listing the refs");
   });
 });
 

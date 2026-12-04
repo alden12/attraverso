@@ -148,6 +148,13 @@
       "when": 1796324803623,
       "tag": "0020_area_max_body",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796402410506,
+      "tag": "0021_area_show_recent",
+      "breakpoints": true
     }
   ]
 }

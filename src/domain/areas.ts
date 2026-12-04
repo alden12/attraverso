@@ -31,6 +31,8 @@ export interface AreaSummary {
   description: string | null;
   /** The longest body its items may have, or null for no limit (`CTX-18.2`). */
   maxBody: number | null;
+  /** How many of its newest items get_project shows, or null for none (`CTX-18.3`). */
+  showRecent: number | null;
   /** Items not done and not soft-deleted: the count that matches what a board shows. */
   open: number;
   /** Every item in it, so "8 of 24 left" is answerable without a second call. */
@@ -61,13 +63,13 @@ export async function listAreas(db: Database, projectId: OwnedProjectId): Promis
   const meta = new Map(
     (await db.select().from(areas).where(eq(areas.projectId, projectId)).orderBy(asc(areas.sortOrder))).map((a) => [
       a.key,
-      { name: a.name, description: a.description, maxBody: a.maxBody, sortOrder: a.sortOrder },
+      { name: a.name, description: a.description, maxBody: a.maxBody, showRecent: a.showRecent, sortOrder: a.sortOrder },
     ]),
   );
 
   const unnamed = Number.MAX_SAFE_INTEGER;
   return counts
-    .map((row) => ({ key: row.key, name: meta.get(row.key)?.name ?? null, description: meta.get(row.key)?.description ?? null, maxBody: meta.get(row.key)?.maxBody ?? null, open: row.open, total: row.total }))
+    .map((row) => ({ key: row.key, name: meta.get(row.key)?.name ?? null, description: meta.get(row.key)?.description ?? null, maxBody: meta.get(row.key)?.maxBody ?? null, showRecent: meta.get(row.key)?.showRecent ?? null, open: row.open, total: row.total }))
     .sort((a, b) => (meta.get(a.key)?.sortOrder ?? unnamed) - (meta.get(b.key)?.sortOrder ?? unnamed) || a.key.localeCompare(b.key));
 }
 
@@ -93,6 +95,7 @@ export interface AreaMeta {
   name: string;
   description: string | null;
   maxBody: number | null;
+  showRecent: number | null;
 }
 
 /**
@@ -100,6 +103,13 @@ export interface AreaMeta {
  * mistake rather than a policy.
  */
 export const MIN_AREA_BODY = 40;
+
+/**
+ * The most of an area's newest items get_project will show. Each is shown with its body, so this bounds what one area
+ * can add to every session's first read: a few is "what was worked on lately", and more is a listing, which is
+ * `list_items`' job.
+ */
+export const MAX_SHOW_RECENT = 5;
 
 /**
  * Refuse a body longer than its area allows (`CTX-18.2`). The limit is the area's data, set with `setArea`, so the
@@ -135,7 +145,7 @@ export async function assertBodyFits(tx: Tx, projectId: string, area: string, bo
 export async function setArea(
   db: Database,
   projectId: OwnedProjectId,
-  input: { key: string; name?: string; description?: string | null; maxBody?: number | null },
+  input: { key: string; name?: string; description?: string | null; maxBody?: number | null; showRecent?: number | null },
   actor: Actor,
 ): Promise<AreaMeta> {
   const key = input.key.trim().toUpperCase();
@@ -161,6 +171,11 @@ export async function setArea(
     throw new Error(`an area's body limit is a whole number of characters, at least ${MIN_AREA_BODY}; null removes it`);
   }
 
+  const showRecent = input.showRecent;
+  if (showRecent !== undefined && showRecent !== null && (!Number.isInteger(showRecent) || showRecent < 1 || showRecent > MAX_SHOW_RECENT)) {
+    throw new Error(`an area's show_recent is a whole number from 1 to ${MAX_SHOW_RECENT}; null stops showing it`);
+  }
+
   return mutate(db, actor, async (tx) => {
     const before = maybeOne(await tx.select().from(areas).where(and(eq(areas.projectId, projectId), eq(areas.key, key))));
     const after =
@@ -174,6 +189,7 @@ export async function setArea(
                 name: name ?? key,
                 description: description ?? null,
                 maxBody: maxBody ?? null,
+                showRecent: showRecent ?? null,
                 // After every existing row, so naming an area does not reorder the ones already named.
                 sortOrder: ((await tx.select({ last: max(areas.sortOrder) }).from(areas).where(eq(areas.projectId, projectId)))[0]?.last ?? -1) + 1,
               })
@@ -182,12 +198,12 @@ export async function setArea(
         : one(
             await tx
               .update(areas)
-              .set({ ...(name !== undefined && { name }), ...(description !== undefined && { description }), ...(maxBody !== undefined && { maxBody }) })
+              .set({ ...(name !== undefined && { name }), ...(description !== undefined && { description }), ...(maxBody !== undefined && { maxBody }), ...(showRecent !== undefined && { showRecent }) })
               .where(eq(areas.id, before.id))
               .returning(),
           );
     return {
-      result: { key: after.key, name: after.name, description: after.description, maxBody: after.maxBody },
+      result: { key: after.key, name: after.name, description: after.description, maxBody: after.maxBody, showRecent: after.showRecent },
       event: { projectId, entityType: "area", entityId: after.id, kind: before === null ? "created" : "edited", before, after },
     };
   });
