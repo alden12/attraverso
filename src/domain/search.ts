@@ -229,7 +229,8 @@ async function refHits(db: Database, scope: SearchScope, query: string, prefix: 
      WHERE i.project_id IN ${inScope(scope)}
        AND i.deleted_at IS NULL
        AND (i.ref ILIKE ${exact} OR i.ref ILIKE ${`${exact}.%`}${prefix ? sql` OR i.ref ILIKE ${`${exact}%`}` : sql``})
-     ORDER BY exact DESC, length(i.ref), i.area_key, i.sort_path
+     -- The project last, since the same ref can be in several: a page never reshuffles between identical calls.
+     ORDER BY exact DESC, length(i.ref), i.area_key, i.sort_path, p.key
      LIMIT ${limit}
   `);
   return rowsOf<{ project: string; ref: string; title: string; at: string; exact: boolean }>(result).map((row) => ({

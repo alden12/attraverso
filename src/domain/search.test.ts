@@ -328,5 +328,16 @@ describe("search across several projects (IMP-21)", () => {
     expect(await hitsOf(db, [], "invoice")).toEqual([]);
     await close();
   });
+
+  it("orders the same ref in two projects by project key, whichever order the scope names them in", async () => {
+    const { db, ownerId, mine, close } = await twoProjects();
+    const billing = await createProject(db, { key: "billing", name: "Billing", type: "software", ownerId }, ACTOR);
+    await createItem(db, { projectId: mine.id, area: "VIEW", title: "Mine" }, ACTOR);
+    await createItem(db, { projectId: billing.id, area: "VIEW", title: "Billing's" }, ACTOR);
+    const order = ["billing:VIEW-1", "mine:VIEW-1"];
+    expect((await hitsOf(db, [mine.id, billing.id], "VIEW-1")).map((hit) => `${hit.project}:${hit.ref}`)).toEqual(order);
+    expect((await hitsOf(db, [billing.id, mine.id], "1")).map((hit) => `${hit.project}:${hit.ref}`)).toEqual(order);
+    await close();
+  });
 });
 

@@ -230,8 +230,10 @@ const parentRef = (ref: string): string | null => (ref.includes(".") ? ref.slice
  * The address leads because it is the only part the caller acts on - it decides which hits are worth a
  * `get_item`, and a snippet without one is unopenable. Agent comments are marked, matching how `fmtPack`
  * presents them, so Claude can tell its own working comments from the user's.
+ *
+ * `across` (a search of every project) puts the project on each ref, as `key:REF`, and leads a comment on the
+ * project itself with the bare key, so every hit still says where to open it.
  */
-/** One hit as `search_plan` prints it. `across` (a search of every project) puts the project on each ref, as `key:REF`. */
 const fmtHit = (h: SearchHit, across = false): string => {
   const at = (ref: string) => (across ? `${h.project}:${ref}` : ref);
   const where =
@@ -410,6 +412,16 @@ async function resolveProject(db: Database, caller: Caller, key: string): Promis
   const keys = (await listProjects(db, caller.ownerId)).map((p) => p.key);
   if (keys.length === 0) throw new Error("this store has no projects yet - create one with create_project");
   throw new Error(`no project with key "${key}".${suggest(key, keys, "list_projects")}`);
+}
+
+/**
+ * The ids of every project the caller owns, for a search that names none. An empty store is refused as
+ * `resolveProject` refuses it, naming `create_project`, rather than answering as a miss that suggests other words.
+ */
+async function everyProject(db: Database, caller: Caller): Promise<OwnedProject["id"][]> {
+  const ids = (await listProjects(db, caller.ownerId)).map((p) => p.id);
+  if (ids.length === 0) throw new Error("this store has no projects yet - create one with create_project");
+  return ids;
 }
 
 /** The same courtesy for a item ref (MCP-14), built only on the failure path so a successful call never pays
@@ -1176,7 +1188,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         // decision recorded in one is what a session in another needs to find. Owned ids either way, so a search
         // across several never reaches another owner's.
         const across = project === undefined;
-        const scope = across ? (await listProjects(db, caller.ownerId)).map((p) => p.id) : (await resolveProject(db, caller, project)).id;
+        const scope = across ? await everyProject(db, caller) : (await resolveProject(db, caller, project)).id;
         const { hits, relaxed } = await search(db, scope, query, limit);
         // A miss is a real answer and worth stating as one - "nothing is recorded about this" is exactly what
         // the caller wanted to know before designing.
@@ -1191,7 +1203,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         // was until a consumer reported it (`MCP-30`), and an error is the one reading a miss must never have.
         if (hits.length === 0) {
           return {
-            ...text(`no matches for "${query}".\nIf that is surprising, try fewer or more distinctive words - every word has to appear in the same document.`),
+            ...text(`no matches for "${query}"${across ? " across every project" : ""}.\nIf that is surprising, try fewer or more distinctive words - every word has to appear in the same document.`),
             structuredContent: { query, relaxed, hits: [] },
           };
         }

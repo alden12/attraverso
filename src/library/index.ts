@@ -179,6 +179,8 @@ export interface Comment {
 
 export interface SearchHit {
   source: "item" | "comment";
+  /** The key of the project the hit is in, so a search over several says where each hit lives. */
+  project: string;
   /** The item the hit is about (its own ref, or the item a comment is on); null for a comment on the project itself. */
   ref: string | null;
   /** How to address the thing itself: a ref or a comment id. */

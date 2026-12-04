@@ -23,6 +23,7 @@ import { setSection } from "../domain/context";
 import { addComment, SHORT_ID } from "../domain/comments";
 import { INSTRUCTIONS, registerTools } from "./tools";
 import { LINKS_SHOWN } from "../domain/links";
+import { ensureUser } from "../domain/users";
 
 const ACTOR = "test";
 type Handler = (args: Record<string, unknown>) => Promise<CallToolResult>;
@@ -342,13 +343,46 @@ describe("search_plan (MCP-24)", () => {
     );
     await addComment(db, { projectId: project.id, itemId: item.id, body: "Decided against Express on the strength of the stdout audit.", audience: "agent" }, ACTOR);
     await setSection(db, { projectId: project.id, heading: "The storage model", content: "PGlite is rebuilt from the YAML on every load." }, ACTOR);
+    // A second project of the same owner, and one of another owner's, both holding text the cross-project
+    // searches below look for: the handler's scope, not the query, is what must keep the stranger's out.
+    const billing = await createProjectWithDefaults(db, { key: "billing", name: "Billing", type: "software", ownerId }, ACTOR);
+    const invoices = await createItem(db, { projectId: billing.id, area: "PAY", title: "Invoices", body: "The ledger reconciles nightly." }, ACTOR);
+    await addComment(db, { projectId: billing.id, itemId: invoices.id, body: "The ledger drifted once in March." }, ACTOR);
+    await db.insert(comments).values({ projectId: billing.id, itemId: null, body: "A ledger thought about the project as a whole.", audience: "user", actor: ACTOR });
+    await createItem(db, { projectId: billing.id, area: "PAY", title: "Hosting", body: "A backend framework for the billing host." }, ACTOR);
+    const stranger = await ensureUser(db, { issuer: "local", subject: "someone-else" });
+    const theirs = await createProjectWithDefaults(db, { key: "theirs", name: "Theirs", type: "software", ownerId: stranger.id }, ACTOR);
+    await createItem(db, { projectId: theirs.id, area: "X", title: "Secret", body: "Their backend framework and their ledger." }, ACTOR);
     tools = toolsOf(db, ownerId);
   });
 
-  it("searches every project when none is named, each ref as key:REF", async () => {
+  it("searches every project the caller owns when none is named, each ref as key:REF", async () => {
     const reply = said(await tools.get("search_plan")!({ query: "backend framework" }));
     expect(reply).toContain("across every project");
     expect(reply).toContain("apm:VIEW-1 [item] Move the host onto Hono when it goes remote");
+    expect(reply).toContain("billing:PAY-2 [item] Hosting");
+    expect(reply).not.toContain("theirs");
+    expect(reply).not.toContain("Secret");
+  });
+
+  it("puts the project on a comment hit across every project, the bare key for one on the project itself", async () => {
+    const reply = said(await tools.get("search_plan")!({ query: "ledger" }));
+    expect(reply).toMatch(/billing:PAY-1 \[comment \w+\]/);
+    expect(reply).toMatch(/^billing \[comment \w+\]/m);
+    expect(reply).not.toContain("theirs");
+  });
+
+  it("says a miss across every project was one", async () => {
+    const result = await tools.get("search_plan")!({ query: "kubernetes helm chart" });
+    expect(result.isError).toBeFalsy();
+    expect(said(result)).toContain('no matches for "kubernetes helm chart" across every project');
+  });
+
+  it("refuses a search of every project in an empty store, naming create_project", async () => {
+    const { db, ownerId } = await freshDb();
+    const result = await toolsOf(db, ownerId).get("search_plan")!({ query: "anything" });
+    expect(result.isError).toBe(true);
+    expect(said(result)).toContain("create_project");
   });
 
   it("leads each hit with the address that opens it", async () => {
