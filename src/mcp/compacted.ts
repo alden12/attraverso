@@ -95,7 +95,7 @@ export function checklist(earlier: LogItem[]): string {
    - a dead end (what was tried, and why it didn't work): add_comment on the item it was for.
    - a how-to, or how a part of the system works: an item with status \`context\`. search_plan first, and edit the one that exists rather than adding a second.
    - something the person decided or asked for, in their words: a \`user\` source (edit_item's \`sources\`) on the claim it shaped, quoting them.
-2. Then one LOG item per topic this session worked on, in that topic's project: create_item with area "LOG", status "done", a title of a few words naming the topic, and a body that is only the refs it filed into or relied on, as a list (\`key:REF\` for another project's). No account of what happened: that is on the items now. If the project's LOG area has no body limit yet (list_areas), set one first: set_area with key "LOG", name "Log", max_body ${LOG_MAX_BODY}.
+2. Then one LOG item per topic this session worked on, in that topic's project: create_item with area "LOG", status "done", a title of a few words naming the topic, and a body of one sentence on what the topic is, then the refs of the items it filed into or relied on, as a list (\`key:REF\` for another project's). Those refs are its links: each of those items will list this LOG item among its links. No account of what happened: that is on the items now. If the project's LOG area has no body limit yet (list_areas), set one first: set_area with key "LOG", name "Log", max_body ${LOG_MAX_BODY}.
 
 ${written}
 `;
