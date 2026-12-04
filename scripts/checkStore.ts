@@ -16,6 +16,12 @@
  * cannot tell those apart, so it is refused here, where a person is looking. `--fix` rewrites each file
  * through the save path itself; commit that on its own, so the reformatting is one reviewable step rather than
  * noise inside the next real change.
+ *
+ * **The plans it checks are the ones the server loads** (`IMP-21`): the nearest up and every plan found below, or
+ * `--store`'s files. The server skips a found plan that does not parse, so a plan nobody asked for cannot stop it
+ * starting; a validator must not, since a skipped file is one nobody is checking, so that fails here with the parse
+ * error. A found plan skipped for holding a project already loaded is named but passes, because the server skips it
+ * the same way (a second clone, a plan per session); a search cut short by a bound or a git failure is named too.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { relative } from "node:path";
@@ -29,7 +35,7 @@ import {
   orphanedReferences,
   parseReferences,
   parseStore,
-  resolveStorePaths,
+  resolveStores,
   storePathsIn,
   withSides,
   writeAtomic,
@@ -39,7 +45,24 @@ import { refreshMentions } from "../src/domain/mentions";
 import type { OwnedProjectId } from "../src/domain/owned";
 
 async function main(): Promise<void> {
-  const paths = resolveStorePaths(storePathsIn(process.argv));
+  const { paths, capped, unlisted, skipped } = resolveStores(storePathsIn(process.argv));
+  for (const { path, reason } of skipped.filter(({ kind }) => kind === "clash")) console.error(`store: skipped ${shown(path)}: ${reason}, as the server does`);
+  if (capped) console.error("store: stopped looking for plans at a bound, so some may be unchecked: name them with --store");
+  for (const repo of unlisted) console.error(`store: git could not list ${shown(repo)}, so plans there are unchecked`);
+  const unparsed = skipped.filter(({ kind }) => kind === "parse");
+  if (unparsed.length > 0) {
+    // Parsed again for the error itself, which the server's skip only summarises.
+    const errors = unparsed.map(({ path }) => {
+      try {
+        parseStore(readFileSync(path, "utf8"));
+        return `  - ${shown(path)}: does not parse`;
+      } catch (error) {
+        return `  - ${shown(path)}: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    });
+    console.error(`store: FAILED, a plan found below does not parse, so the server skips it\n${errors.join("\n")}`);
+    process.exit(1);
+  }
   const missing = paths.filter((path) => !existsSync(path));
   if (missing.length > 0) {
     console.error(`store: FAILED\n${missing.map((path) => `  - ${path} does not exist`).join("\n")}`);

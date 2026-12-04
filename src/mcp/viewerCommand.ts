@@ -20,7 +20,7 @@ import { existsSync } from "node:fs";
 import pkg from "../../package.json" with { type: "json" };
 import { listProjects } from "../domain/projects";
 import { ensureUser, LOCAL_IDENTITY } from "../domain/users";
-import { resolveStorePaths } from "../serialise/store";
+import { resolveStores } from "../serialise/store";
 import { fileBacked, storeArgs } from "./runtime";
 import { createViewerHost } from "./viewer";
 
@@ -41,7 +41,8 @@ export async function runViewer(args: string[]): Promise<void> {
     return;
   }
 
-  const missing = resolveStorePaths(storeArgs()).filter((path) => !existsSync(path));
+  const resolved = resolveStores(storeArgs());
+  const missing = resolved.paths.filter((path) => !existsSync(path));
   if (missing.length > 0) {
     throw new Error(
       `no plan at ${missing.join(", ")}. Run this inside a project with an attraverso.yaml, or name one with --store. ` +
@@ -49,7 +50,7 @@ export async function runViewer(args: string[]): Promise<void> {
     );
   }
 
-  const { db, access, sources, describe } = await fileBacked();
+  const { db, access, sources, describe } = await fileBacked(resolved);
   const caller = { ownerId: (await ensureUser(db, LOCAL_IDENTITY)).id };
   const projects = await listProjects(db, caller.ownerId);
   const wanted = valueOf(args, "--project");

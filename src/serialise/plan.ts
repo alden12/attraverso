@@ -192,7 +192,39 @@ const readComments = (owner: { comments?: Comment[]; notes?: Comment[] }): Comme
 
 type Comment = z.infer<typeof commentSchema>;
 
-const storeSchema = z.object({ projects: z.array(projectSchema) });
+/**
+ * A plan file's own settings (`IMP-21`): about the folder the file sits in, not any one project in it, so a top-level
+ * key beside `projects`, never a project field. The start of `attraverso.yaml` as the config file, with the data
+ * moving to `.attraverso/` (Alden, 2026-12-04), as the layout and the references already have.
+ *
+ * **Not data, so never in the database.** The store file keeps what it read and writes it back on every save
+ * (`planText` in `store.ts`, which every writer and `apm:check` go through), so nothing the tools do can change or
+ * lose it; it is edited by hand. A key here that this version does not know is one a newer attraverso wrote, and is
+ * dropped on load like any unknown key until `IMP-22`'s guard (on its own branch, PR #203) lands and refuses to save
+ * over it; merging the two must keep `settings` in what that guard compares against.
+ */
+export const settingsSchema = z.object({
+  /**
+   * How plans below this one are found (`findStoresDown`). Applies to the folders below this file, whoever started
+   * the walk: a repo's own settings hold when it is reached from an org folder above it.
+   */
+  nested: z
+    .object({
+      /** Folders below this file to leave unsearched, relative to it (`universes`, `apps/legacy`). */
+      ignore: z.array(z.string().min(1)).optional(),
+      /**
+       * How many folders below this file the search goes. Resets the budget from here (Alden, 2026-12-04): a root's
+       * `depth: 1` and a child's `depth: 1` reach two below the root. A plan without one extends nothing and gets
+       * what remains from above; the plan where the search starts defaults to `DEFAULT_DEPTH`.
+       */
+      depth: z.number().int().min(0).optional(),
+    })
+    .optional(),
+});
+export type Settings = z.infer<typeof settingsSchema>;
+
+// `settings` first, so it reads as the file's header, and so a key order the serialiser keeps puts it there.
+const storeSchema = z.object({ settings: settingsSchema.optional(), projects: z.array(projectSchema) });
 
 export type Store = z.infer<typeof storeSchema>;
 

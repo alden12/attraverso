@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { isStoreFile, layoutPathFor, LEGACY_STORE_SUFFIX, referencesPathFor, STORE_FILE } from "./paths";
 import { findStoresDown, walkRootFor } from "./discover";
 import type { Database } from "../db/client";
@@ -38,6 +38,7 @@ import {
   stringifyLayout,
   stringifyReferences,
   stringifyStore,
+  type Settings,
   type Store,
 } from "./plan";
 
@@ -90,25 +91,50 @@ export function resolveStorePaths(explicit?: string[]): [string, ...string[]] {
 /**
  * `resolveStorePaths`, saying whether finding the plans below stopped at a bound (`IMP-21`), for the startup line.
  *
- * **Discovered, the plans are every one up and down** (`IMP-21`): the nearest up from the working directory (as
- * ever), then every plan below the repo's root, or below the working directory outside a repo (`findStoresDown`), so
- * a repo's nested plans and an org folder's cloned repos load with nothing named. **The nearest up stays primary**, so
- * a project created at runtime lands where it always did; outside a repo with nothing up, the first found below is.
+ * **Discovered, the plans are the nearest up and every one below it** (`IMP-21`): the nearest plan up from the
+ * working directory (as ever, never past the repo's root), then every plan below that plan's folder
+ * (`findStoresDown`), so a repo's nested plans and an org folder's cloned repos load with nothing named. **The nearest
+ * up stays primary**, so a project created at runtime lands where it always did.
+ *
+ * **Nothing below is looked for unless a plan was found up** (Alden, 2026-12-04): with none, it is
+ * as it always was, a new plan at the repo's root or the home store outside one, so a repo or folder with plans only
+ * further down still gets its own rather than borrowing whichever one a walk finds first. Nested plans are found from
+ * a plan, never instead of one.
+ *
  * `--store` and `APM_STORE_PATH` still win outright and walk nothing, so a setup that names its files is unchanged.
  */
-export function resolveStores(explicit?: string[]): { paths: [string, ...string[]]; capped: boolean; skipped: { path: string; reason: string }[] } {
+export function resolveStores(explicit?: string[]): ResolvedStores {
   const listed = pathList(explicit) ?? pathList([process.env.APM_STORE_PATH]);
-  if (listed !== undefined) return { paths: listed, capped: false, skipped: [] };
+  if (listed !== undefined) return { paths: listed, found: [], capped: false, unlisted: [], skipped: [] };
   const cwd = process.cwd();
   const repo = repoRootAbove(cwd);
   const up = findStoreUp(cwd, repo);
-  const root = walkRootFor(cwd, repo, homedir());
-  const down = root === undefined ? { paths: [], capped: false } : findStoresDown(root);
-  const primary = up[0] ?? (repo !== undefined ? join(repo, STORE_FILE) : (down.paths[0] ?? homeStorePath()));
+  const root = up[0] === undefined ? undefined : walkRootFor(dirname(up[0]), homedir());
+  const down = root === undefined ? { paths: [], capped: false, unlisted: [] } : findStoresDown(root);
+  const primary = up[0] ?? (repo !== undefined ? join(repo, STORE_FILE) : homeStorePath());
   const kept = [...new Set([primary, ...up])];
   const { extra, skipped } = keepDistinct(kept, down.paths.filter((path) => !kept.includes(path)));
   const [first, ...rest] = [...kept, ...extra] as [string, ...string[]];
-  return { paths: [first, ...rest], capped: down.capped, skipped };
+  return { paths: [first, ...rest], found: extra, capped: down.capped, unlisted: down.unlisted, skipped };
+}
+
+/** A found plan left out, and why: `parse` for a file that does not parse, `clash` for one holding a project already loaded. */
+export interface SkippedStore {
+  path: string;
+  kind: "parse" | "clash";
+  reason: string;
+}
+
+/** What `resolveStores` found: the paths to load, primary first, and what the search could not cover or left out. */
+export interface ResolvedStores {
+  paths: [string, ...string[]];
+  /** Which of `paths` were found below rather than named or up, and so are optional to `createStoreFile`. */
+  found: string[];
+  /** A bound stopped the search below short (`MAX_PLANS`, `MAX_REPOS`). */
+  capped: boolean;
+  /** Repos below that git could not list, so any plans in them are missing. */
+  unlisted: string[];
+  skipped: SkippedStore[];
 }
 
 /**
@@ -118,45 +144,85 @@ export function resolveStores(explicit?: string[]): { paths: [string, ...string[
  * so each is skipped with its reason, for the startup line, where a named file that clashes still fails loudly in
  * `open`. First found wins, after the plans up from the working directory, which always load.
  */
-function keepDistinct(kept: string[], found: string[]): { extra: string[]; skipped: { path: string; reason: string }[] } {
+function keepDistinct(kept: string[], found: string[]): { extra: string[]; skipped: SkippedStore[] } {
   const owner = new Map<string, string>();
-  const keysOf = (path: string): string[] => {
-    if (!existsSync(path)) return [];
-    const store = parseStore(readFileSync(path, "utf8"));
-    return store.projects.flatMap((project) => [`key ${project.key}`, `id ${project.id}`]);
-  };
+  const handlesOf = (path: string): ProjectHandle[] => (existsSync(path) ? projectHandles(parseStore(readFileSync(path, "utf8"))) : []);
   for (const path of kept) {
     try {
-      for (const handle of keysOf(path)) owner.set(handle, path);
+      for (const { handle } of handlesOf(path)) owner.set(handle, path);
     } catch {
       // A named or nearest plan that does not parse fails in `open`, with its own message.
     }
   }
   const extra: string[] = [];
-  const skipped: { path: string; reason: string }[] = [];
-  for (const path of found) {
-    let handles: string[];
+  const keysOf = new Map<string, Set<string>>(); // each plan in `extra` -> its project keys
+  const skipped: SkippedStore[] = [];
+  const clash = (path: string, key: string, holder: string): SkippedStore => ({
+    path,
+    kind: "clash",
+    reason: `its project ${key} is already loaded from ${fromHere(holder)}`,
+  });
+  // A copy owns the plans in its folder (Alden, 2026-12-04): when `web-test` is skipped, so is
+  // `web-test/packages/billing`, even holding nothing `web` has, since a plan the real copy lacks is an experiment or
+  // an older branch, not the org's context. Only a clash does this; a plan that won't parse is a typo, and its healthy
+  // children still load. Shallowest folders first, since git lists by name (`apps/x/attraverso.yaml` before the root's
+  // `attraverso.yaml`), and a child must not be taken before its parent is ruled out.
+  const skippedDirs: string[] = [];
+  const skipFolder = (entry: SkippedStore): SkippedStore => {
+    skippedDirs.push(dirname(entry.path));
+    return entry;
+  };
+  const depth = (path: string) => dirname(path).split(sep).length;
+  for (const path of [...found].sort((a, b) => depth(a) - depth(b))) {
+    const inside = skippedDirs.find((dir) => path.startsWith(`${dir}${sep}`));
+    if (inside !== undefined) {
+      skipped.push(skipFolder({ path, kind: "clash", reason: `it is inside ${fromHere(inside)}, which was skipped` }));
+      continue;
+    }
+    let handles: ProjectHandle[];
     try {
-      handles = keysOf(path);
+      handles = handlesOf(path);
     } catch {
-      skipped.push({ path, reason: "does not parse" });
+      skipped.push({ path, kind: "parse", reason: "does not parse" });
       continue;
     }
-    const clash = handles.find((handle) => owner.has(handle));
-    const incumbent = clash === undefined ? undefined : owner.get(clash)!;
-    const project = clash?.replace(/^(key|id) /, "");
-    if (incumbent !== undefined && !(extra.includes(incumbent) && isCopyOf(incumbent, path))) {
-      skipped.push({ path, reason: `its project ${project} is already loaded from ${fromHere(incumbent)}` });
+    // Every plan this one clashes with, not just the first: it can hold one project another plan has and a second
+    // that a third has, and swapping out only the first would leave the other clash for `open` to throw on.
+    const incumbents = new Map<string, string>(); // holder -> the key of the first project it shares with this plan
+    for (const { handle, key } of handles) {
+      const holder = owner.get(handle);
+      if (holder !== undefined && !incumbents.has(holder)) incumbents.set(holder, key);
+    }
+    // This one takes their places only when every one is a found plan that is a throwaway copy of it (`web-test`
+    // beside `web`) and holds no project this one lacks: a swap drops the copy whole, so a project only the copy has
+    // would leave the session unnamed. Anything else it clashes with was here first, or is a plan up from the working
+    // directory.
+    const keys = new Set(handles.map(({ key }) => key));
+    const replaceable = (holder: string): boolean =>
+      extra.includes(holder) && isCopyOf(holder, path) && [...keysOf.get(holder)!].every((key) => keys.has(key));
+    const blocker = [...incumbents].find(([holder]) => !replaceable(holder));
+    if (blocker !== undefined) {
+      const [holder, key] = blocker;
+      skipped.push(skipFolder(clash(path, key, holder)));
       continue;
     }
-    if (incumbent !== undefined) {
-      // The one already kept is a throwaway copy of this one (`web-test` beside `web`): this one takes its place.
-      extra.splice(extra.indexOf(incumbent), 1);
-      for (const [handle, holder] of owner) if (holder === incumbent) owner.delete(handle);
-      skipped.push({ path: incumbent, reason: `its project ${project} is already loaded from ${fromHere(path)}` });
+    for (const [holder, key] of incumbents) {
+      extra.splice(extra.indexOf(holder), 1);
+      keysOf.delete(holder);
+      for (const [handle, held] of owner) if (held === holder) owner.delete(handle);
+      skipped.push(skipFolder(clash(holder, key, path)));
+      // Its own plans may already be in: they sort by depth, and the plan replacing it can sit deeper than they do.
+      const folder = dirname(holder);
+      for (const child of extra.filter((kept) => kept.startsWith(`${folder}${sep}`))) {
+        extra.splice(extra.indexOf(child), 1);
+        keysOf.delete(child);
+        for (const [handle, held] of owner) if (held === child) owner.delete(handle);
+        skipped.push(skipFolder({ path: child, kind: "clash", reason: `it is inside ${fromHere(folder)}, which was skipped` }));
+      }
     }
-    for (const handle of handles) owner.set(handle, path);
+    for (const { handle } of handles) owner.set(handle, path);
     extra.push(path);
+    keysOf.set(path, keys);
   }
   return { extra, skipped };
 }
@@ -328,15 +394,16 @@ async function writeAtomic(path: string, text: string): Promise<void> {
 /**
  * Serialise the database to `path`, atomically. `only` restricts it to those project ids, which is how one
  * file of several is written without the others' projects leaking into it (`IMP-17`); omitted, it is the
- * whole database, which is what a single-file store always wants.
+ * whole database, which is what a single-file store always wants. `settings` is the file's own, written ahead of
+ * its projects through `planText` like every other writer's, so a caller holding them cannot drop them.
  */
-export async function saveStore(db: Database, path: string, only?: ReadonlySet<string>): Promise<string> {
+export async function saveStore(db: Database, path: string, only?: ReadonlySet<string>, settings?: Settings): Promise<string> {
   // The local account's projects, which in file mode is all of them: `insertStore` stamps that owner on
   // everything it imports, and nothing else can create a project in this process. Passing an owner anyway,
   // rather than exporting the table, keeps one rule - a project is reached through its owner or not at all.
   const { id: ownerId } = await ensureUser(db, LOCAL_IDENTITY);
   const { plan, sides } = splitSides(restrict(await exportStore(db, ownerId), only));
-  const text = stringifyStore(plan);
+  const text = planText(plan, settings);
   // References before the plan, as `save` does (see there); a side file only when it has something in it.
   for (const kind of SIDE_KINDS) if (!kind.empty(sides.get(kind)!)) await writeAtomic(kind.pathFor(path), kind.stringify(sides.get(kind)!));
   await writeAtomic(path, text);
@@ -360,7 +427,7 @@ export async function canonicalForms(db: Database, loaded: { path: string; store
   const forms = new Map<string, string>();
   for (const { path, store } of loaded) {
     const { plan, sides } = splitSides(restrict(full, new Set(store.projects.map((p) => p.id))));
-    forms.set(path, stringifyStore(plan));
+    forms.set(path, planText(plan, store.settings));
     // The references file too, which is real data and so held to the same standard; the layout is the viewer's
     // memory, rewritten on every draw, so a hand-edited one is not worth failing a build over.
     const references = sides.get(REFERENCES)!;
@@ -368,6 +435,14 @@ export async function canonicalForms(db: Database, loaded: { path: string; store
   }
   return forms;
 }
+
+/**
+ * A plan file's text: its projects, after the file's own `settings` when it has any (`IMP-21`). The one place they
+ * are written back, so a save, `saveStore` and `canonicalForms` (what `apm:check` and its `--fix` hold a file to)
+ * cannot disagree about them, and a check never calls a file with settings non-canonical or `--fix` drops them.
+ */
+const planText = (plan: Store, settings: Settings | undefined): string =>
+  stringifyStore(settings === undefined ? plan : { settings, ...plan });
 
 /** Rewrite a file atomically: temp file, then rename. Exported for `apm:check --fix`, which rewrites a file
  *  exactly as a save would and so should fail exactly as a save would. */
@@ -535,17 +610,31 @@ export async function openStore(db: Database, path: string): Promise<{ created: 
 export function assertDistinctProjects(loaded: { path: string; store: Store }[]): void {
   const seen = new Map<string, string>();
   for (const { path, store } of loaded) {
-    for (const project of store.projects) {
-      for (const handle of [`key "${project.key}"`, `id ${project.id}`]) {
-        const first = seen.get(handle);
-        if (first !== undefined && first !== path) {
-          throw new Error(`${path} and ${first} both hold project ${handle} - two store files cannot share a project`);
-        }
-        seen.set(handle, path);
+    for (const { handle } of projectHandles(store)) {
+      const first = seen.get(handle);
+      if (first !== undefined && first !== path) {
+        throw new Error(`${path} and ${first} both hold project ${handle} - two store files cannot share a project`);
       }
+      seen.set(handle, path);
     }
   }
 }
+
+/** A way two files can hold one project: the same key, or the same id. */
+interface ProjectHandle {
+  handle: string;
+  key: string;
+}
+
+/**
+ * Each project's two handles, the one rule for what makes two files clash, shared by the refusal here and by
+ * `keepDistinct`, which skips a found plan for the same reason rather than letting `open` refuse it.
+ */
+const projectHandles = (store: Store): ProjectHandle[] =>
+  store.projects.flatMap((project) => [
+    { handle: `key "${project.key}"`, key: project.key },
+    { handle: `id ${project.id}`, key: project.key },
+  ]);
 
 /**
  * The store file with the one piece of state that makes writing to it safe: the hash of the version this
@@ -583,10 +672,10 @@ export function assertDistinctProjects(loaded: { path: string; store: Store }[])
 export interface StoreFile {
   /** The primary store: where a project created at runtime lands, and what the viewer resolves media against. */
   path: string;
-  /** Every store file this process loaded, primary first (`IMP-17`). One entry in the ordinary case. */
-  paths: string[];
+  /** Every store file this process loaded, primary first (`IMP-17`), less any optional one `open` skipped. */
+  readonly paths: string[];
   /** Load the files into `db` (creating an empty one on a first run), remembering what was read. */
-  open(db: Database): Promise<{ created: boolean }>;
+  open(db: Database): Promise<{ created: boolean; skipped: { path: string; reason: string }[] }>;
   /**
    * Rebuild `db` from the files if something else changed one since we last read or wrote it. True when the rebuild
    * changed something an agent reads (a plan file or a guarded side file); a layout-only rebuild still happens and
@@ -629,6 +718,8 @@ interface Tracked {
   ids: Set<string>;
   /** Project keys this file supplied, for routing a measurement to the right month directory. */
   keys: Set<string>;
+  /** The file's own `settings`, as last read: not data, so kept here and written back on every save (`IMP-21`). */
+  settings: Settings | undefined;
   /** Keys the schema dropped from the version last read: written by a newer attraverso, so never written back (`IMP-22`). */
   dropped: string[];
   /**
@@ -652,13 +743,20 @@ interface SideEntry {
   baseline: string | null;
 }
 
-export function createStoreFile(where: string | string[]): StoreFile {
+/**
+ * `optional` names files found rather than asked for (`IMP-21`): one that fails to load (its plan, its side files, an
+ * import refusing a dangling ref, its measurements) is left out with its reason instead of stopping `open`, since a
+ * cloned repo's broken plan must not keep a session in an unrelated repo from starting. Left out for the life of the
+ * process: a fix to it needs a restart, which the startup line naming it says.
+ */
+export function createStoreFile(where: string | string[], optional: readonly string[] = []): StoreFile {
   const files: Tracked[] = (typeof where === "string" ? [where] : where).map((path) => ({
     path,
     known: null,
     stamp: null,
     ids: new Set(),
     keys: new Set(),
+    settings: undefined,
     dropped: [],
     baseline: null,
     reloadNext: false,
@@ -696,6 +794,7 @@ export function createStoreFile(where: string | string[]): StoreFile {
   const overlaySides = async (loaded: { file: Tracked; store: Store }[]): Promise<{ file: Tracked; store: Store }[]> => {
     const out = [...loaded];
     for (const [path, entry] of sideFiles) {
+      if (!entry.owners.some((owner) => out.some(({ file }) => file === owner))) continue;
       const read = await readSideFile(entry.kind, path);
       if (read === null) continue; // none yet: whatever the plans carry inline (from before the split) stands
       entry.known = read.hash;
@@ -711,8 +810,8 @@ export function createStoreFile(where: string | string[]): StoreFile {
 
   /** Measurements for every store, read once per directory: two plan files committed side by side in one repo
    *  share a `.apm/measurements`, and reading it twice would double every reading it holds. */
-  const loadAllMeasurements = async (db: Database): Promise<void> => {
-    const dirs = [...new Set(files.map((file) => measurementsDirFor(file.path)))];
+  const loadAllMeasurements = async (db: Database, of: readonly Tracked[] = files): Promise<void> => {
+    const dirs = [...new Set(of.map((file) => measurementsDirFor(file.path)))];
     const records: MeasurementRecord[] = [];
     for (const dir of dirs) records.push(...(await readMeasurements(dir)));
     await loadMeasurements(db, records);
@@ -737,7 +836,7 @@ export function createStoreFile(where: string | string[]): StoreFile {
       const mine = full.projects.filter((p) => file.ids.has(p.id) || (file === primary && !claimed.has(p.id)));
       const { plan, sides } = splitSides({ projects: mine });
       sidesOf.set(file, sides);
-      const text = stringifyStore(plan);
+      const text = planText(plan, file.settings);
       plans.push({ file, mine, text, hash: hashOf(text) });
     }
     // Each side file's text is the union of its owners' parts, since plans sharing a data folder share the file.
@@ -814,16 +913,21 @@ export function createStoreFile(where: string | string[]): StoreFile {
 
   return {
     path: primary.path,
-    paths: files.map((file) => file.path),
+    get paths() {
+      return files.map((file) => file.path);
+    },
     reloads: () => reloads,
     fileOf: (key) => (files.find((file) => file.keys.has(key)) ?? primary).path,
 
     // Not queued: this runs once at boot, before the server accepts a call, so there is nothing to race.
     async open(db) {
-      // Every file is read and parsed before any of it is inserted, so a second store that does not parse
+      // The optional files first, each loaded alone and left out if any of it fails, before the rest: they only add.
+      const optionals = files.filter((file) => optional.includes(file.path));
+      const required = files.filter((file) => !optional.includes(file.path));
+      // Every required file is read and parsed before any of it is inserted, so a second store that does not parse
       // fails with nothing loaded rather than with half a plan in the database.
       const loaded: { file: Tracked; store: Store }[] = [];
-      for (const file of files) {
+      for (const file of required) {
         if (!existsSync(file.path)) {
           loaded.push({ file, store: { projects: [] } });
           continue;
@@ -831,6 +935,7 @@ export function createStoreFile(where: string | string[]): StoreFile {
         const text = await readFile(file.path, "utf8");
         const { store, dropped } = parseStoreReporting(text);
         loaded.push({ file, store });
+        file.settings = store.settings;
         file.known = hashOf(text);
         file.dropped = dropped;
       }
@@ -846,16 +951,46 @@ export function createStoreFile(where: string | string[]): StoreFile {
         // materialises once you happen to write something is not a path you can commit or point at.
         if (file.known === null) {
           created = true;
-          await remember(file, await saveStore(db, file.path, file.ids));
+          await remember(file, await saveStore(db, file.path, file.ids, file.settings));
         } else {
           file.stamp = await stampOf(file.path);
         }
       }
       // After the plan, always: a measurement names its subject by item ref, so the items have to be there
       // for it to resolve (METRIC-2).
-      await loadAllMeasurements(db);
+      await loadAllMeasurements(db, required);
+      const skipped: { path: string; reason: string }[] = [];
+      const measured = new Set(required.map((file) => measurementsDirFor(file.path)));
+      for (const file of optionals) {
+        try {
+          const text = await readFile(file.path, "utf8");
+          const { store, dropped } = parseStoreReporting(text);
+          assertDistinctProjects([...loaded, { file, store }].map((one) => ({ path: one.file.path, store: one.store })));
+          const [overlaid] = await overlaySides([{ file, store }]);
+          const dir = measurementsDirFor(file.path);
+          // One transaction, so a plan whose readings fail to load leaves none of its projects behind either.
+          await db.transaction(async (tx) => {
+            await importStore(tx, overlaid!.store);
+            if (!measured.has(dir)) await loadAllMeasurements(tx, [file]);
+          });
+          measured.add(dir);
+          claim(file, overlaid!.store);
+          loaded.push({ file, store });
+          file.settings = store.settings;
+          file.known = hashOf(text);
+          file.dropped = dropped;
+          file.stamp = await stampOf(file.path);
+        } catch (error) {
+          skipped.push({ path: file.path, reason: `it does not load: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}` });
+          files.splice(files.indexOf(file), 1);
+          for (const [path, entry] of sideFiles) {
+            entry.owners = entry.owners.filter((owner) => owner !== file);
+            if (entry.owners.length === 0) sideFiles.delete(path);
+          }
+        }
+      }
       await settleBaselines(db);
-      return { created };
+      return { created, skipped };
     },
 
     // Not queued either: an append touches only the month files, which `save` and `refresh` never read or
@@ -936,6 +1071,7 @@ export function createStoreFile(where: string | string[]): StoreFile {
         const moved = fresh.get(file);
         if (moved !== undefined) {
           file.known = moved.hash;
+          file.settings = moved.store.settings;
           file.stamp = moved.stamp;
           file.dropped = moved.dropped;
           file.reloadNext = false;

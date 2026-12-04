@@ -1109,6 +1109,32 @@ describe("a plan spread across several files (IMP-17)", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it("leaves out a found plan that fails to load, and still refuses a named one (IMP-21)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "apm-optional-"));
+    const main = join(dir, "attraverso.yaml");
+    const found = join(dir, "packages", "web", "attraverso.yaml");
+    await planFile(main, "core");
+    await mkdir(dirname(found), { recursive: true });
+    await planFile(found, "web");
+    // Parses, and holds no clash, so only the load itself can find it: its references file is not YAML.
+    await mkdir(join(dirname(found), ".attraverso"), { recursive: true });
+    await writeFile(join(dirname(found), ".attraverso", "references.yaml"), "projects: [not, yaml\n");
+
+    const { db, ownerId, close } = await freshDb();
+    const store = createStoreFile([main, found], [found]);
+    const { skipped } = await store.open(db);
+    expect(skipped.map(({ path }) => path)).toEqual([found]);
+    expect(skipped[0]!.reason).toMatch(/^it does not load: /);
+    expect(store.paths).toEqual([main]);
+    expect((await listProjects(db, ownerId)).map((p) => p.key)).toEqual(["core"]);
+    await close();
+
+    const named = await freshDb();
+    await expect(createStoreFile([main, found]).open(named.db)).rejects.toThrow();
+    await named.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
   it("reads a shared measurements directory once, however many plan files sit in it", async () => {
     const s = await split();
     const reading = (project: string): MeasurementRecord => ({
@@ -1606,6 +1632,39 @@ describe("a plan written by a newer attraverso (IMP-22)", () => {
     await expect(a.store.save(a.db)).rejects.toThrow(/fields this version of attraverso doesn't know \(projects\.0\.items\.0\.future_setting, projects\.0\.future_field\)/);
     expect(await readFile(a.path, "utf8")).toBe(a.text);
     await a.done();
+  });
+
+  it("refuses over a setting it doesn't know as it does over data, and saves the settings it knows", async () => {
+    // Settings are config held beside the database rather than in it (`IMP-21`), so they take a different route to
+    // the file; an unknown one must still count as written by a newer version.
+    const dir = await mkdtemp(join(tmpdir(), "apm-newer-settings-"));
+    const path = join(dir, "attraverso.yaml");
+    const first = await freshDb();
+    const writer = createStoreFile(path);
+    await writer.open(first.db);
+    await seed(first.db, first.ownerId);
+    await writer.save(first.db);
+    await first.close();
+    const raw = parse(await readFile(path, "utf8")) as Record<string, unknown>;
+    const text = stringify({ settings: { nested: { depth: 2, future_option: true } }, ...raw }, YAML_FORMAT);
+    await writeFile(path, text);
+
+    const { db, ownerId, close } = await freshDb();
+    const store = createStoreFile(path);
+    await store.open(db);
+    const projectId = one(await listProjects(db, ownerId)).id;
+    await createItem(db, { projectId, area: "MCP", title: "would drop future_option" }, ACTOR);
+    await expect(store.save(db)).rejects.toThrow(/doesn't know \(settings\.nested\.future_option\)/);
+    expect(await readFile(path, "utf8")).toBe(text);
+
+    // Without the unknown key the same save goes through and keeps the known setting.
+    await writeFile(path, stringify({ settings: { nested: { depth: 2 } }, ...raw }, YAML_FORMAT));
+    await store.refresh(db);
+    await createItem(db, { projectId, area: "MCP", title: "saved" }, ACTOR);
+    await store.save(db);
+    expect((parse(await readFile(path, "utf8")) as { settings: unknown }).settings).toEqual({ nested: { depth: 2 } });
+    await close();
+    await rm(dir, { recursive: true, force: true });
   });
 
   it("drops the refused change on the next call, rather than serving what was never saved", async () => {

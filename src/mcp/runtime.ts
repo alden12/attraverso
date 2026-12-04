@@ -10,7 +10,7 @@ import { basename } from "node:path";
 import type { Database } from "../db/client";
 import { createInMemoryDb } from "../db/memory";
 import { requireCurrentSchema } from "../db/schemaVersion";
-import { accessTo, createStoreFile, displayPath, fromHere, resolveStores, storePathsIn, type StoreAccess } from "../serialise/store";
+import { accessTo, createStoreFile, displayPath, fromHere, resolveStores, storePathsIn, type ResolvedStores, type StoreAccess } from "../serialise/store";
 import { MAX_PLANS, MAX_REPOS } from "../serialise/discover";
 import { createUnavailableMediaStore } from "../media/store";
 import { isLegacyStore } from "../serialise/paths";
@@ -39,12 +39,18 @@ export const storeArg = (): string | undefined => storeArgs()?.[0];
  * process remembers which version of the file it is working from and refuses to write over a newer one
  * (IMP-13), and both directions are bound to this database so a `git pull` or branch switch under a
  * long-lived process is picked up rather than silently ignored (IMP-10).
+ *
+ * `resolved` is for a caller that has already resolved the plans to check them first (the viewer command), so the
+ * search below, git calls and all, runs once.
  */
-export async function fileBacked(): Promise<Runtime> {
+export async function fileBacked(resolved: ResolvedStores = resolveStores(storeArgs())): Promise<Runtime> {
   const { db } = await createInMemoryDb();
-  const { paths, capped, skipped } = resolveStores(storeArgs());
-  const store = createStoreFile(paths);
-  const { created } = await store.open(db);
+  const { paths, found, capped, unlisted } = resolved;
+  const store = createStoreFile(paths, found);
+  const opened = await store.open(db);
+  const { created } = opened;
+  // Skipped before loading (a clash, a parse error) or while loading (anything else in a found plan).
+  const skipped = [...resolved.skipped, ...opened.skipped];
   return {
     db,
     access: accessTo(store, db),
@@ -54,6 +60,7 @@ export async function fileBacked(): Promise<Runtime> {
       `store: ${store.paths.join(", ")}${created ? ", created" : ""}${legacyNote(store.paths)}` +
       // Said, so a plan missing from a big org folder is visible before anyone goes looking (`IMP-21`).
       (capped ? `; stopped looking for plans at ${MAX_PLANS} plans or ${MAX_REPOS} repos, so some may be missing: name them with --store` : "") +
+      (unlisted.length > 0 ? `; git could not list ${unlisted.map(fromHere).join(", ")}, so plans there may be missing` : "") +
       // The first few by name; an app keeping a plan per session under one key would otherwise fill the line.
       skipped
         .slice(0, 3)
