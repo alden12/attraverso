@@ -23,7 +23,7 @@ import { Metrics } from "./Metrics";
 import { canWrite, emptyViewNotice, saveLayout, setInNext, type Plan, type Selection } from "./store";
 import { useExtensions } from "./extensions";
 import { areasOf, STATUSES, type Status, splitScope } from "../scripts/tickets";
-import { areaColours, buildGraph, buildEdges, filteredOut, memoryOf, nestedEdges, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
+import { areaColours, buildGraph, buildEdges, endOnBoxes, filteredOut, memoryOf, nestedEdges, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 import { ItemNodeView } from "./ItemNode";
 import { AreaGroupNode, AreaOverviewNode } from "./AreaGroupNode";
 import { TicketGroupNode } from "./TicketGroupNode";
@@ -669,10 +669,16 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
 
   // Edges are their own layer: hover and selection restyle them here without touching the node layout above.
   useEffect(() => {
-    setEdges([
-      ...buildEdges(items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas, showMentions),
-      ...(project === null ? [] : nestedEdges(nestedPlans, project.key, colourMode, showMentions)),
-    ]);
+    setEdges(
+      endOnBoxes(
+        [
+          ...buildEdges(items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas, showMentions),
+          ...(project === null ? [] : nestedEdges(nestedPlans, project.key, colourMode, showMentions)),
+        ],
+        nestedPlans,
+        hiddenIds,
+      ),
+    );
   }, [items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas, showMentions, setEdges, nestedPlans, project]);
 
   // Ghost preview: while a ticket with filtered-out links is hovered, un-hide those neighbours as translucent

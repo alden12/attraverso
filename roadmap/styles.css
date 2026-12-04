@@ -1670,38 +1670,36 @@ a.toolbtn {
   border-width: 2px;
   background: rgba(15, 23, 42, 0.55);
 }
+.area-box__project-frame {
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
 .area-box__project {
-  --scale: max(1, min(12, calc(1.1 / var(--zoom, 1))));
   position: absolute;
   top: 10px;
   left: 14px;
-  /* No wider than its box, measured before the scale grows it; the name gives way first. */
-  max-width: calc((100% - 28px) / var(--scale));
-  overflow: hidden;
-  /* Faded in as the box's own title gets too small to read, as an area's overview is (VIEW-52). */
-  opacity: var(--overview, 0);
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 0.4em;
   white-space: nowrap;
-  font-size: 20px;
   font-weight: 700;
+  /* About 22px on screen however far out the graph is, from 20px at full size; but never wider than its box, where it
+     shrinks instead (about 0.6em a character, as an area's overview name is sized). */
+  font-size: min(max(20px, calc(22px / var(--zoom, 1))), calc(140cqw / var(--length, 12)));
   pointer-events: none;
-  padding: 2px 8px;
+  padding: 0.1em 0.4em;
   border-radius: 6px;
   background: rgba(11, 15, 25, 0.82); /* over the nested plan's own area titles once zoomed out, so it needs a ground */
-  /* About 22px on screen however far out the graph is, from full size down; capped so a tiny zoom can't blow it up past
-     any box. */
-  transform-origin: top left;
-  transform: scale(var(--scale));
+  /* Faded in as the box's own title gets too small to read, as an area's overview is (VIEW-52). */
+  opacity: var(--overview, 0);
 }
 .area-box__project .area-box__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
+  font-size: 1em;
 }
 .area-box__project .area-box__count {
-  flex-shrink: 0;
+  font-size: 0.7em;
 }
 .area-box[data-nested="true"] .area-box__name {
   text-transform: none; /* a project's name, not an area prefix */

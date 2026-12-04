@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoadmapItem } from "../scripts/tickets";
-import { areaColours, buildEdges, buildGraph, filteredOut, memoryOf, nestedEdges, titleLines, type LayoutMemory, type NestedPlan } from "./graph";
+import { areaColours, buildEdges, buildGraph, endOnBoxes, filteredOut, memoryOf, nestedEdges, titleLines, type LayoutMemory, type NestedPlan } from "./graph";
 
 const item = (id: string, deps: string[] = []): RoadmapItem => {
   const parent = id.includes(".") ? id.slice(0, id.lastIndexOf(".")) : null;
@@ -252,5 +252,16 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     const inner = nestedEdges([sub], "apm", "area", false).map((edge) => [edge.source, edge.target]);
     expect(inner).toEqual(expect.arrayContaining([["elsewhere:sub:SUB-1", "elsewhere:sub:SUB-2"], ["MCP-2", "elsewhere:sub:SUB-2"]]));
     expect(inner.flat().some((id) => id.includes("gone"))).toBe(false);
+  });
+  it("ends a line on the box when the card it goes to isn't drawn, but never joins a box to its own card", () => {
+    const hidden: NestedPlan = { ...sub, hiddenIds: new Set(["SUB-2"]) };
+    const edges = endOnBoxes(
+      [...buildEdges(shown, {}, "area", null, null, null, new Set()), ...nestedEdges([hidden], "apm", "area", false)],
+      [hidden],
+      new Set(),
+    ).map((edge) => [edge.source, edge.target, edge.hidden]);
+    expect(edges).toContainEqual(["area:elsewhere:sub", "MCP-1", false]);
+    expect(edges).toContainEqual(["MCP-2", "area:elsewhere:sub", false]);
+    expect(edges.some(([source, target]) => source === "elsewhere:sub:SUB-1" && target === "area:elsewhere:sub")).toBe(false);
   });
 });

@@ -49,6 +49,9 @@ export function AreaGroupNode({ data, selected }: NodeProps<AreaNode>) {
       />
       {/* Zoomed out, a nested plan's name is its overview node's (`AreaOverviewNode`), drawn large above the plan's
           own areas; close up it is this title, like an area's. */}
+      {/* A nested plan's box takes the lines to its cards that aren't drawn (`VIEW-63.2`). */}
+      {data.nested !== undefined && <Handle type="target" position={Position.Left} />}
+      {data.nested !== undefined && <Handle type="source" position={Position.Right} />}
       <div className="area-box__title">
         {/* The name leads, in the area's colour, with the key it goes by on refs after it; the key alone where the
             plan gives it no name. */}
@@ -72,10 +75,15 @@ export function AreaOverviewNode({ data }: NodeProps<OverviewNode>) {
   // A nested plan's name (`VIEW-63.2`), as a layer over its box so its own areas never cover it, holding its size on
   // screen as the graph zooms out (scaled by the zoom `ZoomFade` writes), so the box still says whose plan it is.
   if (data.nested !== undefined) {
+    const name = data.name ?? data.nested;
+    // Its length in characters, name and count, for shrinking it to the box's width rather than cutting it off.
+    const length = name.length + String(data.count).length + 2;
     return (
-      <div className="area-box__project">
-        <span className="area-box__name">{data.name ?? data.nested}</span>
-        <span className="area-box__count">{data.count}</span>
+      <div className="area-box__project-frame">
+        <div className="area-box__project" style={{ "--length": length } as React.CSSProperties}>
+          <span className="area-box__name">{name}</span>
+          <span className="area-box__count">{data.count}</span>
+        </div>
       </div>
     );
   }

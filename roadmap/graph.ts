@@ -798,6 +798,40 @@ function nestedBox(plan: NestedPlan, colourMode: ColourMode): BuiltArea {
   return { area: foreignArea(plan.key), foreign: plan.key, nestedName: plan.name, inner: { nodes, box: size }, size };
 }
 
+/**
+ * Edges ending on a nested plan's card that isn't drawn - filtered out, or not in that plan at all - end on the plan's
+ * box instead (`VIEW-63.2`), so a link into a box always shows, as it did to the placeholder the box replaced. Lines
+ * that now join the same two ends are merged, keeping the first. `far` sends every nested end to its box, for when
+ * the boxes show a stand-in for their cards.
+ */
+export function endOnBoxes(edges: Edge[], nested: NestedPlan[], hiddenIds: Set<string>, far = false): Edge[] {
+  const plans = new Map<string, NestedPlan>();
+  const walk = (list: NestedPlan[]): void => list.forEach((plan) => (plans.set(plan.key, plan), walk(plan.nested)));
+  walk(nested);
+  const end = (id: string): string => {
+    if (!id.startsWith("elsewhere:")) return id;
+    const [, key = "", ...rest] = id.split(":");
+    const plan = plans.get(key);
+    if (plan === undefined) return id;
+    const ref = rest.join(":");
+    const drawn = !far && plan.items.some((item) => item.id === ref) && !plan.hiddenIds.has(ref);
+    return drawn ? id : `area:${foreignArea(key)}`;
+  };
+  const seen = new Set<string>();
+  return edges.flatMap((edge) => {
+    const [source, target] = [end(edge.source), end(edge.target)];
+    if (source === edge.source && target === edge.target) return [edge];
+    const pair = `${source} ${target}`;
+    // A box joined to a card inside itself says nothing: the line is about crossing into the box.
+    const within = (box: string, other: string) => box.startsWith("area:elsewhere:") && other.startsWith(`${box.slice("area:".length)}:`);
+    if (source === target || within(source, target) || within(target, source) || seen.has(pair)) return [];
+    seen.add(pair);
+    // Hidden only by this plan's own end, as `hiddenIds` filters it: the hidden card it now skips is not the reason.
+    const hidden = [source, target].some((id) => !id.startsWith("elsewhere:") && !id.startsWith("area:") && hiddenIds.has(id));
+    return [{ ...edge, id: `${edge.id}@box`, source, target, hidden }];
+  });
+}
+
 /** Every project key in a nested tree, for telling a link to a drawn project from one to a project not loaded. */
 const keysOf = (nested: NestedPlan[]): string[] => nested.flatMap((plan) => [plan.key, ...keysOf(plan.nested)]);
 
