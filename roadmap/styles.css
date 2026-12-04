@@ -2585,3 +2585,16 @@ a.toolbtn {
     rgba(226, 232, 240, 0.09);
   box-shadow: inset 0 0 0 1px rgba(226, 232, 240, 0.35);
 }
+
+/* Hovering says what a click lands on: a card, or a parent item's box, takes its area's colour in full as its border;
+   an area's frame brightens. Not a placeholder's box, which opens nothing. */
+.react-flow__node:hover > .item-node,
+.react-flow__node:hover > .ticket-box {
+  border-color: var(--area);
+}
+.area-box {
+  transition: border-color 0.12s;
+}
+.react-flow__node:hover > .area-box:not([data-foreign="true"]) {
+  border-color: color-mix(in srgb, var(--area) 85%, var(--line));
+}
