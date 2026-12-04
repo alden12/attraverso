@@ -437,6 +437,9 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   const allProjects = span === "all" && plan.projects.length > 1;
   const [hoveredId, setHoveredId] = useState<string | null>(null); // a ticket with a dependency path, hovered
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null); // a dependency edge, hovered directly
+  // A line clicked, kept lit until the canvas or another line is clicked, so where it goes can be followed without
+  // holding the pointer on it.
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [layoutNonce, setLayoutNonce] = useState(0); // bump to force a fresh auto-layout (e.g. after reset)
   // Which detail-pane sections are collapsed. Held here rather than in each section, so the choice survives
   // the pane unmounting - which happens on every item click. Images and comments start folded: they sit below
@@ -797,17 +800,27 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
 
   // Edges are their own layer: hover and selection restyle them here without touching the node layout above.
   useEffect(() => {
-    setEdges(
-      endOnBoxes(
-        [
-          ...buildEdges(items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas, showMentions),
-          ...(project === null ? [] : nestedEdges(nestedPlans, project.key, colourMode, showMentions)),
-        ],
-        nestedPlans,
-        hiddenIds,
-      ),
+    const edges = endOnBoxes(
+      [
+        ...buildEdges(items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas, showMentions),
+        ...(project === null ? [] : nestedEdges(nestedPlans, project.key, colourMode, showMentions)),
+      ],
+      nestedPlans,
+      hiddenIds,
     );
-  }, [items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas, showMentions, setEdges, nestedPlans, project]);
+    // The hovered and the clicked line lit here, after every line has its final id, rather than inside `buildEdges`:
+    // a line into a nested plan's box is renamed on the way (`@box`), and one inside the box is scoped, so the ids
+    // `buildEdges` compared against never matched them and those lines couldn't be hovered.
+    setEdges(
+      edges.map((edge) => {
+        const clicked = edge.id === selectedEdgeId;
+        if (!clicked && edge.id !== hoveredEdgeId) return edge;
+        // Brightened from the resting grey, keeping a hue `buildEdges` already lit it with.
+        const resting = edge.style?.stroke === undefined || edge.style.stroke === "#7c8aa0";
+        return { ...edge, hidden: false, animated: clicked || edge.animated, style: { ...edge.style, strokeWidth: 2.5, opacity: 1, stroke: clicked ? "#e2e8f0" : resting ? "#cbd5e1" : edge.style!.stroke } };
+      }),
+    );
+  }, [items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, selectedEdgeId, hiddenIds, collapsedAreas, showMentions, setEdges, nestedPlans, project]);
 
   // Ghost preview: while a ticket with filtered-out links is hovered, un-hide those neighbours as translucent
   // ghosts (and restore them on leave). A targeted patch of just those nodes - not a rebuild - so the rest of
@@ -1609,7 +1622,11 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 onNodeMouseLeave={onNodeMouseLeave}
                 onEdgeMouseEnter={onEdgeMouseEnter}
                 onEdgeMouseLeave={onEdgeMouseLeave}
-                onPaneClick={() => setSelectedId(null)}
+                onPaneClick={() => {
+                  setSelectedId(null);
+                  setSelectedEdgeId(null);
+                }}
+                onEdgeClick={(_event, edge) => setSelectedEdgeId((current) => (current === edge.id ? null : edge.id))}
                 nodesDraggable={moving}
                 // Resize handles show only in move mode too (styles.css), since a resize is a move of one edge.
                 className={moving ? "is-moving" : undefined}
