@@ -23,7 +23,7 @@ import { Metrics } from "./Metrics";
 import { canWrite, emptyViewNotice, saveLayout, setInNext, type Plan, type Selection } from "./store";
 import { useExtensions } from "./extensions";
 import { areasOf, STATUSES, type Status, splitScope } from "../scripts/tickets";
-import { areaColours, buildGraph, buildEdges, endOnBoxes, filteredOut, memoryOf, nestedEdges, remembered, thinningFor, thinningRanks, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
+import { areaColours, buildGraph, buildEdges, endOnBoxes, filteredOut, memoryOf, nestedEdges, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 import { ItemNodeView } from "./ItemNode";
 import { AreaGroupNode, AreaOverviewNode } from "./AreaGroupNode";
 import { TicketGroupNode } from "./TicketGroupNode";
@@ -144,11 +144,6 @@ function usePreference<T extends string>(key: string, fallback: T, allowed: read
   );
   return [value, set];
 }
-
-/** A leaf card, which is what zooming out thins (`thinningFor`). */
-const isCard = (node: RoadmapNode): boolean => node.type === "item";
-/** A card is drawn when the filters show it and, zoomed far out, it's one of every `every`th of its box. */
-const thinned = (rank: number | undefined, every: number): boolean => every > 1 && rank !== undefined && rank % every !== 0;
 
 /**
  * Which nested plans are drawn on the graph (`VIEW-63.2`), by key, kept per browser like the other preferences. None
@@ -445,16 +440,6 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // A line clicked, kept lit until the canvas or another line is clicked, so where it goes can be followed without
   // holding the pointer on it.
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  // Every how many cards are drawn, zoomed far out on a big graph (`thinningFor`). State, so the nodes change once as
-  // the zoom crosses a step rather than every frame; the ref, so a layout rebuilt while zoomed out stays thinned.
-  const [every, setEvery] = useState(1);
-  const everyRef = useRef(1);
-  everyRef.current = every;
-  // From the last layout: each card's own hidden flag (the filters'), to restore when zooming back in; its rank in its
-  // box, which picks the cards kept; and how many cards the filters show, which decides whether to thin at all.
-  const cardHidden = useRef(new Map<string, boolean>());
-  const cardRanks = useRef(new Map<string, number>());
-  const cardCount = useRef(0);
   const [layoutNonce, setLayoutNonce] = useState(0); // bump to force a fresh auto-layout (e.g. after reset)
   // Which detail-pane sections are collapsed. Held here rather than in each section, so the choice survives
   // the pane unmounting - which happens on every item click. Images and comments start folded: they sit below
@@ -795,14 +780,9 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     // React Flow's own selection survives the rebuild: it is what shows an area's resize handles, and the click that
     // opens an area in the pane (VIEW-49) also clears the selected item, which rebuilds the nodes - so without this
     // the handles flashed and vanished whenever an item had been selected first.
-    cardHidden.current = new Map(drawn.filter(isCard).map((node) => [node.id, node.hidden === true]));
-    cardRanks.current = thinningRanks(drawn);
-    cardCount.current = drawn.filter((node) => (node.type === "item" || node.type === "ticket") && node.hidden !== true).length;
-    const thinning = flow.current === null ? 1 : thinningFor(flow.current.getZoom(), cardCount.current);
     setNodes((current) => {
       const picked = new Set(current.filter((node) => node.selected === true).map((node) => node.id));
       return drawn.map((node) => {
-        if (isCard(node) && thinned(cardRanks.current.get(node.id), thinning)) node = { ...node, hidden: true };
         // An overview takes its area's hand-set size, so it keeps covering the frame after a resize.
         const resized = resizedSizes.current[node.type === "overview" ? `area:${(node.data as { area: string }).area}` : node.id];
         let sized: RoadmapNode = resized ? { ...node, style: { ...node.style, width: resized.width, height: resized.height } } : node;
@@ -815,21 +795,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
         return picked.has(node.id) ? { ...sized, selected: true } : sized;
       });
     });
-    // A filter that takes the graph past the card threshold, or back under it, thins or unthins it without a zoom.
-    setEvery(thinning);
     // layoutNonce forces a re-run after a reset or a drop (the memory ref changed, which React cannot see).
   }, [items, areas, colours, colourMode, selectedId, hiddenIds, collapsedAreas, layoutNonce, remember, setNodes, project?.areaInfo, nestedPlans]);
-
-  // Crossing a thinning step: only the cards' hidden flags change, never the layout, and only the cards that flip.
-  useEffect(() => {
-    setNodes((current) =>
-      current.map((node) => {
-        if (!isCard(node)) return node;
-        const hidden = (cardHidden.current.get(node.id) ?? false) || thinned(cardRanks.current.get(node.id), every);
-        return hidden === (node.hidden === true) ? node : { ...node, hidden };
-      }),
-    );
-  }, [every, setNodes]);
 
   // Edges are their own layer: hover and selection restyle them here without touching the node layout above.
   useEffect(() => {
@@ -1640,6 +1607,9 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
             />
           ) : (
               <ReactFlow
+                // Only what's on screen is mounted (off by default in React Flow): a graph of several plans holds
+                // hundreds of cards, and zoomed in most are off screen (`VIEW-78`).
+                onlyRenderVisibleElements
                 nodes={nodes}
                 edges={edges}
                 nodeTypes={nodeTypes}
@@ -1648,9 +1618,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 onInit={(instance) => {
                   flow.current = instance;
                   setFlowReady(true);
-                  setEvery(thinningFor(instance.getZoom(), cardCount.current));
                 }}
-                onMove={(_event, viewport) => setEvery(thinningFor(viewport.zoom, cardCount.current))}
                 onNodeClick={onNodeClick}
                 onNodeDoubleClick={onNodeDoubleClick}
                 zoomOnDoubleClick={false}

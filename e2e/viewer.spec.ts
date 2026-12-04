@@ -276,10 +276,11 @@ test.describe("the served store", () => {
   });
 
   test("fades the pane's bottom edge while there is more to scroll to, and not at the end (VIEW-50)", async ({ page }) => {
-    // Short enough that an item's pane overflows, with the whole height the pane's since the toolbar is a sidebar (VIEW-73).
-    await page.setViewportSize({ width: 1280, height: 240 });
     await page.locator(".item-node", { hasText: "DATA-1" }).first().click();
     await expect(page.locator(".detail__doc")).toContainText("Drizzle ORM over");
+    // Short enough that an item's pane overflows, with the whole height the pane's since the toolbar is a sidebar
+    // (VIEW-73). Shrunk only once the card is clicked, since a card off screen isn't drawn (`onlyRenderVisibleElements`).
+    await page.setViewportSize({ width: 1280, height: 240 });
     const pane = page.locator(".pane");
     await expect(pane).toHaveAttribute("data-more", "true");
     await page.locator(".pane .detail").evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
@@ -781,6 +782,13 @@ test.describe("the map follows the filters (VIEW-23.1)", () => {
     }
     return previous;
   };
+  // Where each card drawn now sits, against where it sat before. Only the cards drawn both times compare: a card off
+  // screen isn't drawn (`onlyRenderVisibleElements`), and one at the edge can come and go with the fold.
+  const expectSamePlaces = (now: Record<string, string>, before: Record<string, string>) => {
+    const both = Object.keys(now).filter((id) => id in before);
+    expect(both.length).toBeGreaterThan(Object.keys(before).length / 2);
+    expect(Object.fromEntries(both.map((id) => [id, now[id]]))).toEqual(Object.fromEntries(both.map((id) => [id, before[id]])));
+  };
 
   test("closes up around what a filter leaves, and opens back out exactly when it goes", async ({ page }) => {
     const before = await transforms(page);
@@ -790,7 +798,7 @@ test.describe("the map follows the filters (VIEW-23.1)", () => {
     // Something visible moved in to fill the space, rather than leaving a hole where the area was.
     expect(Object.keys(filtered).some((id) => filtered[id] !== before[id])).toBe(true);
     await settings(page, area);
-    expect(await transforms(page)).toEqual(before);
+    expectSamePlaces(await transforms(page), before);
   });
 
   // Collapsing an area is the same move as a filter (VIEW-34), so it has to restore the map the same way.
@@ -807,7 +815,7 @@ test.describe("the map follows the filters (VIEW-23.1)", () => {
 
     await page.locator(".area-box--collapsed").click();
     await expect(page.locator(".area-box--collapsed")).toHaveCount(0);
-    expect(await transforms(page)).toEqual(before);
+    expectSamePlaces(await transforms(page), before);
   });
 
   test("collapses and expands every area from the view settings", async ({ page }) => {
@@ -817,7 +825,7 @@ test.describe("the map follows the filters (VIEW-23.1)", () => {
     await expect(page.locator(".react-flow__node-item:visible")).toHaveCount(0);
     await settings(page, "expand all");
     await expect(page.locator(".area-box--collapsed")).toHaveCount(0);
-    expect(await transforms(page)).toEqual(before);
+    expectSamePlaces(await transforms(page), before);
   });
 });
 

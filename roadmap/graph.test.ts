@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoadmapItem } from "../scripts/tickets";
-import { areaColours, buildEdges, buildGraph, endOnBoxes, filteredOut, memoryOf, nestedEdges, THIN_FROM_CARDS, thinningFor, thinningRanks, titleLines, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
+import { areaColours, buildEdges, buildGraph, endOnBoxes, filteredOut, memoryOf, nestedEdges, titleLines, type LayoutMemory, type NestedPlan } from "./graph";
 
 const item = (id: string, deps: string[] = []): RoadmapItem => {
   const parent = id.includes(".") ? id.slice(0, id.lastIndexOf(".")) : null;
@@ -266,22 +266,5 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     expect(far).toContainEqual(["area:elsewhere:sub", "MCP-1"]);
     expect(far).toContainEqual(["MCP-2", "area:elsewhere:sub"]);
     expect(far.some(([source, target]) => source === target || (source!.startsWith("elsewhere:sub:") && target === "area:elsewhere:sub"))).toBe(false);
-  });
-});
-
-describe("thinning the cards zoomed far out on a big graph", () => {
-  it("draws every card until the graph passes the threshold, then fewer the further out", () => {
-    expect(thinningFor(0.1, THIN_FROM_CARDS)).toBe(1);
-    expect(thinningFor(1, THIN_FROM_CARDS + 1)).toBe(1);
-    expect(thinningFor(0.25, THIN_FROM_CARDS + 1)).toBe(2);
-    expect(thinningFor(0.1, THIN_FROM_CARDS + 1)).toBe(3);
-  });
-
-  it("ranks each box's cards in reading order, apart from every other box's, and leaves ticket boxes out", () => {
-    const at = (id: string, parentId: string, x: number, y: number, type: "item" | "ticket" = "item") =>
-      ({ id, type, parentId, position: { x, y }, data: {} }) as unknown as RoadmapNode;
-    const ranks = thinningRanks([at("A-2", "area:A", 200, 0), at("A-1", "area:A", 0, 0), at("A-3", "area:A", 0, 100), at("A-4", "area:A", 0, 200, "ticket"), at("B-1", "area:B", 0, 0)]);
-    expect([...ranks]).toEqual(expect.arrayContaining([["A-1", 0], ["A-2", 1], ["A-3", 2], ["B-1", 0]]));
-    expect(ranks.has("A-4")).toBe(false);
   });
 });
