@@ -253,15 +253,18 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     expect(inner).toEqual(expect.arrayContaining([["elsewhere:sub:SUB-1", "elsewhere:sub:SUB-2"], ["MCP-2", "elsewhere:sub:SUB-2"]]));
     expect(inner.flat().some((id) => id.includes("gone"))).toBe(false);
   });
-  it("ends a line on the box when the card it goes to isn't drawn, but never joins a box to its own card", () => {
+  it("hides a line to a nested card the filters hide, as it would one of this plan's own", () => {
     const hidden: NestedPlan = { ...sub, hiddenIds: new Set(["SUB-2"]) };
-    const edges = endOnBoxes(
-      [...buildEdges(shown, {}, "area", null, null, null, new Set()), ...nestedEdges([hidden], "apm", "area", false)],
-      [hidden],
-      new Set(),
-    ).map((edge) => [edge.source, edge.target, edge.hidden]);
-    expect(edges).toContainEqual(["area:elsewhere:sub", "MCP-1", false]);
-    expect(edges).toContainEqual(["MCP-2", "area:elsewhere:sub", false]);
-    expect(edges.some(([source, target]) => source === "elsewhere:sub:SUB-1" && target === "area:elsewhere:sub")).toBe(false);
+    const edges = endOnBoxes([...buildEdges(shown, {}, "area", null, null, null, new Set()), ...nestedEdges([hidden], "apm", "area", false)], [hidden], new Set());
+    for (const edge of edges.filter((edge) => edge.source === "elsewhere:sub:SUB-2" || edge.target === "elsewhere:sub:SUB-2")) expect(edge.hidden).toBe(true);
+  });
+
+  it("ends a line on the box when the plan has no such card, or when zoomed far out, but never joins a box to its own card", () => {
+    const stale = buildEdges([item("MCP-3", ["sub:SUB-9"])], {}, "area", null, null, null, new Set());
+    expect(endOnBoxes(stale, [sub], new Set()).map((edge) => [edge.source, edge.target, edge.hidden])).toContainEqual(["area:elsewhere:sub", "MCP-3", false]);
+    const far = endOnBoxes([...buildEdges(shown, {}, "area", null, null, null, new Set()), ...nestedEdges([sub], "apm", "area", false)], [sub], new Set(), true).map((edge) => [edge.source, edge.target]);
+    expect(far).toContainEqual(["area:elsewhere:sub", "MCP-1"]);
+    expect(far).toContainEqual(["MCP-2", "area:elsewhere:sub"]);
+    expect(far.some(([source, target]) => source === target || (source!.startsWith("elsewhere:sub:") && target === "area:elsewhere:sub"))).toBe(false);
   });
 });

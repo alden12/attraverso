@@ -2565,3 +2565,23 @@ a.toolbtn {
   opacity: 0.5;
   cursor: default;
 }
+
+/* Anything in a nested plan's box opens that plan's own page (VIEW-63.2), so it says so on hover: a lighter veil and a
+   link-out mark in its top right corner. On the node's wrapper, which React Flow tags with the node's id. */
+.react-flow__node[data-id^="elsewhere:"]:not(.react-flow__node-overview):not(.react-flow__node-ghost),
+.react-flow__node[data-id^="area:elsewhere:"] {
+  cursor: pointer;
+}
+.react-flow__node[data-id^="elsewhere:"]:not(.react-flow__node-overview):not(.react-flow__node-ghost):hover::after,
+.react-flow__node[data-id^="area:elsewhere:"]:hover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  pointer-events: none;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e2e8f0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4h6v6'/%3E%3Cpath d='M20 4l-9 9'/%3E%3Cpath d='M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'/%3E%3C/svg%3E")
+      no-repeat top 8px right 8px / 14px 14px,
+    rgba(226, 232, 240, 0.09);
+  box-shadow: inset 0 0 0 1px rgba(226, 232, 240, 0.35);
+}

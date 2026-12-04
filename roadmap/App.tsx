@@ -995,11 +995,12 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   };
 
   const onNodeClick: NodeMouseHandler = (_event, node) => {
-    // A nested plan's card (`VIEW-63.2`) opens on that plan's own page, where it can be worked on; its box's frame
-    // opens the plan.
-    if (node.id.startsWith("elsewhere:") && (node.type === "item" || node.type === "ticket")) {
-      const key = node.id.split(":")[1] ?? "";
-      window.location.hash = `${encodeURIComponent(key)}/${encodeURIComponent((node.data as { item: RoadmapItem }).item.id)}`;
+    // Anything inside a nested plan's box (`VIEW-63.2`) opens that plan's own page, where it can be worked on: a card
+    // with that item open, an area or anything else on the plan itself. Nothing in it is this plan's to open here.
+    if (node.id.startsWith("elsewhere:") && node.type !== "ghost") {
+      const key = encodeURIComponent(node.id.split(":")[1] ?? "");
+      window.location.hash =
+        node.type === "item" || node.type === "ticket" ? `${key}/${encodeURIComponent((node.data as { item: RoadmapItem }).item.id)}` : key;
       return;
     }
     const nestedKey = (node.data as { nested?: string }).nested;
