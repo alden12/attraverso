@@ -1671,9 +1671,15 @@ a.toolbtn {
   background: rgba(15, 23, 42, 0.55);
 }
 .area-box__project {
+  --scale: max(1, min(12, calc(1.1 / var(--zoom, 1))));
   position: absolute;
   top: 10px;
   left: 14px;
+  /* No wider than its box, measured before the scale grows it; the name gives way first. */
+  max-width: calc((100% - 28px) / var(--scale));
+  overflow: hidden;
+  /* Faded in as the box's own title gets too small to read, as an area's overview is (VIEW-52). */
+  opacity: var(--overview, 0);
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -1687,7 +1693,15 @@ a.toolbtn {
   /* About 22px on screen however far out the graph is, from full size down; capped so a tiny zoom can't blow it up past
      any box. */
   transform-origin: top left;
-  transform: scale(max(1, min(12, calc(1.1 / var(--zoom, 1)))));
+  transform: scale(var(--scale));
+}
+.area-box__project .area-box__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.area-box__project .area-box__count {
+  flex-shrink: 0;
 }
 .area-box[data-nested="true"] .area-box__name {
   text-transform: none; /* a project's name, not an area prefix */
