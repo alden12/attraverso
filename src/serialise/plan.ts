@@ -869,3 +869,41 @@ export function parseReferences(text: string): ReferencesFile {
 export function parseStore(text: string): Store {
   return storeSchema.parse(parse(text));
 }
+
+/**
+ * The keys zod dropped on the way from `raw` to `parsed`, as paths (`projects.0.areas.3.show_recent`), first few only.
+ *
+ * **Why it matters** (`IMP-22`): the schemas strip unknown keys on purpose, so an older plan always loads. But a key
+ * this code doesn't know is usually one a *newer* attraverso wrote, and a process that then writes the file exports
+ * without it, deleting data. Recording what was dropped is what lets `save` refuse instead. Generic over the shape,
+ * because the schemas have no transforms: every key either survives with its name or was stripped, and a record's
+ * keys always survive.
+ */
+export function droppedKeys(raw: unknown, parsed: unknown, path = "", out: string[] = [], limit = 5): string[] {
+  if (out.length >= limit || raw === null || parsed === null || typeof raw !== "object" || typeof parsed !== "object") return out;
+  if (Array.isArray(raw)) {
+    if (Array.isArray(parsed)) raw.forEach((value, index) => droppedKeys(value, parsed[index], `${path}${index}.`, out, limit));
+    return out;
+  }
+  const kept = parsed as Record<string, unknown>;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (out.length >= limit) break;
+    if (!(key in kept)) out.push(`${path}${key}`);
+    else droppedKeys(value, kept[key], `${path}${key}.`, out, limit);
+  }
+  return out;
+}
+
+/** `parseStore`, saying which keys it dropped: what a process that will write the file back needs to know. */
+export function parseStoreReporting(text: string): { store: Store; dropped: string[] } {
+  const raw: unknown = parse(text);
+  const store = storeSchema.parse(raw);
+  return { store, dropped: droppedKeys(raw, store) };
+}
+
+/** `parseReferences`, saying which keys it dropped, for the same reason. */
+export function parseReferencesReporting(text: string): { side: ReferencesFile; dropped: string[] } {
+  const raw: unknown = parse(text) ?? {};
+  const side = referencesFileSchema.parse(raw);
+  return { side, dropped: droppedKeys(raw, side) };
+}

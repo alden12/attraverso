@@ -21,7 +21,7 @@ import { recordMeasurements } from "../domain/measurements";
 import type { MeasurementRecord } from "./measurements";
 import { YAML_FORMAT } from "./format";
 import { parse, stringify } from "yaml";
-import { adoptStore, asPlan, canonicalForms, createStoreFile, exportStore, ImportConflict, importStore, openStore, parseStore, resolveStorePath, resolveStorePaths, saveStore, stringifyStore } from "./store";
+import { adoptStore, asPlan, canonicalForms, createStoreFile, droppedKeys, exportStore, ImportConflict, importStore, openStore, parseStore, resolveStorePath, resolveStorePaths, saveStore, stringifyStore } from "./store";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1395,9 +1395,12 @@ describe("the layout's own file (VIEW-23.2)", () => {
     await setLayout(b.db, one(await listProjects(b.db, b.ownerId)).id, { "MCP-1": { x: 500, y: 600 } }, ACTOR);
     await bStore.save(b.db);
 
-    expect(await a.store.refresh(a.db)).toBe(true);
+    // Reloaded, and counted for the viewer, but not announced: nothing an agent reads comes from the layout (IMP-22).
+    expect(await a.store.refresh(a.db)).toBe(false);
     expect(await getLayout(a.db, a.project.id)).toEqual({ "MCP-1": { x: 500, y: 600 } });
-    expect(await a.store.refresh(a.db)).toBe(false); // and only once
+    expect(a.store.reloads()).toBe(1);
+    await a.store.refresh(a.db);
+    expect(a.store.reloads()).toBe(1); // and only once
     await b.close();
     await a.done();
   });
@@ -1563,6 +1566,72 @@ describe("source references' own file (CTX-13)", () => {
     expect(existsSync(join(dir, ".attraverso", "references.yaml"))).toBe(false);
     await close();
     await rm(dir, { recursive: true, force: true });
+  });
+});
+
+/**
+ * A process on older code must not strip what a newer one wrote (`IMP-22`). Seen 2026-12-04: a viewer host started
+ * before areas had `show_recent` saved the plan and deleted every one, because the loader drops unknown keys so an
+ * older plan always loads, and the export then had nothing to write back.
+ */
+describe("a plan written by a newer attraverso (IMP-22)", () => {
+  /** A plan file, then the same file with keys this code doesn't know, as a newer version would write it. */
+  async function fromTheFuture() {
+    const dir = await mkdtemp(join(tmpdir(), "apm-newer-"));
+    const path = join(dir, "attraverso.yaml");
+    const first = await freshDb();
+    const writer = createStoreFile(path);
+    await writer.open(first.db);
+    const project = await seed(first.db, first.ownerId);
+    await setLayout(first.db, project.id, { "area:MCP": { x: 0, y: 0 } }, ACTOR);
+    await writer.save(first.db);
+    await first.close();
+
+    const raw = parse(await readFile(path, "utf8")) as { projects: Record<string, unknown>[] };
+    raw.projects[0]!.future_field = "kept";
+    (raw.projects[0]!.items as Record<string, unknown>[])[0]!.future_setting = 3;
+    const text = stringify(raw, YAML_FORMAT);
+    await writeFile(path, text);
+
+    const { db, ownerId, close } = await freshDb();
+    const store = createStoreFile(path);
+    await store.open(db);
+    const projectId = one(await listProjects(db, ownerId)).id;
+    return { path, text, db, store, projectId, done: async () => (await close(), rm(dir, { recursive: true, force: true })) };
+  }
+
+  it("refuses to save over it, naming the keys, and leaves the file as it was", async () => {
+    const a = await fromTheFuture();
+    await createItem(a.db, { projectId: a.projectId, area: "MCP", title: "would be saved without the new keys" }, ACTOR);
+    await expect(a.store.save(a.db)).rejects.toThrow(/fields this version of attraverso doesn't know \(projects\.0\.items\.0\.future_setting, projects\.0\.future_field\)/);
+    expect(await readFile(a.path, "utf8")).toBe(a.text);
+    await a.done();
+  });
+
+  it("drops the refused change on the next call, rather than serving what was never saved", async () => {
+    const a = await fromTheFuture();
+    const item = await createItem(a.db, { projectId: a.projectId, area: "MCP", title: "never saved" }, ACTOR);
+    await expect(a.store.save(a.db)).rejects.toThrow(/refusing to save/);
+    expect(await a.store.refresh(a.db)).toBe(true);
+    expect(await a.db.select().from(items).where(eq(items.id, item.id))).toEqual([]);
+    expect(await a.store.refresh(a.db)).toBe(false); // once, not on every call after
+    await a.done();
+  });
+
+  it("still saves a layout change, which rewrites no plan file", async () => {
+    // The old viewer saves its layout whenever its page places an item; that keeps working and costs nothing.
+    const a = await fromTheFuture();
+    await setLayout(a.db, a.projectId, { "area:MCP": { x: 40, y: 50 } }, ACTOR);
+    await a.store.save(a.db);
+    expect(await readFile(a.path, "utf8")).toBe(a.text);
+    await a.done();
+  });
+
+  it("finds a dropped key at any depth, and never counts a record's own keys", () => {
+    const raw = { a: 1, gone: 2, list: [{ keep: 1, extra: 2 }], map: { anything: "x" } };
+    const parsed = { a: 1, list: [{ keep: 1 }], map: { anything: "x" } };
+    expect(droppedKeys(raw, parsed)).toEqual(["gone", "list.0.extra"]);
+    expect(droppedKeys(raw, raw)).toEqual([]);
   });
 });
 

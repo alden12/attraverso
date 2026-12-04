@@ -28,8 +28,9 @@ import {
   mergeLayout,
   mergeReferences,
   parseLayout,
-  parseReferences,
+  parseReferencesReporting,
   parseStore,
+  parseStoreReporting,
   replaceStore,
   splitLayout,
   splitReferences,
@@ -330,7 +331,8 @@ interface SideKind {
   name: string;
   pathFor: (storePath: string) => string;
   guarded: boolean;
-  parse: (text: string) => Record<string, unknown>;
+  /** The file's part, and the keys its schema dropped (`IMP-22`; see `droppedKeys`). */
+  parse: (text: string) => { side: Record<string, unknown>; dropped: string[] };
   stringify: (side: Record<string, unknown>) => string;
   split: (store: Store) => { plan: Store; side: Record<string, unknown> };
   merge: (store: Store, side: Record<string, unknown>) => Store;
@@ -340,7 +342,8 @@ const LAYOUT: SideKind = {
   name: "layout",
   pathFor: layoutPathFor,
   guarded: false,
-  parse: parseLayout,
+  // A position map is records all the way down, so nothing in it can be an unknown key.
+  parse: (text) => ({ side: parseLayout(text), dropped: [] }),
   stringify: (side) => stringifyLayout(side as never),
   split: (store) => {
     const { plan, layouts } = splitLayout(store);
@@ -353,7 +356,7 @@ const REFERENCES: SideKind = {
   name: "references",
   pathFor: referencesPathFor,
   guarded: true,
-  parse: parseReferences,
+  parse: parseReferencesReporting,
   stringify: (side) => stringifyReferences(side as never),
   split: (store) => {
     const { plan, references } = splitReferences(store);
@@ -383,7 +386,10 @@ function splitSides(store: Store): { plan: Store; sides: Map<SideKind, Record<st
  * A side file as read from disk, or null when there is none. Parse failures throw, naming the file: a half-merged
  * layout or references file should fail as loudly as a half-merged plan rather than quietly dropping its part.
  */
-async function readSideFile(kind: SideKind, path: string): Promise<{ side: Record<string, unknown>; hash: string; stamp: string | null } | null> {
+async function readSideFile(
+  kind: SideKind,
+  path: string,
+): Promise<{ side: Record<string, unknown>; dropped: string[]; hash: string; stamp: string | null } | null> {
   let text: string;
   try {
     text = await readFile(path, "utf8");
@@ -391,7 +397,7 @@ async function readSideFile(kind: SideKind, path: string): Promise<{ side: Recor
     return null;
   }
   try {
-    return { side: kind.parse(text), hash: hashOf(text), stamp: await stampOf(path) };
+    return { ...kind.parse(text), hash: hashOf(text), stamp: await stampOf(path) };
   } catch (cause) {
     throw new Error(`${path} is not a ${kind.name} file: ${cause instanceof Error ? cause.message : String(cause)}`);
   }
@@ -531,6 +537,25 @@ interface Tracked {
   ids: Set<string>;
   /** Project keys this file supplied, for routing a measurement to the right month directory. */
   keys: Set<string>;
+  /** Keys the schema dropped from the version last read: written by a newer attraverso, so never written back (`IMP-22`). */
+  dropped: string[];
+  /**
+   * With `dropped`, the hash of what this process would write for the file as it read it: its export always differs
+   * from the file (it lacks the dropped keys), so this is what tells "nothing of mine changed here" from a change.
+   */
+  baseline: string | null;
+  /** A save was refused over `dropped`, so the next refresh rebuilds from the file even though it hasn't moved. */
+  reloadNext: boolean;
+}
+
+/** One side file's place in this process, as `Tracked` is a plan file's: shared by the plans whose data folder holds it. */
+interface SideEntry {
+  kind: SideKind;
+  known: string | null;
+  stamp: string | null;
+  owners: Tracked[];
+  /** As on `Tracked`: keys the schema dropped from the version last read. */
+  dropped: string[];
 }
 
 export function createStoreFile(where: string | string[]): StoreFile {
@@ -540,6 +565,9 @@ export function createStoreFile(where: string | string[]): StoreFile {
     stamp: null,
     ids: new Set(),
     keys: new Set(),
+    dropped: [],
+    baseline: null,
+    reloadNext: false,
   }));
   const primary = files[0];
   // Not reachable through `resolveStorePaths`, which always yields one; a direct caller passing `[]` would
@@ -556,11 +584,11 @@ export function createStoreFile(where: string | string[]): StoreFile {
    * version this process last read or wrote. Keyed by path rather than hung off each plan file, because two plan
    * files can share a data folder (legacy `*.apm.yaml` side by side share `.apm/`) and so share one of each.
    */
-  const sideFiles = new Map<string, { kind: SideKind; known: string | null; stamp: string | null; owners: Tracked[] }>();
+  const sideFiles = new Map<string, SideEntry>();
   for (const kind of SIDE_KINDS) {
     for (const file of files) {
       const path = kind.pathFor(file.path);
-      const entry = sideFiles.get(path) ?? { kind, known: null, stamp: null, owners: [] };
+      const entry = sideFiles.get(path) ?? { kind, known: null, stamp: null, owners: [], dropped: [] };
       entry.owners.push(file);
       sideFiles.set(path, entry);
     }
@@ -578,6 +606,7 @@ export function createStoreFile(where: string | string[]): StoreFile {
       if (read === null) continue; // none yet: whatever the plans carry inline (from before the split) stands
       entry.known = read.hash;
       entry.stamp = read.stamp;
+      entry.dropped = read.dropped;
       for (let index = 0; index < out.length; index++) {
         const one = out[index]!;
         if (entry.owners.includes(one.file)) out[index] = { file: one.file, store: entry.kind.merge(one.store, read.side) };
@@ -627,6 +656,35 @@ export function createStoreFile(where: string | string[]): StoreFile {
    * A queue rather than a lock, because the work is already promise-shaped. Failures do not poison it - the
    * chain continues either way, and each caller still sees its own outcome.
    */
+  /**
+   * The database exported once and partitioned into each file's plan text and side parts, as `save` writes them.
+   * One query, so the files cannot disagree about a project that changed between two reads of the database.
+   */
+  const partition = async (db: Database) => {
+    const { id: ownerId } = await ensureUser(db, LOCAL_IDENTITY);
+    const full = await exportStore(db, ownerId);
+    const claimed = new Set(files.flatMap((file) => [...file.ids]));
+    const sidesOf = new Map<Tracked, Map<SideKind, Record<string, unknown>>>();
+    const plans: { file: Tracked; mine: Store["projects"]; text: string; hash: string }[] = [];
+    for (const file of files) {
+      const mine = full.projects.filter((p) => file.ids.has(p.id) || (file === primary && !claimed.has(p.id)));
+      const { plan, sides } = splitSides({ projects: mine });
+      sidesOf.set(file, sides);
+      const text = stringifyStore(plan);
+      plans.push({ file, mine, text, hash: hashOf(text) });
+    }
+    return { sidesOf, plans };
+  };
+
+  /** Each file's `baseline`, after a load: only for a file that dropped keys, which is rare, so the export is too. */
+  const settleBaselines = async (db: Database): Promise<void> => {
+    if (!files.some((file) => file.dropped.length > 0)) {
+      for (const file of files) file.baseline = null;
+      return;
+    }
+    for (const { file, hash } of (await partition(db)).plans) file.baseline = file.dropped.length > 0 ? hash : null;
+  };
+
   let queue: Promise<unknown> = Promise.resolve();
   let reloads = 0;
   function exclusive<T>(work: () => Promise<T>): Promise<T> {
@@ -662,8 +720,10 @@ export function createStoreFile(where: string | string[]): StoreFile {
           continue;
         }
         const text = await readFile(file.path, "utf8");
-        loaded.push({ file, store: parseStore(text) });
+        const { store, dropped } = parseStoreReporting(text);
+        loaded.push({ file, store });
         file.known = hashOf(text);
+        file.dropped = dropped;
       }
       assertDistinctProjects(loaded.map(({ file, store }) => ({ path: file.path, store })));
 
@@ -685,6 +745,7 @@ export function createStoreFile(where: string | string[]): StoreFile {
       // After the plan, always: a measurement names its subject by item ref, so the items have to be there
       // for it to resolve (METRIC-2).
       await loadAllMeasurements(db);
+      await settleBaselines(db);
       return { created };
     },
 
@@ -704,17 +765,17 @@ export function createStoreFile(where: string | string[]): StoreFile {
     },
 
     refresh: (db) => exclusive(async () => {
-      const fresh = new Map<Tracked, { store: Store; hash: string; stamp: string }>();
+      const fresh = new Map<Tracked, { store: Store; dropped: string[]; hash: string; stamp: string }>();
       for (const file of files) {
         const current = await stampOf(file.path);
         // Untouched, or gone. A missing file is deliberately **not** a reload: there is nothing to load, and
         // emptying the plan because someone checked out a branch that predates it would be the worst available
         // reading of "the file changed". `save` still refuses, so nothing is written over whatever did that.
-        if (current === null || current === file.stamp) continue;
+        if (current === null || (current === file.stamp && !file.reloadNext)) continue;
 
         const text = await readFile(file.path, "utf8");
         const hash = hashOf(text);
-        if (hash === file.known) {
+        if (hash === file.known && !file.reloadNext) {
           file.stamp = current; // our own write seen again, or a touch that changed no bytes
           continue;
         }
@@ -722,15 +783,22 @@ export function createStoreFile(where: string | string[]): StoreFile {
         // half-written or badly-merged file must leave the loaded plan intact, and must keep failing on every
         // call rather than once. A server serving a plan it can no longer re-read should say so every time it
         // is asked.
-        fresh.set(file, { store: parseStore(text), hash, stamp: current });
+        fresh.set(file, { ...parseStoreReporting(text), hash, stamp: current });
       }
       // The side files by the same test, so a pull that moved only the map, or only a source, still reloads it.
+      // A layout-only change reloads without saying so (`IMP-22`): nothing an agent reads is drawn from it, and the
+      // viewer saves the layout every time its page places a new item, so announcing it told every agent with a
+      // viewer open that the plan had changed under it, after nearly every create_item.
       let sideMoved = false;
+      let guardedMoved = false;
       for (const [path, entry] of sideFiles) {
         const current = await stampOf(path);
         if (current === null || current === entry.stamp) continue;
         if ((await hashOnDisk(path)) === entry.known) entry.stamp = current;
-        else sideMoved = true;
+        else {
+          sideMoved = true;
+          if (entry.kind.guarded) guardedMoved = true;
+        }
       }
       if (fresh.size === 0 && !sideMoved) return false;
 
@@ -760,13 +828,16 @@ export function createStoreFile(where: string | string[]): StoreFile {
         if (moved !== undefined) {
           file.known = moved.hash;
           file.stamp = moved.stamp;
+          file.dropped = moved.dropped;
+          file.reloadNext = false;
         }
       }
       // `clearAll` truncates every table, measurements included, so a reload has to bring them back or a
       // branch switch would silently empty a year of readings that no plan file ever held.
       await loadAllMeasurements(db);
+      await settleBaselines(db);
       reloads += 1;
-      return true;
+      return fresh.size > 0 || guardedMoved;
     }),
 
     save: (db) => exclusive(async () => {
@@ -793,50 +864,66 @@ export function createStoreFile(where: string | string[]): StoreFile {
         if (current !== entry.known) refuse(path, current === null);
       }
 
-      // Exported once and partitioned, rather than exported per file: one query, and the files cannot
-      // disagree about a project that changed between two reads of the database.
-      const { id: ownerId } = await ensureUser(db, LOCAL_IDENTITY);
-      const full = await exportStore(db, ownerId);
-      const claimed = new Set(files.flatMap((file) => [...file.ids]));
-      const sidesOf = new Map<Tracked, Map<SideKind, Record<string, unknown>>>();
-      const plans: { file: Tracked; mine: Store["projects"]; text: string; hash: string }[] = [];
-      for (const file of files) {
-        const mine = full.projects.filter((p) => file.ids.has(p.id) || (file === primary && !claimed.has(p.id)));
-        const { plan, sides } = splitSides({ projects: mine });
-        sidesOf.set(file, sides);
-        const text = stringifyStore(plan);
-        plans.push({ file, mine, text, hash: hashOf(text) });
+      const { sidesOf, plans } = await partition(db);
+      // A file is unchanged when its export is what was last read or written, or, for one that dropped keys, what
+      // this process would have written for it as read (`baseline`).
+      const unchanged = ({ file, hash }: { file: Tracked; hash: string }) => hash === file.known || (file.baseline !== null && hash === file.baseline);
+
+      // Each side file by the same skip-if-unchanged rule as the plans. Worked out before anything is written, so
+      // the refusal below can stop the whole save.
+      const sideWrites: { path: string; entry: SideEntry; text: string; hash: string }[] = [];
+      for (const [path, entry] of sideFiles) {
+        const side: Record<string, unknown> = Object.assign({}, ...entry.owners.map((owner) => sidesOf.get(owner)?.get(entry.kind) ?? {}));
+        // Nothing to hold and no file yet: a store that has never been drawn, or never sourced, gets no empty file.
+        if (entry.kind.empty(side) && entry.known === null) continue;
+        const text = entry.kind.stringify(side);
+        const hash = hashOf(text);
+        if (hash !== entry.known) sideWrites.push({ path, entry, text, hash });
       }
 
-      // Each side file by the same skip-if-unchanged rule as the plans, the references before the plans (so a save
-      // cut short between them loses nothing; see `SIDE_KINDS`) and the layout after.
-      const writeSides = async (kinds: readonly SideKind[]) => {
-        for (const [path, entry] of sideFiles) {
-          if (!kinds.includes(entry.kind)) continue;
-          const side: Record<string, unknown> = Object.assign({}, ...entry.owners.map((owner) => sidesOf.get(owner)?.get(entry.kind) ?? {}));
-          // Nothing to hold and no file yet: a store that has never been drawn, or never sourced, gets no empty file.
-          if (entry.kind.empty(side) && entry.known === null) continue;
-          const text = entry.kind.stringify(side);
-          const hash = hashOf(text);
-          if (hash === entry.known) continue;
+      // A file this process read with keys it doesn't know was written by a newer attraverso (`IMP-22`): rewriting it
+      // would delete them, so the save is refused, and only when this process changed something in that file. An
+      // old viewer saving its layout changes no plan file, so it keeps working. The next refresh rebuilds from the
+      // files, so the refused change is dropped rather than left in memory, served but never saved.
+      const stripping = [
+        ...plans.filter((plan) => plan.file.dropped.length > 0 && !unchanged(plan)).map(({ file }) => ({ path: file.path, dropped: file.dropped })),
+        ...sideWrites.filter(({ entry }) => entry.kind.guarded && entry.dropped.length > 0).map(({ path, entry }) => ({ path, dropped: entry.dropped })),
+      ];
+      if (stripping.length > 0) {
+        for (const file of files) file.reloadNext = true;
+        const { path, dropped } = stripping[0]!;
+        throw new Error(
+          `refusing to save: ${path} has fields this version of attraverso doesn't know (${dropped.join(", ")}), so a ` +
+            "newer version wrote it, and saving would delete them. Restart this server (reconnect it, or restart the " +
+            "viewer) so it runs the newer code. This change was applied in memory but NOT saved, and the next call " +
+            "reloads the file, which discards it.",
+        );
+      }
+
+      // The references before the plans (so a save cut short between them loses nothing; see `SIDE_KINDS`) and the
+      // layout after.
+      const writeSides = async (kind: SideKind) => {
+        for (const { path, entry, text, hash } of sideWrites) {
+          if (entry.kind !== kind) continue;
           await writeAtomic(path, text);
           entry.known = hash;
           entry.stamp = await stampOf(path);
         }
       };
-      await writeSides([REFERENCES]);
-      for (const { file, mine, text, hash } of plans) {
+      await writeSides(REFERENCES);
+      for (const plan of plans) {
+        const { file, mine, text, hash } = plan;
         // Nothing of this file's changed, so it is not rewritten at all. That is what keeps a mutation to one
         // half of a split plan out of the other half's git history, and it is why `persist()` can stay
         // argumentless: the files work out for themselves which of them a change belonged to. A layout or a
         // references-only change lands here too, and changes nothing in the plan file, which is the point of the
         // split (`VIEW-23.2`, `CTX-13`).
-        if (hash === file.known) continue;
+        if (unchanged(plan)) continue;
         await writeAtomic(file.path, text);
         claim(file, { projects: mine });
         await remember(file, hash);
       }
-      await writeSides([LAYOUT]);
+      await writeSides(LAYOUT);
     }),
   };
 }
