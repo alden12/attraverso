@@ -10,9 +10,13 @@
  * **Where each kind goes is the prompt's whole job**, because the cheap path gets over-used (`CTX-2`): without
  * destinations, everything would land in one place. So the checklist names one per kind, and says skipping is fine.
  *
+ * **A LOG item's refs go in its comments**, not its body: they link the same way (an item's mentions are read from
+ * its comments too), and are as many as a topic needs, where refs in a body its area caps would be limited by the cap.
+ * The cap itself is the project owner's to set (`set_area`), not the checklist's.
+ *
  * **LOG items are one per topic and added to** by later compactions of the same session (a comment with the new
- * refs), so the hook finds the ones this session already wrote, from its transcript, and lists them. The summary may name them too, but a
- * summary is a model's choice of what to keep, and the transcript is the record.
+ * refs), so the hook finds the ones this session already wrote, from its transcript, and lists them. The summary may
+ * name them too, but a summary is a model's choice of what to keep, and the transcript is the record.
  *
  * Nothing here may fail the hook: a transcript that can't be read just means no list.
  */
@@ -25,13 +29,6 @@ export interface LogItem {
   ref: string;
   title: string;
 }
-
-/**
- * The longest body a LOG item should have: one sentence on its topic, and no room for an account of the session. Its
- * refs go in comments instead, which link the same way (an item's mentions are read from its comments too) and are
- * as many as a topic needs, where refs in a capped body would be limited by the cap.
- */
-export const LOG_MAX_BODY = 200;
 
 /**
  * The LOG items created in a transcript, in the order they were created. A `create_item` call (from any server name
@@ -99,7 +96,7 @@ export function checklist(earlier: LogItem[]): string {
    - a dead end (what was tried, and why it didn't work): add_comment on the item it was for.
    - a how-to, or how a part of the system works: an item with status \`context\`. search_plan first, and edit the one that exists rather than adding a second.
    - something the person decided or asked for, in their words: a \`user\` source (edit_item's \`sources\`) on the claim it shaped, quoting them.
-2. Then one LOG item per topic this session worked on, in that topic's project: create_item with area "LOG", status "done", a title of a few words naming the topic, and a body of one short sentence on what the topic is, within the LOG area's body limit. Then add_comment on it listing the refs of the items it filed into or relied on, and nothing else (\`key:REF\` for another project's). Those refs are its links: each of those items will list this LOG item among its links. On a LOG item written earlier, add a comment with only the new refs. No account of what happened, in the body or a comment: that is on the items now. If the project's LOG area has no body limit yet (list_areas shows it), set one first: set_area with key "LOG", name "Log", max_body ${LOG_MAX_BODY}.
+2. Then one LOG item per topic this session worked on, in that topic's project: create_item with area "LOG", status "done", a title of a few words naming the topic, and a body of one short sentence on what the topic is, within the LOG area's body limit. Then add_comment on it listing the refs of the items it filed into or relied on, and nothing else (\`key:REF\` for another project's). Those refs are its links: each of those items will list this LOG item among its links. On a LOG item written earlier, add a comment with only the new refs. No account of what happened, in the body or a comment: that is on the items now.
 
 ${written}
 `;
