@@ -91,7 +91,9 @@ test.describe("the served store", () => {
     await closeSettings(page);
     // Two projects are served, so the switcher is present and offers both (VIEW-4).
     await expect(page.locator(".project-fab")).toBeVisible();
-    await expect(page.locator(".project-fab option")).toHaveCount(2);
+    await page.locator(".project-fab").click();
+    await expect(page.locator(".project-menu__project")).toHaveCount(2);
+    await page.keyboard.press("Escape");
 
     // This plan's own areas only: a foreign-project box is the same frame and would otherwise inflate the
     // count by one per project pointed at (`PROJ-11`).
@@ -564,12 +566,16 @@ test.describe("several projects in one store", () => {
     await expect(page.locator(".item-node").first()).toBeVisible();
     // On a wide screen, floating at the canvas's top left (VIEW-73).
     await expect(page.locator(".project-fab")).toBeVisible();
-    await expect(page.locator(".project-fab option")).toHaveCount(2);
+    await page.locator(".project-fab").click();
+    await expect(page.locator(".project-menu__project")).toHaveCount(2);
+    await page.keyboard.press("Escape");
   });
 
   test("switches project from the toolbar, and the URL follows so the link can be shared", async ({ page }) => {
     await page.goto("/");
-    await page.selectOption(".project-fab select", "spanish");
+    // The wide screen's menu of our own (VIEW-63.2), which also ticks nested plans onto the graph.
+    await page.locator(".project-fab").click();
+    await page.locator(".project-menu__project", { hasText: "Spanish" }).click();
 
     expect(page.url()).toContain("#spanish");
     await expect(page.locator(".item-node", { hasText: "GRAM-1" })).toBeVisible();

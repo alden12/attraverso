@@ -145,10 +145,116 @@ function usePreference<T extends string>(key: string, fallback: T, allowed: read
   return [value, set];
 }
 
+/**
+ * Which nested plans are drawn on the graph (`VIEW-63.2`), by key, kept per browser like the other preferences. None
+ * by default: every nested plan's cards are DOM nodes of their own, and three plans already made the graph sluggish
+ * (`VIEW-78`), so a nested plan shows only when it's ticked in the project menu.
+ */
+function useShownNested(): [Set<string>, (key: string, shown: boolean) => void] {
+  const KEY = "attraverso:nested-shown";
+  const [shown, setShown] = useState<Set<string>>(() => {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+      return new Set(Array.isArray(stored) ? stored.filter((key): key is string => typeof key === "string") : []);
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = useCallback((key: string, on: boolean) => {
+    setShown((current) => {
+      const next = new Set(current);
+      if (on) next.add(key);
+      else next.delete(key);
+      try {
+        localStorage.setItem(KEY, JSON.stringify([...next]));
+      } catch {
+        // unavailable storage: the choice still holds until the next remount
+      }
+      return next;
+    });
+  }, []);
+  return [shown, toggle];
+}
+
 /** A planned date (`CAL-1`) as a reader says it, "Mon 2 Nov 2026". Formatted in UTC because the date is a day,
  *  not an instant: in local time, midnight UTC is still the previous evening for anyone west of Greenwich. */
 const fmtDay = (day: string): string =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/**
+ * The wide screen's project menu (`VIEW-63.2`): switch project, and tick which nested plans the graph draws. Closes on
+ * a pick, a click outside or Escape. A nested plan's checkbox is enabled only while its parent is drawn, since its box
+ * sits inside the parent's.
+ */
+function ProjectMenu(props: {
+  label: string;
+  current: string | null;
+  projects: { key: string; name: string }[];
+  nested: { key: string; name: string; depth: number; parent: string }[];
+  drawn: Set<string>;
+  shown: Set<string>;
+  onSwitch: (key: string) => void;
+  onShow: (key: string, shown: boolean) => void;
+}) {
+  const { label, current, projects, nested, drawn, shown, onSwitch, onShow } = props;
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (root.current !== null && !root.current.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+  const more = nested.filter((plan) => drawn.has(plan.key)).length;
+  return (
+    <div className="project-menu" ref={root}>
+      <button type="button" className="next-fab project-fab" aria-haspopup="true" aria-expanded={open} title="Switch project, or show the plans nested in this one" onClick={() => setOpen(!open)}>
+        <span className="next-fab__label">{label}</span>
+        {more > 0 && <span className="project-fab__more" title={`${more} nested plan${more === 1 ? "" : "s"} drawn on the graph`}>+{more}</span>}
+        <CaretIcon />
+      </button>
+      {open && (
+        <div className="project-menu__panel">
+          <div className="project-menu__label">Projects</div>
+          {projects.map((candidate) => (
+            <button
+              type="button"
+              key={candidate.key}
+              className="project-menu__project"
+              aria-current={candidate.key === current}
+              onClick={() => {
+                setOpen(false);
+                if (candidate.key !== current) onSwitch(candidate.key);
+              }}
+            >
+              {candidate.name}
+            </button>
+          ))}
+          {nested.length > 0 && (
+            <>
+              <div className="project-menu__label">Show on this graph</div>
+              {nested.map((plan) => (
+                <label key={plan.key} className="project-menu__nested" style={{ paddingLeft: 12 + plan.depth * 16 }} data-disabled={plan.depth > 0 && !drawn.has(plan.parent)}>
+                  <input type="checkbox" checked={shown.has(plan.key)} disabled={plan.depth > 0 && !drawn.has(plan.parent)} onChange={(event) => onShow(plan.key, event.target.checked)} />
+                  {plan.name}
+                </label>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function App({ plan, selection, focus, reload }: { plan: Plan; selection: Selection; focus: string | null; reload: () => void }) {
   const project = selection.project;
@@ -414,12 +520,13 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   const hiddenIds = useMemo(() => filteredOut(items, hiddenAreas, hiddenStatuses), [items, hiddenAreas, hiddenStatuses]);
 
   // The plans nested below this one (`VIEW-63.2`), each drawn as a box holding its own graph, laid out from its own
-  // plan's layout memory. The status filter reaches into them, so done work stays hidden there too; the area filter
-  // is this plan's areas, which a nested plan doesn't share.
+  // plan's layout memory, when ticked in the project menu. The status filter reaches into them, so done work stays
+  // hidden there too; the area filter is this plan's areas, which a nested plan doesn't share.
+  const [shownNested, showNested] = useShownNested();
   const nestedPlans = useMemo(() => {
     const below = (key: string, seen: Set<string>): NestedPlan[] =>
       plan.projects
-        .filter((p) => p.nestedIn === key && !seen.has(p.key))
+        .filter((p) => p.nestedIn === key && !seen.has(p.key) && shownNested.has(p.key))
         .map((p) => {
           const own = areasOf(p.items);
           return {
@@ -434,7 +541,28 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
           };
         });
     return project === null ? [] : below(project.key, new Set([project.key]));
-  }, [plan.projects, project, hiddenStatuses]);
+  }, [plan.projects, project, hiddenStatuses, shownNested]);
+
+  // Every plan nested below this one, however deep, for the project menu's checkboxes: a deeper one is listed under
+  // its parent, and can be ticked only while that parent is shown, since its box sits inside the parent's.
+  const nestedBelow = useMemo(() => {
+    const out: { key: string; name: string; depth: number; parent: string }[] = [];
+    const walk = (key: string, depth: number, seen: Set<string>): void => {
+      for (const p of plan.projects) {
+        if (p.nestedIn !== key || seen.has(p.key)) continue;
+        out.push({ key: p.key, name: p.name, depth, parent: key });
+        walk(p.key, depth + 1, new Set([...seen, p.key]));
+      }
+    };
+    if (project !== null) walk(project.key, 0, new Set([project.key]));
+    return out;
+  }, [plan.projects, project]);
+  const nestedDrawn = useMemo(() => {
+    const drawn = new Set<string>();
+    const walk = (list: NestedPlan[]): void => list.forEach((p) => (drawn.add(p.key), walk(p.nested)));
+    walk(nestedPlans);
+    return drawn;
+  }, [nestedPlans]);
 
   // For each visible ticket, the filtered-out tickets it links to. Hovering it previews those as translucent
   // ghosts (the ghost effect below), so you can inspect a connection the current filters would otherwise hide.
@@ -1113,32 +1241,29 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
             <span className="toolbtn__sub">search</span>
           </button>
   );
-  const projectOptions = (
-    <>
-      {project === null && <option value="">choose a project</option>}
-      {plan.projects.map((candidate) => (
-        <option key={candidate.key} value={candidate.key}>
-          {candidate.name}
-        </option>
-      ))}
-    </>
-  );
   // Writing the hash is the navigation: `hashchange` re-runs the selection in `main.tsx`.
   const switchProject = (key: string) => {
     window.location.hash = key;
   };
+  // On a wide screen the switcher is a menu of our own rather than the browser's list (a phone keeps that, for its own
+  // picker and the screen reader), because it holds more than a choice of one: the projects to switch to, and below
+  // them, checkboxes for the plans nested in this one to draw on its graph (`VIEW-63.2`). The pill says how many are
+  // drawn ("+1"), so what the graph is showing is clear with the menu closed.
   const projectFab =
     !narrow &&
     (plan.projects.length <= 1 ? (
       <span className="next-fab project-fab">{project?.name ?? "no project"}</span>
     ) : (
-      <label className="next-fab project-fab" title="Switch project">
-        <span className="next-fab__label">{project?.name ?? "choose a project"}</span>
-        <CaretIcon />
-        <select className="picker__native" aria-label="Project" value={project?.key ?? ""} onChange={(event) => switchProject(event.target.value)}>
-          {projectOptions}
-        </select>
-      </label>
+      <ProjectMenu
+        label={project?.name ?? "choose a project"}
+        current={project?.key ?? null}
+        projects={plan.projects.map((candidate) => ({ key: candidate.key, name: candidate.name }))}
+        nested={nestedBelow}
+        drawn={nestedDrawn}
+        shown={shownNested}
+        onSwitch={switchProject}
+        onShow={showNested}
+      />
     ));
 
   return (
