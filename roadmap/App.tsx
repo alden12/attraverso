@@ -146,6 +146,15 @@ function usePreference<T extends string>(key: string, fallback: T, allowed: read
 }
 
 /**
+ * The zoom below which a nested plan's cards aren't drawn at all (`VIEW-63.2`), only its areas' overviews: by then the
+ * cards have mostly faded (`ZoomFade`), and every card is a DOM node, so this is the cheap answer to a graph of several
+ * plans being sluggish until there are proper levels of detail (`VIEW-78`).
+ */
+const NESTED_CARDS_FROM_ZOOM = 0.2;
+/** A nested plan's card, which is what goes when zoomed far out. */
+const isNestedCard = (node: RoadmapNode): boolean => node.id.startsWith("elsewhere:") && (node.type === "item" || node.type === "ticket");
+
+/**
  * Which nested plans are drawn on the graph (`VIEW-63.2`), by key, kept per browser like the other preferences. None
  * by default: every nested plan's cards are DOM nodes of their own, and three plans already made the graph sluggish
  * (`VIEW-78`), so a nested plan shows only when it's ticked in the project menu.
@@ -440,6 +449,13 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // A line clicked, kept lit until the canvas or another line is clicked, so where it goes can be followed without
   // holding the pointer on it.
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  // Zoomed out past where nested cards are drawn (`NESTED_CARDS_FROM_ZOOM`). State, so the nodes and lines change once
+  // as the zoom crosses it rather than every frame; the ref, so a layout rebuilt while far out stays far out.
+  const [far, setFar] = useState(false);
+  const farRef = useRef(false);
+  farRef.current = far;
+  // Each nested card's own hidden flag from the last layout (the filters'), to restore when zooming back in.
+  const nestedHidden = useRef(new Map<string, boolean>());
   const [layoutNonce, setLayoutNonce] = useState(0); // bump to force a fresh auto-layout (e.g. after reset)
   // Which detail-pane sections are collapsed. Held here rather than in each section, so the choice survives
   // the pane unmounting - which happens on every item click. Images and comments start folded: they sit below
@@ -780,9 +796,11 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     // React Flow's own selection survives the rebuild: it is what shows an area's resize handles, and the click that
     // opens an area in the pane (VIEW-49) also clears the selected item, which rebuilds the nodes - so without this
     // the handles flashed and vanished whenever an item had been selected first.
+    nestedHidden.current = new Map(drawn.filter(isNestedCard).map((node) => [node.id, node.hidden === true]));
     setNodes((current) => {
       const picked = new Set(current.filter((node) => node.selected === true).map((node) => node.id));
       return drawn.map((node) => {
+        if (farRef.current && isNestedCard(node)) node = { ...node, hidden: true };
         // An overview takes its area's hand-set size, so it keeps covering the frame after a resize.
         const resized = resizedSizes.current[node.type === "overview" ? `area:${(node.data as { area: string }).area}` : node.id];
         let sized: RoadmapNode = resized ? { ...node, style: { ...node.style, width: resized.width, height: resized.height } } : node;
@@ -798,6 +816,11 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     // layoutNonce forces a re-run after a reset or a drop (the memory ref changed, which React cannot see).
   }, [items, areas, colours, colourMode, selectedId, hiddenIds, collapsedAreas, layoutNonce, remember, setNodes, project?.areaInfo, nestedPlans]);
 
+  // Crossing the zoom where nested cards go: only their hidden flags change, never the layout.
+  useEffect(() => {
+    setNodes((current) => current.map((node) => (isNestedCard(node) ? { ...node, hidden: far || (nestedHidden.current.get(node.id) ?? false) } : node)));
+  }, [far, setNodes]);
+
   // Edges are their own layer: hover and selection restyle them here without touching the node layout above.
   useEffect(() => {
     const edges = endOnBoxes(
@@ -807,6 +830,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
       ],
       nestedPlans,
       hiddenIds,
+      far,
     );
     // The hovered and the clicked line lit here, after every line has its final id, rather than inside `buildEdges`:
     // a line into a nested plan's box is renamed on the way (`@box`), and one inside the box is scoped, so the ids
@@ -820,7 +844,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
         return { ...edge, hidden: false, animated: clicked || edge.animated, style: { ...edge.style, strokeWidth: 2.5, opacity: 1, stroke: clicked ? "#e2e8f0" : resting ? "#cbd5e1" : edge.style!.stroke } };
       }),
     );
-  }, [items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, selectedEdgeId, hiddenIds, collapsedAreas, showMentions, setEdges, nestedPlans, project]);
+  }, [items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, selectedEdgeId, hiddenIds, collapsedAreas, showMentions, setEdges, nestedPlans, project, far]);
 
   // Ghost preview: while a ticket with filtered-out links is hovered, un-hide those neighbours as translucent
   // ghosts (and restore them on leave). A targeted patch of just those nodes - not a rebuild - so the rest of
@@ -1615,7 +1639,9 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 onInit={(instance) => {
                   flow.current = instance;
                   setFlowReady(true);
+                  setFar(instance.getZoom() < NESTED_CARDS_FROM_ZOOM);
                 }}
+                onMove={(_event, viewport) => setFar(viewport.zoom < NESTED_CARDS_FROM_ZOOM)}
                 onNodeClick={onNodeClick}
                 onNodeDoubleClick={onNodeDoubleClick}
                 zoomOnDoubleClick={false}
