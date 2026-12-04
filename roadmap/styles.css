@@ -1686,8 +1686,9 @@ a.toolbtn {
   white-space: nowrap;
   font-weight: 700;
   /* About 22px on screen however far out the graph is, from 20px at full size; but never wider than its box, where it
-     shrinks instead (about 0.6em a character, as an area's overview name is sized). */
-  font-size: min(max(20px, calc(22px / var(--zoom, 1))), calc(140cqw / var(--length, 12)));
+     shrinks instead (about 0.6em a character, as an area's overview name is sized), and at most 1.5 times an area
+     overview's largest name (110px in AreaOverviewNode), so it leads its areas without shouting over them. */
+  font-size: min(max(20px, calc(22px / var(--zoom, 1))), calc(140cqw / var(--length, 12)), 165px);
   pointer-events: none;
   padding: 0.1em 0.4em;
   border-radius: 6px;
