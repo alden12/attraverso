@@ -1,0 +1,59 @@
+/**
+ * `attraverso install-hooks`: add the after-compaction hook (`attraverso compacted`) to a project's Claude Code
+ * settings, so a session there files what it learned each time it compacts (`CTX-18.3`).
+ *
+ * The project's `.claude/settings.json`, not the user's: the checklist tells a session to use the attraverso tools,
+ * which only a project with a plan has. **Merged, never overwritten**: the file holds the project's other settings and
+ * hooks. An attraverso hook already there that differs (another command, someone's edit) is refused without `--force`,
+ * as the reviewer's `install-skill` refuses, since telling an older install from a deliberate change would be a guess.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+/** What a project's hook runs: its own install when it has one, which `npx` finds before fetching. */
+export const HOOK_COMMAND = "npx -y attraverso compacted";
+
+type Hook = { type?: string; command?: string };
+type Matcher = { matcher?: string; hooks?: Hook[] };
+type Settings = { hooks?: Record<string, Matcher[] | undefined> } & Record<string, unknown>;
+
+/** Whether a hook is this one, in any install (`npx`, a local bin, or this repo's server from source). */
+const isOurs = (hook: Hook): boolean => typeof hook.command === "string" && /\bcompacted\b/.test(hook.command) && /attraverso|server\.ts/.test(hook.command);
+
+/**
+ * Adds the hook to the settings file at `path`, or says why not. `unchanged` when the same hook is there already;
+ * `refused` when a different attraverso hook is there and `force` is off; `written` otherwise, with the file's other
+ * settings and hooks kept as they were.
+ */
+export function installHook(path: string, command: string, force: boolean): "written" | "unchanged" | "refused" {
+  const settings: Settings = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Settings) : {};
+  const starts = settings.hooks?.SessionStart ?? [];
+  const ours = starts.flatMap((matcher) => (matcher.hooks ?? []).filter(isOurs).map((hook) => ({ matcher, hook })));
+  if (ours.length === 1 && ours[0]!.matcher.matcher === "compact" && ours[0]!.hook.command === command) return "unchanged";
+  if (ours.length > 0 && !force) return "refused";
+
+  // Ours removed wherever it was, then added once under `compact`; a matcher left with no hooks goes too.
+  const kept = starts
+    .map((matcher) => ({ ...matcher, hooks: (matcher.hooks ?? []).filter((hook) => !isOurs(hook)) }))
+    .filter((matcher) => matcher.hooks.length > 0);
+  const next: Settings = { ...settings, hooks: { ...settings.hooks, SessionStart: [...kept, { matcher: "compact", hooks: [{ type: "command", command }] }] } };
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`);
+  return "written";
+}
+
+/** The command line: `attraverso install-hooks [--force]`, from the project's root. */
+export function runInstallHooks(args: string[]): void {
+  const path = join(process.cwd(), ".claude", "settings.json");
+  const outcome = installHook(path, HOOK_COMMAND, args.includes("--force"));
+  if (outcome === "refused") {
+    process.stderr.write(`${path} already has a different attraverso compaction hook: rerun with --force to replace it\n`);
+    process.exitCode = 1;
+    return;
+  }
+  process.stdout.write(
+    outcome === "unchanged"
+      ? `${path} already has the compaction hook\n`
+      : `compaction hook added to ${path}: after each compaction, a session here gets a checklist for filing what it learned\n`,
+  );
+}

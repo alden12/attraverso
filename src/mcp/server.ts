@@ -15,6 +15,8 @@ import { databaseBacked, fileBacked } from "./runtime";
 import { INSTRUCTIONS, registerTools } from "./tools";
 import { createViewerHost } from "./viewer";
 import { runViewer } from "./viewerCommand";
+import { runCompacted } from "./compacted";
+import { runInstallHooks } from "./installHooks";
 
 async function main(): Promise<void> {
   const url = process.env.APM_DATABASE_URL;
@@ -41,9 +43,26 @@ async function main(): Promise<void> {
 
 // `attraverso viewer` (VIEW-47) serves the graph from a terminal instead; with no subcommand this is the stdio
 // server Claude launches, as it always was. Only the first argument is a subcommand: `--store` and the rest are
-// read by whichever mode runs.
-const viewer = process.argv[2] === "viewer";
-const run = viewer ? () => runViewer(process.argv.slice(3)) : main;
+// read by whichever mode runs. `compacted` and `install-hooks` are the after-compaction hook and its installer
+// (CTX-18.3).
+const subcommand = process.argv[2];
+const viewer = subcommand === "viewer";
+const run =
+  subcommand === "compacted"
+    ? async () => runCompacted(await readStdin())
+    : subcommand === "install-hooks"
+      ? async () => runInstallHooks(process.argv.slice(3))
+      : viewer
+        ? () => runViewer(process.argv.slice(3))
+        : main;
+
+/** All of stdin, for the hook, which Claude Code hands the session as JSON; empty at a terminal. */
+async function readStdin(): Promise<string> {
+  if (process.stdin.isTTY) return "";
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
 
 run().catch((error) => {
   // A person at a terminal gets the reason, not a stack: in viewer mode the likely failure is no plan here, which

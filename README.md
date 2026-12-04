@@ -47,6 +47,14 @@ And see the plan:
 npx attraverso viewer --open
 ```
 
+Optionally, so a long session keeps what it learned (alpha):
+
+```bash
+npx attraverso install-hooks
+# adds a hook to .claude/settings.json: after each compaction, the session files what it
+# learned into the plan (comments, context items) and leaves LOG items linking to them
+```
+
 | | | |
 | :-: | :-: | :-: |
 | <img src="docs/screenshots/desktop-board.jpg" alt="The board: status columns, area lanes, the agreed order first" width="340"> | <img src="docs/screenshots/desktop-calendar.jpg" alt="The calendar: items on their planned days, or when they were filed or last changed" width="340"> | <img src="docs/screenshots/mobile-graph.jpg" alt="The graph on a phone, with the views in a bar along the bottom" width="150"> |
