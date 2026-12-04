@@ -29,6 +29,8 @@ export interface StoreFeed {
   uploadsDisabled: string | null;
   /** Each project's plan file, relative to its repo (`VIEW-48`), by key. Absent where there are no files. */
   files?: Record<string, string>;
+  /** Each nested project's parent, by key (`VIEW-63.2`), from where their plan files sit. Absent where there are no files. */
+  nesting?: Record<string, string>;
 }
 
 /** Assemble the feed. `store` is passed in already projected, because the two callers reach `asPlan` by
@@ -36,7 +38,7 @@ export interface StoreFeed {
 export async function storeFeed(
   db: Database,
   ownerId: string,
-  parts: { store: Store; path: string | null; uploadsDisabled: string | null; files?: Record<string, string> },
+  parts: { store: Store; path: string | null; uploadsDisabled: string | null; files?: Record<string, string>; nesting?: Record<string, string> },
 ): Promise<StoreFeed> {
   return { ...parts, metrics: await metricsForFeed(db, ownerId) };
 }

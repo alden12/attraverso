@@ -55,7 +55,7 @@ export async function fileBacked(resolved: ResolvedStores = resolveStores(storeA
     db,
     access: accessTo(store, db),
     // Media resolves against the primary store, which is also where a project created at runtime lands.
-    sources: { ...fileSources(store.path), fileOf: (key) => displayPath(store.fileOf(key)) },
+    sources: { ...fileSources(store.path), fileOf: (key) => displayPath(store.fileOf(key)), pathOf: (key) => store.fileOf(key) },
     describe:
       `store: ${store.paths.join(", ")}${created ? ", created" : ""}${legacyNote(store.paths)}` +
       // Said, so a plan missing from a big org folder is visible before anyone goes looking (`IMP-21`).

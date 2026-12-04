@@ -44,6 +44,8 @@ export function ZoomFade() {
     const cards = 1 - (1 - CARDS_FLOOR) * ramp(zoom, FADE_BANDS.cardsFrom, FADE_BANDS.cardsTo);
     canvas.style.setProperty("--cards", cards.toFixed(3));
     canvas.style.setProperty("--overview", ramp(zoom, FADE_BANDS.overviewFrom, FADE_BANDS.overviewTo).toFixed(3));
+    // The zoom itself, for a label that keeps its size on screen (a nested plan's name, `VIEW-63.2`).
+    canvas.style.setProperty("--zoom", zoom.toFixed(3));
     // Far once the cards are mostly faded, measured on the ramp now that they never reach 0.
     canvas.dataset.far = String(ramp(zoom, FADE_BANDS.cardsFrom, FADE_BANDS.cardsTo) > 0.5);
   }, [zoom, canvas]);

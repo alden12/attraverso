@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { existsSync, readFileSync } from "node:fs";
 import { asPlan, displayPath, mergeLayout, mergeReferences, parseLayout, parseReferences, resolveStorePaths, type Store } from "../src/serialise/store";
+import { nestingOf } from "../src/serialise/nesting";
 import { layoutPathFor, referencesPathFor } from "../src/serialise/paths";
 import type { Database } from "../src/db/client";
 import { summariseFromFiles } from "../src/serialise/measurements";
@@ -161,7 +162,8 @@ function servePlan(): Plugin {
           );
           // Each project's own plan file, relative to its repo (VIEW-48), the same as the real hosts send.
           const files = Object.fromEntries(loaded.flatMap(({ path, store: one }) => (one.projects ?? []).map((project) => [project.key, displayPath(path)])));
-          response.end(JSON.stringify({ path: described, store, metrics, files }));
+          const nesting = nestingOf(loaded.flatMap(({ path, store: one }) => (one.projects ?? []).map((project) => [project.key, path] as const)));
+          response.end(JSON.stringify({ path: described, store, metrics, files, nesting }));
         } catch (error) {
           // Report it as data rather than crashing the request: a missing store is the ordinary first-run
           // state, and the viewer turns this message into something the user can act on.

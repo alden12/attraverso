@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoadmapItem } from "../scripts/tickets";
-import { areaColours, buildEdges, buildGraph, filteredOut, memoryOf, titleLines, type LayoutMemory } from "./graph";
+import { areaColours, buildEdges, buildGraph, filteredOut, memoryOf, nestedEdges, titleLines, type LayoutMemory, type NestedPlan } from "./graph";
 
 const item = (id: string, deps: string[] = []): RoadmapItem => {
   const parent = id.includes(".") ? id.slice(0, id.lastIndexOf(".")) : null;
@@ -207,5 +207,50 @@ describe("mention edges (CTX-18.1)", () => {
     const lines = buildEdges(satisfied, {}, "area", null, null, null, new Set(), new Set(["C", "D"]), true);
     expect(lines.find((edge) => edge.id === "area:D->area:C")?.hidden).toBe(true);
     expect(lines.find((edge) => edge.id === "area:C~>area:D")?.hidden).toBe(false);
+  });
+});
+
+describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
+  // The shown plan's MCP-1 depends on the nested plan's (`sub`) SUB-2; the nested plan's SUB-2 depends on MCP-1 back
+  // the other way round, and on a project that isn't loaded.
+  const shown = [item("MCP-1", ["sub:SUB-2"]), item("MCP-2")];
+  const sub: NestedPlan = {
+    key: "sub",
+    name: "The sub plan",
+    items: [item("SUB-1"), item("SUB-2", ["SUB-1", "apm:MCP-2", "gone:X-1"]), item("SUB-2.1")],
+    areas: ["SUB"],
+    colours: {},
+    memory: {},
+    hiddenIds: new Set(),
+    nested: [],
+  };
+  const nodes = buildGraph(shown, ["MCP"], {}, "area", null, new Set(), {}, new Set(), "every-pair", [sub]);
+
+  it("draws the nested plan's cards under its namespace, inside one box named for it", () => {
+    const box = nodes.find((node) => node.id === "area:elsewhere:sub")!;
+    expect(box.data).toMatchObject({ nested: "sub", name: "The sub plan", count: 3 });
+    const ids = nodes.map((node) => node.id);
+    expect(ids).toEqual(expect.arrayContaining(["elsewhere:sub:SUB-1", "elsewhere:sub:SUB-2", "elsewhere:sub:SUB-2.1", "elsewhere:sub:area:SUB"]));
+    expect(nodes.find((node) => node.id === "elsewhere:sub:area:SUB")!.parentId).toBe("area:elsewhere:sub");
+    expect(nodes.find((node) => node.id === "elsewhere:sub:SUB-2.1")!.parentId).toBe("elsewhere:sub:SUB-2");
+  });
+
+  it("draws no placeholder for it, nor the nested plan's own placeholders", () => {
+    expect(nodes.filter((node) => node.type === "ghost")).toEqual([]);
+    expect(nodes.some((node) => node.id.includes("gone"))).toBe(false);
+  });
+
+  it("keeps the nested cards out of this plan's layout memory, but remembers where the box sits", () => {
+    const memory = Object.keys(memoryOf(nodes));
+    expect(memory).toContain("area:elsewhere:sub");
+    expect(memory.some((id) => id.startsWith("elsewhere:"))).toBe(false);
+  });
+
+  it("joins the nested plan's links to the real cards on both sides, and drops one to a project not loaded", () => {
+    const outer = buildEdges(shown, {}, "area", null, null, null, new Set()).map((edge) => [edge.source, edge.target]);
+    expect(outer).toContainEqual(["elsewhere:sub:SUB-2", "MCP-1"]);
+    const inner = nestedEdges([sub], "apm", "area", false).map((edge) => [edge.source, edge.target]);
+    expect(inner).toEqual(expect.arrayContaining([["elsewhere:sub:SUB-1", "elsewhere:sub:SUB-2"], ["MCP-2", "elsewhere:sub:SUB-2"]]));
+    expect(inner.flat().some((id) => id.includes("gone"))).toBe(false);
   });
 });

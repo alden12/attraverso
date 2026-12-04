@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { emptyViewNotice, parseHash, selectProject, type ProjectPlan } from "./store";
 import type { RoadmapItem } from "../scripts/tickets";
 
-const project = (key: string): ProjectPlan => ({ key, name: key.toUpperCase(), items: [], next: [], layout: {}, metrics: new Map(), file: null, areaInfo: {}, areaOrder: [] });
+const project = (key: string): ProjectPlan => ({ key, name: key.toUpperCase(), items: [], next: [], layout: {}, metrics: new Map(), file: null, areaInfo: {}, areaOrder: [], nestedIn: null });
 const apm = project("apm");
 const spanish = project("spanish");
 

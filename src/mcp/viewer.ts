@@ -45,6 +45,7 @@ import type { Caller } from "./tools";
 import { createFileMediaStore, mediaDirFor, unacceptable, type MediaStore } from "../media/store";
 import { layoutSave, nextChange, parseBody, readBody, ticketChange } from "./requests";
 import { extensionFor, loadExtensions, OPTIONAL_EXTENSIONS, serveExtension, type ViewerExtension } from "./extensions";
+import { nestingOf } from "../serialise/nesting";
 
 /** Above the dev server's 5176 so both can run at once (developing the viewer while a Desktop server is up). */
 const FIRST_PORT = 5177;
@@ -162,6 +163,8 @@ export interface ViewerSources {
   storePath: string | null;
   /** Each project's plan file as a person would name it (`VIEW-48`), or null where there are no files. */
   fileOf?: (key: string) => string | null;
+  /** Each project's plan file as an absolute path, for working out which plan is nested in which (`VIEW-63.2`). */
+  pathOf?: (key: string) => string | null;
 }
 
 /** The local arrangement: blobs beside the plan file. The default everywhere except database mode. */
@@ -286,7 +289,12 @@ export function createViewerHost(
         const file = sources.fileOf?.(p.key) ?? null;
         if (file !== null) files[p.key] = file;
       }
-      return json(200, await storeFeed(db, caller.ownerId, { store, path: storePath, uploadsDisabled: media.unavailable ?? null, files }));
+      const paths = store.projects.flatMap((p) => {
+        const path = sources.pathOf?.(p.key) ?? null;
+        return path === null ? [] : [[p.key, path] as const];
+      });
+      const nesting = nestingOf(paths);
+      return json(200, await storeFeed(db, caller.ownerId, { store, path: storePath, uploadsDisabled: media.unavailable ?? null, files, nesting }));
     }
 
     // One item's body, comments and attachments, when the pane opens it (VIEW-29). A read, open like `/api/store`.

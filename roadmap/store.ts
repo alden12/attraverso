@@ -302,6 +302,8 @@ interface StoreResponse {
   uploadsDisabled?: string | null;
   /** Each project's plan file, relative to its repo (VIEW-48), by key. Absent where there are no files. */
   files?: Record<string, string>;
+  /** Each nested project's parent, by key (`VIEW-63.2`). Absent where there are no files. */
+  nesting?: Record<string, string>;
 }
 
 /** One project, ready to render. */
@@ -324,6 +326,9 @@ export interface ProjectPlan {
   /** The areas oldest first, by each one's earliest item, so an older area keeps its colour when a new one
    *  arrives (`VIEW-51`). */
   areaOrder: string[];
+  /** The project whose plan file is in the nearest folder above this one's (`VIEW-63.2`), or null: drawn as a box on
+   *  that project's graph. */
+  nestedIn: string | null;
 }
 
 /** Every project in the served store. The viewer holds them all and switches between them client-side, because
@@ -358,7 +363,7 @@ function areasOldestFirst(items: StoreItem[]): string[] {
 export async function fetchPlan(): Promise<Plan> {
   const response = await fetch(STORE_ENDPOINT, { headers: authHeaders() });
   if (!response.ok) throw new Error(`${STORE_ENDPOINT} returned ${response.status} ${response.statusText}`);
-  const { path, store, metrics, uploadsDisabled, files } = (await response.json()) as StoreResponse;
+  const { path, store, metrics, uploadsDisabled, files, nesting } = (await response.json()) as StoreResponse;
 
   return {
     storePath: path,
@@ -396,6 +401,7 @@ export async function fetchPlan(): Promise<Plan> {
       file: files?.[project.key] ?? null,
       areaInfo: Object.fromEntries((project.areas ?? []).map((area) => [area.key, { name: area.name, description: area.description }])),
       areaOrder: areasOldestFirst(project.items),
+      nestedIn: nesting?.[project.key] ?? null,
     })),
   };
 }

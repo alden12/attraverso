@@ -38,6 +38,9 @@ export interface AreaNodeData extends Record<string, unknown> {
   count: number;
   /** True for a box holding another project's placeholders, which is styled as absent rather than as an area. */
   foreign?: boolean;
+  /** For a box holding a nested plan's own graph (`VIEW-63.2`), that project's key: drawn as present, and clicking
+   *  it opens that project. */
+  nested?: string;
   /** Collapsed (`VIEW-34`): drawn as a summary of its open work instead of its cards, with their edges ending on it. */
   collapsed?: { byStatus: [Status, number][] };
   /** Its items counted by status, in workflow order, for the overview an open area fades to when zoomed out
@@ -737,6 +740,88 @@ interface BuiltArea {
   size: Size;
   /** The other project this box stands in for, when it holds placeholders rather than items (`PROJ-11`). */
   foreign?: string;
+  /** With `foreign`, the project's name, when the box holds that nested plan's whole graph (`VIEW-63.2`). */
+  nestedName?: string;
+}
+
+/**
+ * A plan nested below the one shown (`VIEW-63.2`), drawn as a box on its graph holding the nested plan's own graph.
+ * Everything a graph of its own needs, since it is laid out exactly as it would be on its own page, from its own
+ * layout memory; and its own nested plans, which become boxes inside its box.
+ */
+export interface NestedPlan {
+  key: string;
+  name: string;
+  items: RoadmapItem[];
+  areas: string[];
+  colours: Record<string, string>;
+  memory: LayoutMemory;
+  hiddenIds: Set<string>;
+  nested: NestedPlan[];
+}
+
+/**
+ * A nested plan's box: its graph built as on its own page, then every node id put under the project's placeholder
+ * namespace (`elsewhere:key:REF`). That is the whole trick: refs repeat across projects, and scoping every id in the
+ * viewer is a large change (`VIEW-63.5`), but scoping only this graph's output is a rename at the end, and the
+ * placeholder namespace is what this plan's cross-project edges already point at, so they land on the real cards.
+ *
+ * Its own placeholders are dropped: a link back to the plan it sits in, or to a sibling, is drawn to the real card by
+ * `nestedEdges`, and one to a project that isn't loaded would duplicate a placeholder the outer graph may also draw.
+ * Ids already in the namespace are a nested plan's own nested plan's, scoped one level down, and kept as they are.
+ */
+function nestedBox(plan: NestedPlan, colourMode: ColourMode): BuiltArea {
+  const built = buildGraph(plan.items, plan.areas, plan.colours, colourMode, null, plan.hiddenIds, plan.memory, new Set(), "every-pair", plan.nested);
+  const kept = built.filter((node) => node.type !== "ghost" && !(node.type === "area" && node.data.foreign === true && node.data.nested === undefined));
+  const prefix = ghostIdFor(plan.key, "");
+  const scoped = (id: string): string => (id.startsWith("elsewhere:") ? id : `${prefix}${id}`);
+  const boxId = `area:${foreignArea(plan.key)}`;
+  let width = 0;
+  let height = 0;
+  for (const node of kept) {
+    if (node.parentId !== undefined) continue;
+    width = Math.max(width, node.position.x + Number(node.style?.width ?? 0));
+    height = Math.max(height, node.position.y + Number(node.style?.height ?? 0));
+  }
+  const nodes = kept.map(
+    (node) =>
+      ({
+        ...node,
+        id: scoped(node.id),
+        parentId: node.parentId === undefined ? boxId : scoped(node.parentId),
+        position: node.parentId === undefined ? { x: PAD_X + node.position.x, y: AREA_PAD_TOP + node.position.y } : node.position,
+        // Its layout is its own plan's, saved from its own page: a drag here would have nowhere to go.
+        draggable: false,
+      }) as RoadmapNode,
+  );
+  const size = { width: Math.max(width, ITEM_WIDTH) + PAD_X * 2, height: Math.max(height, GHOST_HEIGHT) + AREA_PAD_TOP + PAD_BOTTOM };
+  return { area: foreignArea(plan.key), foreign: plan.key, nestedName: plan.name, inner: { nodes, box: size }, size };
+}
+
+/** Every project key in a nested tree, for telling a link to a drawn project from one to a project not loaded. */
+const keysOf = (nested: NestedPlan[]): string[] => nested.flatMap((plan) => [plan.key, ...keysOf(plan.nested)]);
+
+/**
+ * The edges inside nested plans' boxes (`VIEW-63.2`): each plan's own edges, as `buildEdges` draws them on its page,
+ * scoped as `nestedBox` scopes its nodes. A link from a nested plan to the plan shown (`rootKey`) goes to the real card
+ * there, and one to another drawn nested plan to its card in its box; a link to a project not loaded is dropped with
+ * its placeholder. Not lit by hover or selection: those act on the plan shown, and a nested card opens its own page.
+ */
+export function nestedEdges(nested: NestedPlan[], rootKey: string, colourMode: ColourMode, showMentions: boolean, drawn: Set<string> = new Set([rootKey, ...keysOf(nested)])): Edge[] {
+  const root = ghostIdFor(rootKey, "");
+  return nested.flatMap((plan) => {
+    const prefix = ghostIdFor(plan.key, "");
+    const end = (id: string): string | null => {
+      if (id.startsWith(root)) return id.slice(root.length);
+      if (!id.startsWith("elsewhere:")) return `${prefix}${id}`;
+      return drawn.has(id.split(":")[1] ?? "") ? id : null;
+    };
+    const own = buildEdges(plan.items, plan.colours, colourMode, null, null, null, plan.hiddenIds, new Set(), showMentions).flatMap((edge) => {
+      const [source, target] = [end(edge.source), end(edge.target)];
+      return source === null || target === null ? [] : [{ ...edge, id: `${prefix}${edge.id}`, source, target }];
+    });
+    return [...own, ...nestedEdges(plan.nested, rootKey, colourMode, showMentions, drawn)];
+  });
 }
 
 /** Order the built areas so a dependency area precedes the areas that depend on it (a post-order over the
@@ -801,6 +886,7 @@ export function buildGraph(
   memory: LayoutMemory = {},
   collapsed: Set<string> = new Set(),
   order: Order = "every-pair",
+  nested: NestedPlan[] = [],
 ): RoadmapNode[] {
   const visibleIds = new Set(items.map((item) => item.id));
   const depEdges = items.flatMap((item) =>
@@ -900,7 +986,10 @@ export function buildGraph(
   // One box per foreign project, holding a placeholder for each of its refs this plan points at. A box rather
   // than a node beside each dependent: the layout places boxes and has nowhere to put a loose node, and
   // grouping by project is also what makes the picture readable - "these four come from apm-cloud".
+  // A nested plan drawn here has its own box with its real cards in (`VIEW-63.2`), which these links reach instead.
+  const nestedKeys = new Set(nested.map((plan) => plan.key));
   const ghostAreas: BuiltArea[] = [...new Set([...dependentsByGhost.keys()].map((id) => id.split(":")[1]!))]
+    .filter((project) => !nestedKeys.has(project))
     .sort()
     .map((project) => {
       const refs = [...dependentsByGhost.keys()]
@@ -931,7 +1020,7 @@ export function buildGraph(
   // The area boxes are arranged like any siblings (`VIEW-23.1`): from memory, so a growing area pushes its
   // neighbours aside instead of the map being re-packed around it. The skyline packer, ordered so linked areas
   // sit together, is only the starting frame when nothing is remembered.
-  const ordered = orderAreasByLinkage([...ghostAreas, ...built], items);
+  const ordered = orderAreasByLinkage([...ghostAreas, ...nested.map((plan) => nestedBox(plan, colourMode)), ...built], items);
   const areaBoxes = ordered.map((entry) => ({ id: entry.area, ...entry.size }));
   const packed = {
     placements: arrange(
@@ -956,11 +1045,36 @@ export function buildGraph(
         position: { x: position.x, y: position.y },
         hidden: entry.inner.nodes.every((node) => node.hidden === true),
         // The project's own name as the title, so the box reads as "these live in apm-cloud".
-        data: { area: entry.foreign, colour: "#64748b", count: entry.inner.nodes.length, foreign: true },
+        data:
+          entry.nestedName === undefined
+            ? { area: entry.foreign, colour: "#64748b", count: entry.inner.nodes.length, foreign: true }
+            : {
+                area: entry.foreign,
+                name: entry.nestedName,
+                colour: "#94a3b8",
+                count: entry.inner.nodes.filter((node) => node.type === "item" || node.type === "ticket").length,
+                foreign: true,
+                nested: entry.foreign,
+              },
         style: { width: entry.size.width, height: entry.size.height },
         zIndex: 0,
       };
-      return [foreignBox, ...entry.inner.nodes];
+      if (entry.nestedName === undefined) return [foreignBox, ...entry.inner.nodes];
+      // Its name as a layer above everything in it (`VIEW-63.2`), as an area's overview is.
+      const label: OverviewNode = {
+        id: overviewIdFor(entry.area),
+        type: "overview",
+        parentId: foreignBox.id,
+        position: { x: 0, y: 0 },
+        hidden: foreignBox.hidden,
+        data: foreignBox.data,
+        style: { width: entry.size.width, height: AREA_PAD_TOP },
+        selectable: false,
+        draggable: false,
+        focusable: false,
+        zIndex: 2000,
+      };
+      return [foreignBox, ...entry.inner.nodes, label];
     }
     const areaItems = items.filter((item) => item.area === entry.area);
     const counted = new Map<Status, number>();
@@ -1021,7 +1135,10 @@ export function buildGraph(
 export function memoryOf(nodes: RoadmapNode[]): LayoutMemory {
   const memory: LayoutMemory = {};
   // Not placeholders, which are a fixed list, nor overviews, which sit wherever their area does.
-  for (const node of nodes) if (node.type !== "ghost" && node.type !== "overview") memory[node.id] = remembered(node.parentId, node.position);
+  // Nor a nested plan's cards (`VIEW-63.2`), whose layout is their own plan's; its box's place is this plan's.
+  for (const node of nodes) {
+    if (node.type !== "ghost" && node.type !== "overview" && !node.id.startsWith("elsewhere:")) memory[node.id] = remembered(node.parentId, node.position);
+  }
   return memory;
 }
 

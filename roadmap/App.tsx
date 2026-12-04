@@ -23,7 +23,7 @@ import { Metrics } from "./Metrics";
 import { canWrite, emptyViewNotice, saveLayout, setInNext, type Plan, type Selection } from "./store";
 import { useExtensions } from "./extensions";
 import { areasOf, STATUSES, type Status, splitScope } from "../scripts/tickets";
-import { areaColours, buildGraph, buildEdges, filteredOut, memoryOf, remembered, type ColourMode, type LayoutMemory, type RoadmapNode } from "./graph";
+import { areaColours, buildGraph, buildEdges, filteredOut, memoryOf, nestedEdges, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 import { ItemNodeView } from "./ItemNode";
 import { AreaGroupNode, AreaOverviewNode } from "./AreaGroupNode";
 import { TicketGroupNode } from "./TicketGroupNode";
@@ -413,6 +413,29 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
 
   const hiddenIds = useMemo(() => filteredOut(items, hiddenAreas, hiddenStatuses), [items, hiddenAreas, hiddenStatuses]);
 
+  // The plans nested below this one (`VIEW-63.2`), each drawn as a box holding its own graph, laid out from its own
+  // plan's layout memory. The status filter reaches into them, so done work stays hidden there too; the area filter
+  // is this plan's areas, which a nested plan doesn't share.
+  const nestedPlans = useMemo(() => {
+    const below = (key: string, seen: Set<string>): NestedPlan[] =>
+      plan.projects
+        .filter((p) => p.nestedIn === key && !seen.has(p.key))
+        .map((p) => {
+          const own = areasOf(p.items);
+          return {
+            key: p.key,
+            name: p.name,
+            items: p.items,
+            areas: own,
+            colours: areaColours(own, p.areaOrder),
+            memory: p.layout,
+            hiddenIds: filteredOut(p.items, new Set(), hiddenStatuses),
+            nested: below(p.key, new Set([...seen, p.key])),
+          };
+        });
+    return project === null ? [] : below(project.key, new Set([project.key]));
+  }, [plan.projects, project, hiddenStatuses]);
+
   // For each visible ticket, the filtered-out tickets it links to. Hovering it previews those as translucent
   // ghosts (the ghost effect below), so you can inspect a connection the current filters would otherwise hide.
   const previewReveal = useMemo(() => {
@@ -588,7 +611,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     // Lay out the full item set (so filtering only toggles `hidden`, never re-flows), from the memory, and
     // remember the result. Nodes deliberately do NOT depend on `hoveredId` - hover restyles edges only (see the
     // edge effect below), so it never rebuilds and repaints the node layer.
-    const nodes = buildGraph(items, areas, colours, colourMode, selectedId, hiddenIds, memory.current);
+    const nodes = buildGraph(items, areas, colours, colourMode, selectedId, hiddenIds, memory.current, new Set(), "every-pair", nestedPlans);
     parents.current = new Map(nodes.map((node) => [node.id, node.parentId]));
     const next = memoryOf(nodes);
     if (unsaved.current || !sameLayout(next, memory.current)) {
@@ -608,7 +631,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     // it and opens back out exactly when it is opened.
     if (shown.length < items.length || collapsedAreas.size > 0) {
       const full = new Map(nodes.map((node) => [node.id, node]));
-      const compact = buildGraph(shown, areasOf(shown), colours, colourMode, selectedId, new Set(), next, collapsedAreas, "neighbours");
+      const compact = buildGraph(shown, areasOf(shown), colours, colourMode, selectedId, new Set(), next, collapsedAreas, "neighbours", nestedPlans);
       const compactIds = new Set(compact.map((node) => node.id));
       // An overview's area is in its id (`overview:KEY`); a card's is its ref's prefix.
       const inCollapsed = (node: RoadmapNode) =>
@@ -634,18 +657,23 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
         let sized: RoadmapNode = resized ? { ...node, style: { ...node.style, width: resized.width, height: resized.height } } : node;
         // An area's name and description (PROJ-3), for its title and its zoomed-out overview. Laid on here rather
         // than passed into the layout, which places boxes and has no use for what they are called.
-        const info = node.type === "area" || node.type === "overview" ? project?.areaInfo[(node.data as { area: string }).area] : undefined;
+        // Not on a nested plan's areas, whose names are that plan's (`VIEW-63.2`).
+        const own = !node.id.startsWith("elsewhere:") && (node.data as { nested?: string }).nested === undefined;
+        const info = own && (node.type === "area" || node.type === "overview") ? project?.areaInfo[(node.data as { area: string }).area] : undefined;
         if (info !== undefined) sized = { ...sized, data: { ...sized.data, name: info.name, description: info.description } } as RoadmapNode;
         return picked.has(node.id) ? { ...sized, selected: true } : sized;
       });
     });
     // layoutNonce forces a re-run after a reset or a drop (the memory ref changed, which React cannot see).
-  }, [items, areas, colours, colourMode, selectedId, hiddenIds, collapsedAreas, layoutNonce, remember, setNodes, project?.areaInfo]);
+  }, [items, areas, colours, colourMode, selectedId, hiddenIds, collapsedAreas, layoutNonce, remember, setNodes, project?.areaInfo, nestedPlans]);
 
   // Edges are their own layer: hover and selection restyle them here without touching the node layout above.
   useEffect(() => {
-    setEdges(buildEdges(items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas, showMentions));
-  }, [items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas, showMentions, setEdges]);
+    setEdges([
+      ...buildEdges(items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas, showMentions),
+      ...(project === null ? [] : nestedEdges(nestedPlans, project.key, colourMode, showMentions)),
+    ]);
+  }, [items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas, showMentions, setEdges, nestedPlans, project]);
 
   // Ghost preview: while a ticket with filtered-out links is hovered, un-hide those neighbours as translucent
   // ghosts (and restore them on leave). A targeted patch of just those nodes - not a rebuild - so the rest of
@@ -820,6 +848,18 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   };
 
   const onNodeClick: NodeMouseHandler = (_event, node) => {
+    // A nested plan's card (`VIEW-63.2`) opens on that plan's own page, where it can be worked on; its box's frame
+    // opens the plan.
+    if (node.id.startsWith("elsewhere:") && (node.type === "item" || node.type === "ticket")) {
+      const key = node.id.split(":")[1] ?? "";
+      window.location.hash = `${encodeURIComponent(key)}/${encodeURIComponent((node.data as { item: RoadmapItem }).item.id)}`;
+      return;
+    }
+    const nestedKey = (node.data as { nested?: string }).nested;
+    if (node.type === "area" && nestedKey !== undefined) {
+      window.location.hash = encodeURIComponent(nestedKey);
+      return;
+    }
     if (node.type === "item" || node.type === "ticket") {
       setSelectedId((node.data as { item: RoadmapItem }).item.id);
       setCameFrom(null);
