@@ -209,14 +209,25 @@ describe("the other end's write keeps mentions canonical", () => {
     await canonical(db, ownerId, [apm.id]);
   });
 
-  it("leaves another project's mention on the old ref in a default rename, while its dependency follows", async () => {
+  it("moves another project's mention with its rewritten text in a default rename, onto a ref it was already waiting for", async () => {
+    const { db, ownerId, apm } = await plan();
+    const cloud = await createProject(db, { key: "cloud", name: "Cloud", type: "software", ownerId }, ACTOR);
+    // Names the ref that moves and the one it moves onto, which nothing holds yet: two rows that become one.
+    const ops = await createItem(db, { projectId: cloud.id, area: "OPS", title: "ops", body: "needs apm:A-2, then apm:C-1", deps: ["apm:A-2"] }, ACTOR);
+    await createItem(db, { projectId: apm.id, area: "B", title: "b", body: "after A-2" }, ACTOR);
+    await renameItems(db, { projectId: apm.id, renames: [{ from: "A-2", to: "C-1" }] }, ACTOR);
+    expect(await linkedOf(db, apm, "B-1")).toEqual(["C-1"]);
+    expect((await getItem(db, cloud.id, "OPS-1"))?.body).toBe("needs apm:C-1, then apm:C-1");
+    expect(await dependencyRefs(db, ops.id)).toEqual(["apm:C-1"]);
+    expect(await dependencyRefs(db, ops.id, "mentions")).toEqual(["apm:C-1"]);
+    await canonical(db, ownerId, [apm.id, cloud.id]);
+  });
+
+  it("leaves another project's mention on the old ref when prose is left alone, while its dependency follows", async () => {
     const { db, ownerId, apm } = await plan();
     const cloud = await createProject(db, { key: "cloud", name: "Cloud", type: "software", ownerId }, ACTOR);
     const ops = await createItem(db, { projectId: cloud.id, area: "OPS", title: "ops", body: "needs apm:A-2", deps: ["apm:A-2"] }, ACTOR);
-    await createItem(db, { projectId: apm.id, area: "B", title: "b", body: "after A-2" }, ACTOR);
-    await renameItems(db, { projectId: apm.id, renames: [{ from: "A-2", to: "C-1" }] }, ACTOR);
-    // This project's text is rewritten and its link follows; the other's text still says apm:A-2, so its mention does.
-    expect(await linkedOf(db, apm, "B-1")).toEqual(["C-1"]);
+    await renameItems(db, { projectId: apm.id, renames: [{ from: "A-2", to: "C-1" }], rewriteMentions: false }, ACTOR);
     expect(await dependencyRefs(db, ops.id)).toEqual(["apm:C-1"]);
     expect(await dependencyRefs(db, ops.id, "mentions")).toEqual(["apm:A-2"]);
     await canonical(db, ownerId, [apm.id, cloud.id]);

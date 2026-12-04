@@ -243,7 +243,7 @@ function fmtRenamed(result: Renamed): string {
   const lines = [`renamed ${result.moved.length} ${result.moved.length === 1 ? "item" : "items"}:`, ...result.moved.map(({ from, to }) => `  ${from} -> ${to}`)];
   if (result.tombstones.length > 0) lines.push(`kept as tombstones, never reused: ${result.tombstones.join(", ")}`);
   if (result.mentions.length > 0) {
-    const where = result.mentions.map((m) => ("item" in m ? m.item : `a comment${m.on ? ` on ${m.on}` : ""}`));
+    const where = result.mentions.map((m) => ("item" in m ? m.item : `a comment on ${m.on}`));
     lines.push(`mentions rewritten in: ${where.join(", ")}`);
   }
   if (result.scopedEdges > 0) lines.push(`dependencies in other projects now naming the new refs: ${result.scopedEdges}`);
@@ -1048,7 +1048,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         "Rename items' refs: move them to another area, renumber them, nest one under another (a child ref, such as AREA-2.4) or lift one to the top level. " +
         "Each item takes its sub-items with it, and keeps its comments, dependencies, place on Next and history. The list is applied at once, so two refs can swap. " +
         "An old ref is kept as a tombstone, so it is never reused, and reading it says where the item went. " +
-        "Mentions of the renamed refs in this project's titles, bodies, comments and context are rewritten unless rewrite_mentions is false.",
+        "Mentions of the renamed refs are rewritten unless rewrite_mentions is false: bare or keyed (key:AREA-3) in this project's titles, bodies, comments and context, and keyed ones in the owner's other projects, whose plan files then change too.",
       inputSchema: {
         project: z.string(),
         renames: z.array(z.object({ from: z.string(), to: z.string() })).min(1).describe("Each item's current ref and its new one. Name only the top of a subtree; its sub-items follow."),

@@ -12,9 +12,10 @@ import { addComment, listComments } from "./comments";
 import { getSection, setSection } from "./context";
 import { getNext, setNext } from "./next";
 import { getLayout, setLayout } from "./layout";
-import { renameItems, renamedTo, rewriteRefs } from "./rename";
+import { renameItems, renamedTo, rewriteKeyedRefs, rewriteRefs } from "./rename";
 import { dependencyRefs } from "./dependencies";
 import { exportStore, importStore, misnumberedItems } from "../serialise/store";
+import { ensureUser } from "./users";
 
 const ACTOR = "test";
 
@@ -163,11 +164,12 @@ describe("renaming refs", () => {
 
     const result = await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }] }, ACTOR);
 
-    expect((await getItem(db, p.id, "DATA-1"))?.body).toBe("Built on TOOL-1 and TOOL-1.1 [ref a1]; not MCP-21, nor apm:MCP-2.");
+    // A keyed mention of this project's own item is rewritten too, keeping its key (MCP-31.1).
+    expect((await getItem(db, p.id, "DATA-1"))?.body).toBe("Built on TOOL-1 and TOOL-1.1 [ref a1]; not MCP-21, nor apm:TOOL-1.");
     expect((await getItemDetail(db, p.id, "MCP-1"))?.comments.map((c) => c.body)).toEqual(["see TOOL-1."]);
     const [quote] = await db.select().from(sourceReferences).where(and(eq(sourceReferences.projectId, p.id), eq(sourceReferences.key, "a1")));
     expect(quote?.quotedText).not.toMatch(/MCP-2\b/);
-    expect(result.mentions).toEqual(expect.arrayContaining([{ item: "DATA-1", times: 2 }, expect.objectContaining({ on: "MCP-1", times: 1 })]));
+    expect(result.mentions).toEqual(expect.arrayContaining([{ item: "DATA-1", times: 3 }, expect.objectContaining({ on: "MCP-1", times: 1 })]));
     await close();
   });
 
@@ -175,14 +177,14 @@ describe("renaming refs", () => {
     const { db, close, p } = await board();
     // On MCP-2.2, which moves with MCP-2: the reply has to name where the item went, not where it was.
     await addComment(db, { projectId: p.id, itemId: (await getItem(db, p.id, "MCP-2.2"))!.id, body: "blocked on MCP-2.1" }, ACTOR);
-    await addComment(db, { projectId: p.id, itemId: (await getItem(db, p.id, "MCP-1"))!.id, body: "nothing to do with it; MCP-21 is another item" }, ACTOR);
+    // Also on MCP-2.2, so it is a candidate and really reaches `rewriteRefs` (an item with no edge to a moved one is
+    // never read): `MCP-21` must not be taken for `MCP-2` followed by a `1`, so it stays and is not counted.
+    await addComment(db, { projectId: p.id, itemId: (await getItem(db, p.id, "MCP-2.2"))!.id, body: "nothing to do with it; MCP-21 is another item" }, ACTOR);
 
     const result = await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }] }, ACTOR);
 
     expect(result.mentions).toEqual([expect.objectContaining({ on: "TOOL-1.2", times: 1 })]);
-    expect((await getItemDetail(db, p.id, "TOOL-1.2"))?.comments.map((c) => c.body)).toEqual(["blocked on TOOL-1.1"]);
-    // Found by the SQL filter (it contains `MCP-2`), then left alone by `rewriteRefs`: a superset, never a false rewrite.
-    expect((await getItemDetail(db, p.id, "MCP-1"))?.comments.map((c) => c.body)).toEqual(["nothing to do with it; MCP-21 is another item"]);
+    expect((await getItemDetail(db, p.id, "TOOL-1.2"))?.comments.map((c) => c.body).sort()).toEqual(["blocked on TOOL-1.1", "nothing to do with it; MCP-21 is another item"]);
     await close();
   });
 
@@ -224,19 +226,78 @@ describe("renaming refs", () => {
     await close();
   });
 
-  it("leaves another project's mention of a moved ref on the ref its text still names, unlogged", async () => {
+  it("swaps the edges other projects scope at two swapped refs, dependencies and keyed mentions alike", async () => {
     const { db, ownerId, close, p } = await board();
     const cloud = await createProject(db, { key: "cloud", name: "Cloud", type: "software", ownerId }, ACTOR);
-    const ops = await createItem(db, { projectId: cloud.id, area: "OPS", title: "deploy", body: "Needs apm:MCP-2.1 and apm:MCP-1." }, ACTOR);
-    expect(ops.linked?.mentions).toEqual(["apm:MCP-1", "apm:MCP-2.1"]);
+    const one = await createItem(db, { projectId: cloud.id, area: "OPS", title: "on one", deps: ["apm:MCP-1"], body: "Uses apm:MCP-1." }, ACTOR);
+    const two = await createItem(db, { projectId: cloud.id, area: "OPS", title: "on two", deps: ["apm:MCP-2"], body: "Uses apm:MCP-2." }, ACTOR);
+    // Names both sides, which is what a single UPDATE ... CASE would trip over on the primary key mid-swap.
+    const both = await createItem(db, { projectId: cloud.id, area: "OPS", title: "on both", deps: ["apm:MCP-1", "apm:MCP-2"] }, ACTOR);
+
+    const result = await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-1", to: "MCP-2" }, { from: "MCP-2", to: "MCP-1" }] }, ACTOR);
+
+    expect(await dependencyRefs(db, one.id)).toEqual(["apm:MCP-2"]);
+    expect(await dependencyRefs(db, two.id)).toEqual(["apm:MCP-1"]);
+    expect(await dependencyRefs(db, both.id)).toEqual(["apm:MCP-1", "apm:MCP-2"]);
+    // A keyed mention's edge follows the item, and agrees with its rewritten text.
+    expect(await dependencyRefs(db, one.id, "mentions")).toEqual(["apm:MCP-2"]);
+    expect((await getItem(db, cloud.id, one.ref))?.body).toBe("Uses apm:MCP-2.");
+    expect(await dependencyRefs(db, two.id, "mentions")).toEqual(["apm:MCP-1"]);
+    expect((await getItem(db, cloud.id, two.ref))?.body).toBe("Uses apm:MCP-1.");
+    expect(result.scopedEdges).toBe(4); // the dependencies only; mentions move with their text
+    await close();
+  });
+
+  it("rewrites keyed mentions in the owner's other projects and its own, logged where the text changed", async () => {
+    const { db, ownerId, close, p } = await board();
+    const cloud = await createProject(db, { key: "cloud", name: "Cloud", type: "software", ownerId }, ACTOR);
+    const ops = await createItem(db, { projectId: cloud.id, area: "OPS", title: "deploy", body: "Needs apm:MCP-2.1, not cloud:MCP-2 or MCP-2." }, ACTOR);
+    await addComment(db, { projectId: cloud.id, itemId: ops.id, body: "Blocked on apm:MCP-2." }, ACTOR);
+    await createItem(db, { projectId: p.id, area: "DOC", title: "notes", body: "See apm:MCP-2 and MCP-2." }, ACTOR);
     const result = await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }] }, ACTOR);
-    expect(result.scopedEdges).toBe(0); // counts the dependencies it retargeted, and a mention is none
-    // Its text isn't rewritten yet (MCP-31.1), so the mention stays on MCP-2.1, a tombstone now, as the text says.
-    expect(await dependencyRefs(db, ops.id, "mentions")).toEqual(["apm:MCP-1", "apm:MCP-2.1"]);
-    expect(await dependencyRefs(db, ops.id)).toEqual([]);
-    expect(await db.select().from(events).where(eq(events.kind, "dependency-retargeted"))).toEqual([]);
-    // Another project's prose is not rewritten yet (MCP-31.1).
-    expect((await getItem(db, cloud.id, "OPS-1"))?.body).toBe("Needs apm:MCP-2.1 and apm:MCP-1.");
+
+    expect((await getItem(db, cloud.id, "OPS-1"))?.body).toBe("Needs apm:TOOL-1.1, not cloud:MCP-2 or MCP-2.");
+    expect((await listComments(db, { projectId: cloud.id, itemId: ops.id }))[0]?.body).toBe("Blocked on apm:TOOL-1.");
+    expect((await getItem(db, p.id, "DOC-1"))?.body).toBe("See apm:TOOL-1 and TOOL-1.");
+    expect(result.mentions).toEqual(expect.arrayContaining([expect.objectContaining({ item: "cloud:OPS-1" }), expect.objectContaining({ on: "cloud:OPS-1" })]));
+    const logged = await db.select().from(events).where(and(eq(events.projectId, cloud.id), eq(events.kind, "mentions-renamed")));
+    expect(logged).toHaveLength(2);
+    await close();
+  });
+
+  it("rewrites both forms in this project in one pass: one reply entry and one event per row", async () => {
+    const { db, close, p } = await board();
+    const doc = await createItem(db, { projectId: p.id, area: "DOC", title: "notes", body: "See apm:MCP-2 and MCP-2." }, ACTOR);
+    const comment = await addComment(db, { projectId: p.id, itemId: doc.id, body: "MCP-2, or apm:MCP-2.1" }, ACTOR);
+    const result = await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }] }, ACTOR);
+
+    expect((await listComments(db, { projectId: p.id, itemId: doc.id }))[0]?.body).toBe("TOOL-1, or apm:TOOL-1.1");
+    expect(result.mentions.filter((m) => "item" in m && m.item === "DOC-1")).toEqual([{ item: "DOC-1", times: 2 }]);
+    expect(result.mentions.filter((m) => "comment" in m && m.comment === comment.id)).toEqual([{ comment: comment.id, on: "DOC-1", times: 2 }]);
+    const logged = await db.select().from(events).where(and(eq(events.projectId, p.id), eq(events.kind, "mentions-renamed")));
+    expect(logged.filter((e) => e.entityId === doc.id || e.entityId === comment.id)).toHaveLength(2);
+    await close();
+  });
+
+  it("never touches another owner's project, whose own key may be the same", async () => {
+    const { db, close, p } = await board();
+    const stranger = await ensureUser(db, { issuer: "https://idp.example/auth/v1", subject: "sub-stranger" });
+    const theirs = await createProject(db, { key: "apm", name: "Theirs", type: "software", ownerId: stranger.id }, ACTOR);
+    const item = await createItem(db, { projectId: theirs.id, area: "OPS", title: "apm:MCP-2", body: "Needs apm:MCP-2 and MCP-2." }, ACTOR);
+    await addComment(db, { projectId: theirs.id, itemId: item.id, body: "apm:MCP-2" }, ACTOR);
+    await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }] }, ACTOR);
+
+    expect(await getItem(db, theirs.id, "OPS-1")).toMatchObject({ title: "apm:MCP-2", body: "Needs apm:MCP-2 and MCP-2." });
+    expect((await listComments(db, { projectId: theirs.id, itemId: item.id }))[0]?.body).toBe("apm:MCP-2");
+    await close();
+  });
+
+  it("leaves keyed mentions alone when asked to leave prose alone", async () => {
+    const { db, ownerId, close, p } = await board();
+    const cloud = await createProject(db, { key: "cloud", name: "Cloud", type: "software", ownerId }, ACTOR);
+    await createItem(db, { projectId: cloud.id, area: "OPS", title: "deploy", body: "Needs apm:MCP-2." }, ACTOR);
+    await renameItems(db, { projectId: p.id, renames: [{ from: "MCP-2", to: "TOOL-1" }], rewriteMentions: false }, ACTOR);
+    expect((await getItem(db, cloud.id, "OPS-1"))?.body).toBe("Needs apm:MCP-2.");
     await close();
   });
 
@@ -304,6 +365,19 @@ describe("rewriteRefs", () => {
     expect(rewriteRefs("MCP-3, MCP-3.1, MCP-31, MCP-3.12, XMCP-3, apm:MCP-3, (MCP-3). `MCP-3`", map)).toEqual({
       text: "X-1, X-1.1, MCP-31, MCP-3.12, XMCP-3, apm:MCP-3, (X-1). `X-1`",
       times: 4,
+    });
+  });
+});
+
+describe("rewriteKeyedRefs", () => {
+  const map = new Map([
+    ["MCP-3", "X-1"],
+    ["MCP-3.1", "X-1.1"],
+  ]);
+  it("rewrites the key's mentions only, keeping the key, by rewriteRefs' boundaries", () => {
+    expect(rewriteKeyedRefs("apm:MCP-3, apm:MCP-3.1, apm:MCP-31, xapm:MCP-3, other:MCP-3, MCP-3, (apm:MCP-3).", "apm", map)).toEqual({
+      text: "apm:X-1, apm:X-1.1, apm:MCP-31, xapm:MCP-3, other:MCP-3, MCP-3, (apm:X-1).",
+      times: 3,
     });
   });
 });

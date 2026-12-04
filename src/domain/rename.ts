@@ -12,7 +12,12 @@
  * - **scoped dependencies** in other loaded projects (`apm-cloud:OPS-1` depending on `apm:DIST-1`), whose target
  *   is text by design because the project they name may not be loaded;
  * - **the layout**, keyed by node id, which for an item is its ref;
- * - optionally, **mentions in prose**: refs written in this project's titles, bodies (context items' included) and comments.
+ * - optionally, **mentions in prose**: refs written in this project's titles, bodies (context items' included) and comments,
+ *   bare or keyed (`apm:MCP-3`), and keyed ones in the same places in the owner's other projects. Found through the
+ *   mention edges (`CTX-18.1`), not by searching the text, so text edited by hand whose `mentions:` list is stale is
+ *   missed until `apm:check --fix` corrects the list. **Project-level comments are not rewritten**: they are legacy
+ *   history (a comment has needed an item since `CTX-15`) and carry no mention edges, so an old ref in one is answered
+ *   by its tombstone, one hop away.
  *
  * **A batch, applied at once.** Reorganising a board is many renames, and a swap (`A` to `B` while `B` goes to `A`)
  * cannot be done one at a time without a spare ref. So the whole list is checked as one and written in one
@@ -24,7 +29,7 @@
  * what an alias (an old ref resolving to its new one) will be read from. A tombstone is the one deleted row a rename
  * may take over, when following its chain ends at the item being renamed, so a rename can be undone.
  */
-import { and, eq, inArray, isNull, like, or, sql, type AnyColumn } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Database, Tx } from "../db/client";
 import { sortPath, timestamp, uuidv7 } from "../db/ids";
 import { comments, dependencies, items, layoutPositions, projects, scopedDependencies, sourceReferences } from "../db/schema";
@@ -43,12 +48,18 @@ export interface Rename {
 export interface RenameInput {
   projectId: OwnedProjectId;
   renames: Rename[];
-  /** Rewrite the renamed refs where this project's prose mentions them. On by default: the plan's own links stay whole. */
+  /**
+   * Rewrite the renamed refs where prose mentions them: bare or keyed in this project, keyed (`apm:MCP-3`) in the owner's
+   * other projects, whose plan files then change too. On by default: links within and across plans stay whole.
+   */
   rewriteMentions?: boolean;
 }
 
-/** Where a mention was rewritten: an item, a context item among them (by its new ref), or a comment (by id, with its item's ref). */
-export type Mention = { item: string; times: number } | { comment: string; on: string | null; times: number };
+/**
+ * Where a mention was rewritten: an item, a context item among them (by its new ref), or a comment (by id, with its item's
+ * ref). A ref in another of the owner's projects is written with its key (`cloud:OPS-1`).
+ */
+export type Mention = { item: string; times: number } | { comment: string; on: string; times: number };
 
 export interface Renamed {
   /** Every item that moved, the named ones and their descendants, oldest ref order. */
@@ -94,13 +105,31 @@ const REF_AFTER = "(?![\\w]|\\.\\d)";
  * Longest first, so the alternation prefers `MCP-3.1` over `MCP-3`.
  */
 export function rewriteRefs(text: string, map: ReadonlyMap<string, string>): { text: string; times: number } {
+  return rewriteWith(text, map, null);
+}
+
+/**
+ * Replace keyed mentions (`apm:MCP-3`, naming project `key`) by `map`, keeping the key: the form `rewriteRefs` leaves
+ * alone on purpose, since a bare ref there would name the text's own project. Same boundaries, applied before the key.
+ */
+export function rewriteKeyedRefs(text: string, key: string, map: ReadonlyMap<string, string>): { text: string; times: number } {
+  return rewriteWith(text, map, key);
+}
+
+/**
+ * The one body behind both rewrites, so the alternation, its longest-first order and the lookup are written once and
+ * a change to any of them cannot reach one form and miss the other. `key` null is the bare form; a key goes between
+ * `REF_BEFORE` and the ref, so the boundary still applies to the whole `key:REF` token, and is put back on the way out.
+ */
+function rewriteWith(text: string, map: ReadonlyMap<string, string>, key: string | null): { text: string; times: number } {
   if (map.size === 0) return { text, times: 0 };
   const refs = [...map.keys()].sort((a, b) => b.length - a.length).map(escape);
-  const pattern = new RegExp(`${REF_BEFORE}(${refs.join("|")})${REF_AFTER}`, "g");
+  const prefix = key === null ? "" : `${key}:`;
+  const pattern = new RegExp(`${REF_BEFORE}${escape(prefix)}(${refs.join("|")})${REF_AFTER}`, "g");
   let times = 0;
-  const out = text.replace(pattern, (ref) => {
+  const out = text.replace(pattern, (_whole, ref: string) => {
     times += 1;
-    return map.get(ref) ?? ref;
+    return `${prefix}${map.get(ref) ?? ref}`;
   });
   return { text: out, times };
 }
@@ -152,7 +181,9 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
   // through `listProjects`, the resolver that mints their ids, rather than a cast on a row's.
   const [self] = await db.select({ key: projects.key, ownerId: projects.ownerId }).from(projects).where(eq(projects.id, input.projectId));
   if (self === undefined) throw new Error("no such project");
-  const ownProjects = new Map((await listProjects(db, self.ownerId)).map((p) => [p.id as string, p.id] as const));
+  const owned = await listProjects(db, self.ownerId);
+  const ownProjects = new Map(owned.map((p) => [p.id as string, p.id] as const));
+  const keyOf = new Map(owned.map((p) => [p.id as string, p.key]));
 
   return mutate(db, actor, async (tx) => {
     // The same lock `allocate` takes: a rename frees and takes refs, so it must not interleave with a create.
@@ -278,38 +309,41 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
     }
 
     // Other loaded projects of the same owner that name a moved ref through a scope.
-    const owned = tx.select({ id: items.id }).from(items).innerJoin(projects, eq(items.projectId, projects.id)).where(eq(projects.ownerId, self.ownerId));
+    const ownedItems = tx.select({ id: items.id }).from(items).innerJoin(projects, eq(items.projectId, projects.id)).where(eq(projects.ownerId, self.ownerId));
     // Each retarget is logged in the project that owns the edge, so that project's history says why its dependency
     // changed.
     const edgeEvents: Omit<EventInput, "actor">[] = [];
-    for (const [from, to] of map) {
-      const moved = await tx
-        .update(scopedDependencies)
-        .set({ targetRef: to })
-        .where(
-          and(
-            eq(scopedDependencies.targetProject, self.key),
-            eq(scopedDependencies.targetRef, from),
-            inArray(scopedDependencies.itemId, owned),
-            // A dependency always follows the item. A mention moves only where its text is rewritten to match: this
-            // project's, and only when mentions are rewritten. Another project's prose isn't rewritten yet (`MCP-31.1`),
-            // so its mention stays on the old ref its text still names, now a tombstone, and reads as unresolved
-            // (`CTX-18.5`), which is what `apm:check` recomputes from that text.
-            input.rewriteMentions === false
-              ? eq(scopedDependencies.kind, "depends")
-              : or(eq(scopedDependencies.kind, "depends"), inArray(scopedDependencies.itemId, tx.select({ id: items.id }).from(items).where(eq(items.projectId, input.projectId)))),
-          ),
-        )
-        .returning({ itemId: scopedDependencies.itemId, kind: scopedDependencies.kind });
-      // Only a dependency's move is logged, since a mention's is derived from its text.
-      const retargeted = moved.filter((row) => row.kind === "depends");
-      if (retargeted.length === 0) continue;
-      const owners = await tx.select({ id: items.id, projectId: items.projectId }).from(items).where(inArray(items.id, retargeted.map((row) => row.itemId)));
-      for (const owner of owners) {
-        const before = `${self.key}:${from}`;
-        const target = `${self.key}:${to}`;
-        edgeEvents.push({ projectId: ownProjects.get(owner.projectId)!, entityType: "item", entityId: owner.id, kind: "dependency-retargeted", before: { dependsOn: before }, after: { dependsOn: target } });
-      }
+    // All at once, not one rename at a time: updating edge by edge, a swap's second update would move the first's
+    // edges straight back (`A` to `B`, then every `B`, those included, to `A`). Read every edge naming a moved ref,
+    // delete them, and insert each with its new ref, so the primary key never sees two rows on one key mid-swap, which
+    // a single `UPDATE ... CASE` would when an item names both sides.
+    //
+    // A dependency always follows the item. A mention follows only when its text is rewritten to match; left alone
+    // (`rewriteMentions: false`), it stays on the old ref its text still names, a tombstone now, and reads as
+    // unresolved, which is what `apm:check` recomputes from that text (`CTX-18.5`).
+    const scopedOwned = and(
+      eq(scopedDependencies.targetProject, self.key),
+      inArray(scopedDependencies.targetRef, [...map.keys()]),
+      inArray(scopedDependencies.itemId, ownedItems),
+      input.rewriteMentions === false ? eq(scopedDependencies.kind, "depends") : undefined,
+    );
+    const named = await tx.select().from(scopedDependencies).where(scopedOwned);
+    if (named.length > 0) {
+      await tx.delete(scopedDependencies).where(scopedOwned);
+      // An item may already hold an unresolved mention of the new ref, waiting for something to arrive on it
+      // (`CTX-18.5`): that row says what the moved one would, so the move adds nothing.
+      await tx
+        .insert(scopedDependencies)
+        .values(named.map((row) => ({ ...row, targetRef: map.get(row.targetRef)! })))
+        .onConflictDoNothing();
+    }
+    // A mention's edge moves with it here, and its text is rewritten with the other mentions; only a dependency's
+    // retarget is logged, as its own change.
+    const retargeted = named.filter((row) => row.kind === "depends");
+    const owners = retargeted.length === 0 ? [] : await tx.select({ id: items.id, projectId: items.projectId }).from(items).where(inArray(items.id, retargeted.map((row) => row.itemId)));
+    const projectOf = new Map(owners.map((owner) => [owner.id, owner.projectId]));
+    for (const row of retargeted) {
+      edgeEvents.push({ projectId: ownProjects.get(projectOf.get(row.itemId)!)!, entityType: "item", entityId: row.itemId, kind: "dependency-retargeted", before: { dependsOn: `${self.key}:${row.targetRef}` }, after: { dependsOn: `${self.key}:${map.get(row.targetRef)}` } });
     }
     const scopedEdges = edgeEvents.length;
 
@@ -327,35 +361,74 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
       else await tx.insert(layoutPositions).values({ projectId: input.projectId, node: to, x: row.x, y: row.y });
     }
 
-    // Mentions in this project's prose, each rewrite logged with its before and after so it can be undone.
+    // Mentions in prose, each rewrite logged in the project whose text changed, with its before and after so it can be
+    // undone. In this project both forms are mentions of the moved items: a bare ref, and a keyed one (`apm:MCP-3`),
+    // since a plan can name its own items with its key too. In the owner's other projects only the keyed form is,
+    // which is the prose counterpart of the scoped dependencies retargeted above: without it a link written across
+    // plans (`CTX-18.1`) would point at the tombstone. Another owner's text is never read, since keys are unique per
+    // owner and their `apm:` names their own project.
     const mentions: Mention[] = [];
     const proseEvents: Omit<EventInput, "actor">[] = [];
     if (input.rewriteMentions !== false) {
-      // Postgres picks the rows that could mention a moved ref, so only those come back: a sub-item's ref starts with its
-      // root's, so one pattern per renamed root catches the whole subtree. The match is a superset (`MCP-2` is in
-      // `MCP-21`); `rewriteRefs` decides what is really a mention.
-      const roots = renames.map(({ from }) => `%${from.replace(/[\\%_]/g, "\\$&")}%`);
-      const mentioning = (column: AnyColumn) => or(...roots.map((pattern) => like(column, pattern)));
+      const bothForms = (text: string) => {
+        const bare = rewriteRefs(text, map);
+        const keyed = rewriteKeyedRefs(bare.text, self.key, map);
+        return { text: keyed.text, times: bare.times + keyed.times };
+      };
+      const keyedOnly = (text: string) => rewriteKeyedRefs(text, self.key, map);
+      // A ref as the reply names it: bare in this project, with its key in another.
+      const named = (projectId: string, ref: string) => (projectId === input.projectId ? ref : `${keyOf.get(projectId)}:${ref}`);
+
+      // The text to rewrite is found through the mention edges (`CTX-18.1`), never by searching it: the items whose
+      // title, body or comments name a moved item, plus the moved items themselves, since an item naming itself has no
+      // edge. In this project an edge points at the item's id, which a rename keeps; from another project it names the
+      // ref, already retargeted above, so both the old and the new ref are asked for (the rewrite decides what is
+      // really a mention). Only the owner's items, since another person's `apm:` names their own project.
+      const fromHere = await tx
+        .select({ id: dependencies.itemId })
+        .from(dependencies)
+        .where(and(eq(dependencies.kind, "mentions"), inArray(dependencies.dependsOnId, movingIds)));
+      const fromElsewhere = await tx
+        .select({ id: scopedDependencies.itemId })
+        .from(scopedDependencies)
+        .where(
+          and(
+            eq(scopedDependencies.kind, "mentions"),
+            eq(scopedDependencies.targetProject, self.key),
+            inArray(scopedDependencies.targetRef, [...map.keys(), ...map.values()]),
+            inArray(scopedDependencies.itemId, ownedItems),
+          ),
+        );
+      const candidates = [...new Set([...movingIds, ...fromHere.map((row) => row.id), ...fromElsewhere.map((row) => row.id)])];
       const liveItems = await tx
         .select()
         .from(items)
-        .where(and(eq(items.projectId, input.projectId), isNull(items.deletedAt), or(mentioning(items.title), mentioning(items.body))));
+        .where(and(inArray(items.id, candidates), isNull(items.deletedAt)));
+      const rewriteFor = (projectId: string) => (projectId === input.projectId ? bothForms : keyedOnly);
       for (const item of liveItems) {
-        const title = rewriteRefs(item.title, map);
-        const body = rewriteRefs(item.body ?? "", map);
+        const rewrite = rewriteFor(item.projectId);
+        const title = rewrite(item.title);
+        const body = rewrite(item.body ?? "");
         if (title.times + body.times === 0) continue;
-        await tx.update(items).set({ title: title.text, body: item.body === null ? null : body.text }).where(eq(items.id, item.id));
-        await rewriteQuotes(tx, { itemId: item.id }, map);
-        mentions.push({ item: item.ref, times: title.times + body.times });
-        proseEvents.push({ projectId: input.projectId, entityType: "item", entityId: item.id, kind: "mentions-renamed", before: { title: item.title, body: item.body }, after: { title: title.text, body: item.body === null ? null : body.text } });
+        const text = { title: title.text, body: item.body === null ? null : body.text };
+        await tx.update(items).set(text).where(eq(items.id, item.id));
+        await rewriteQuotes(tx, { itemId: item.id }, rewrite);
+        // Read after the move above, so a moved item is already on its new ref.
+        mentions.push({ item: named(item.projectId, item.ref), times: title.times + body.times });
+        proseEvents.push({ projectId: ownProjects.get(item.projectId)!, entityType: "item", entityId: item.id, kind: "mentions-renamed", before: { title: item.title, body: item.body }, after: text });
       }
-      const refOf = new Map(all.map((item) => [item.id, after(item.ref)]));
-      for (const comment of await tx.select().from(comments).where(and(eq(comments.projectId, input.projectId), mentioning(comments.body)))) {
-        const body = rewriteRefs(comment.body, map);
+      // A comment's mentions are its item's edges, so the comments to read are the same items'.
+      const on = new Map(liveItems.map((item) => [item.id, named(item.projectId, item.ref)]));
+      const remarks = liveItems.length === 0 ? [] : await tx.select().from(comments).where(inArray(comments.itemId, [...on.keys()]));
+      for (const { itemId, ...comment } of remarks) {
+        // Every comment here was fetched through its item, so it has one.
+        const item = on.get(itemId ?? "");
+        if (item === undefined) continue;
+        const body = rewriteFor(comment.projectId)(comment.body);
         if (body.times === 0) continue;
         await tx.update(comments).set({ body: body.text }).where(eq(comments.id, comment.id));
-        mentions.push({ comment: comment.id, on: comment.itemId === null ? null : (refOf.get(comment.itemId) ?? null), times: body.times });
-        proseEvents.push({ projectId: input.projectId, entityType: "comment", entityId: comment.id, kind: "mentions-renamed", before: { body: comment.body }, after: { body: body.text } });
+        mentions.push({ comment: comment.id, on: item, times: body.times });
+        proseEvents.push({ projectId: ownProjects.get(comment.projectId)!, entityType: "comment", entityId: comment.id, kind: "mentions-renamed", before: { body: comment.body }, after: { body: body.text } });
       }
     }
 
@@ -388,11 +461,11 @@ export async function renameItems(db: Database, input: RenameInput, actor: Actor
  * something, not what it claims, so leaving the old wording would report every sourced claim mentioning a moved
  * item as "text changed since". The rename is recorded in the event log, which is where that history belongs.
  */
-async function rewriteQuotes(tx: Tx, owner: { itemId: string }, map: ReadonlyMap<string, string>): Promise<void> {
+async function rewriteQuotes(tx: Tx, owner: { itemId: string }, rewrite: (text: string) => { text: string; times: number }): Promise<void> {
   const ownedBy = eq(sourceReferences.itemId, owner.itemId);
   const rows = await tx.select().from(sourceReferences).where(and(ownedBy, isNull(sourceReferences.retiredAt)));
   for (const row of rows) {
-    const quoted = rewriteRefs(row.quotedText, map);
+    const quoted = rewrite(row.quotedText);
     if (quoted.times > 0) await tx.update(sourceReferences).set({ quotedText: quoted.text }).where(eq(sourceReferences.id, row.id));
   }
 }
