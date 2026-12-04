@@ -1624,6 +1624,61 @@ describe("a plan written by a newer attraverso (IMP-22)", () => {
     await setLayout(a.db, a.projectId, { "area:MCP": { x: 40, y: 50 } }, ACTOR);
     await a.store.save(a.db);
     expect(await readFile(a.path, "utf8")).toBe(a.text);
+    expect(parse(await readFile(join(dirname(a.path), ".attraverso", "layout.yaml"), "utf8"))).toEqual({ apm: { "area:MCP": "40,50" } });
+    await a.done();
+  });
+
+  /** A references file with a key this code doesn't know, beside a plan it knows entirely. */
+  async function referencesFromTheFuture() {
+    const dir = await mkdtemp(join(tmpdir(), "apm-newer-refs-"));
+    const path = join(dir, "attraverso.yaml");
+    const refsPath = join(dir, ".attraverso", "references.yaml");
+    const first = await freshDb();
+    const writer = createStoreFile(path);
+    await writer.open(first.db);
+    const project = await createProject(first.db, { key: "apm", name: "AI PM", type: "software", ownerId: first.ownerId }, ACTOR);
+    await createItem(
+      first.db,
+      { projectId: project.id, area: "OPS", title: "hosting", body: "Postgres 18.4 runs in production [ref pg18].", sources: { pg18: { source: "test", detail: "yarn cloud:check" } } },
+      ACTOR,
+    );
+    await writer.save(first.db);
+    await first.close();
+
+    const raw = parse(await readFile(refsPath, "utf8")) as { apm: { items: Record<string, Record<string, Record<string, unknown>[]>> } };
+    raw.apm.items["OPS-1"]!.pg18![0]!.future_note = "kept";
+    const refsText = stringify(raw, YAML_FORMAT);
+    await writeFile(refsPath, refsText);
+
+    const { db, ownerId, close } = await freshDb();
+    const store = createStoreFile(path);
+    await store.open(db);
+    const projectId = one(await listProjects(db, ownerId)).id;
+    return { dir, path, refsPath, refsText, db, store, projectId, done: async () => (await close(), rm(dir, { recursive: true, force: true })) };
+  }
+
+  it("still saves a layout change beside a references file with unknown keys, and leaves that file as it was", async () => {
+    const a = await referencesFromTheFuture();
+    const plan = await readFile(a.path, "utf8");
+    await setLayout(a.db, a.projectId, { "area:OPS": { x: 40, y: 50 } }, ACTOR);
+    await a.store.save(a.db);
+    expect(await readFile(a.refsPath, "utf8")).toBe(a.refsText);
+    expect(await readFile(a.path, "utf8")).toBe(plan);
+    expect(parse(await readFile(join(a.dir, ".attraverso", "layout.yaml"), "utf8"))).toEqual({ apm: { "area:OPS": "40,50" } });
+    // And again after a reload, which recomputes the baseline rather than keeping the one from boot.
+    await writeFile(join(a.dir, ".attraverso", "layout.yaml"), "apm:\n  area:OPS: 1,2\n");
+    await a.store.refresh(a.db);
+    await setLayout(a.db, a.projectId, { "area:OPS": { x: 7, y: 8 } }, ACTOR);
+    await a.store.save(a.db);
+    expect(await readFile(a.refsPath, "utf8")).toBe(a.refsText);
+    await a.done();
+  });
+
+  it("refuses a sources edit to a references file with unknown keys, naming the file", async () => {
+    const a = await referencesFromTheFuture();
+    await editItem(a.db, { projectId: a.projectId, ref: "OPS-1", sources: { pg18: { source: "docs", detail: "README.md" } } }, ACTOR);
+    await expect(a.store.save(a.db)).rejects.toThrow(/refusing to save: .*references\.yaml has fields this version of attraverso doesn't know \(apm\.items\.OPS-1\.pg18\.0\.future_note\)/);
+    expect(await readFile(a.refsPath, "utf8")).toBe(a.refsText);
     await a.done();
   });
 
