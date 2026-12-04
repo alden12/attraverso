@@ -161,6 +161,35 @@ describe("resolveStores", () => {
     ]);
   });
 
+  it("keeps the plain-named repo over a throwaway copy of it, whichever is found first", () => {
+    const org = scratch();
+    const plan = (id: string) =>
+      `projects:\n  - key: web\n    name: web\n    type: software\n    status: active\n    id: ${id}\n    created_at: "2026-12-04T00:00:00.000Z"\n    updated_at: "2026-12-04T00:00:00.000Z"\n    areas: []\n    items: []\n`;
+    // `a-web-copy` sorts first and is not named as a copy of `web` (no shared stem), so plain order decides it.
+    for (const name of ["web-test", "web", "a-web-copy"]) {
+      gitInit(join(org, name));
+      file(join(org, name, "attraverso.yaml"), plan(`id-${name}`));
+    }
+    const original = process.cwd;
+    process.cwd = () => org;
+    try {
+      const { paths, skipped } = resolveStores();
+      expect(paths).toEqual([join(org, "a-web-copy", "attraverso.yaml")]);
+      expect(skipped.map(({ path }) => path).sort()).toEqual([join(org, "web", "attraverso.yaml"), join(org, "web-test", "attraverso.yaml")].sort());
+    } finally {
+      process.cwd = original;
+    }
+    rmSync(join(org, "a-web-copy"), { recursive: true, force: true });
+    process.cwd = () => org;
+    try {
+      const { paths, skipped } = resolveStores();
+      expect(paths).toEqual([join(org, "web", "attraverso.yaml")]);
+      expect(skipped).toEqual([{ path: join(org, "web-test", "attraverso.yaml"), reason: "its project web is already loaded from web/attraverso.yaml" }]);
+    } finally {
+      process.cwd = original;
+    }
+  });
+
   it("makes the first plan found below primary in an org folder with none of its own", () => {
     const org = scratch();
     gitInit(join(org, "web"));

@@ -10,7 +10,7 @@ import { basename } from "node:path";
 import type { Database } from "../db/client";
 import { createInMemoryDb } from "../db/memory";
 import { requireCurrentSchema } from "../db/schemaVersion";
-import { accessTo, createStoreFile, displayPath, resolveStores, storePathsIn, type StoreAccess } from "../serialise/store";
+import { accessTo, createStoreFile, displayPath, fromHere, resolveStores, storePathsIn, type StoreAccess } from "../serialise/store";
 import { MAX_PLANS, MAX_REPOS } from "../serialise/discover";
 import { createUnavailableMediaStore } from "../media/store";
 import { isLegacyStore } from "../serialise/paths";
@@ -57,7 +57,7 @@ export async function fileBacked(): Promise<Runtime> {
       // The first few by name; an app keeping a plan per session under one key would otherwise fill the line.
       skipped
         .slice(0, 3)
-        .map(({ path, reason }) => `; skipped ${displayPath(path)}: ${reason}`)
+        .map(({ path, reason }) => `; skipped ${fromHere(path)}: ${reason}`)
         .join("") +
       (skipped.length > 3 ? `; and ${skipped.length - 3} more skipped` : ""),
   };

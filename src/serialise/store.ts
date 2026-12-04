@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { isStoreFile, layoutPathFor, LEGACY_STORE_SUFFIX, referencesPathFor, STORE_FILE } from "./paths";
 import { findStoresDown, walkRootFor } from "./discover";
 import type { Database } from "../db/client";
@@ -143,14 +143,40 @@ function keepDistinct(kept: string[], found: string[]): { extra: string[]; skipp
       continue;
     }
     const clash = handles.find((handle) => owner.has(handle));
-    if (clash !== undefined) {
-      skipped.push({ path, reason: `its project ${clash.replace(/^key /, "")} is already loaded from ${displayPath(owner.get(clash)!)}` });
+    const incumbent = clash === undefined ? undefined : owner.get(clash)!;
+    const project = clash?.replace(/^(key|id) /, "");
+    if (incumbent !== undefined && !(extra.includes(incumbent) && isCopyOf(incumbent, path))) {
+      skipped.push({ path, reason: `its project ${project} is already loaded from ${fromHere(incumbent)}` });
       continue;
+    }
+    if (incumbent !== undefined) {
+      // The one already kept is a throwaway copy of this one (`web-test` beside `web`): this one takes its place.
+      extra.splice(extra.indexOf(incumbent), 1);
+      for (const [handle, holder] of owner) if (holder === incumbent) owner.delete(handle);
+      skipped.push({ path: incumbent, reason: `its project ${project} is already loaded from ${fromHere(path)}` });
     }
     for (const handle of handles) owner.set(handle, path);
     extra.push(path);
   }
   return { extra, skipped };
+}
+
+/**
+ * A found plan as a person reads it on the startup line: relative to where the server started, since plans from
+ * several repos are told apart by their folders, which `displayPath` (relative to each one's own repo) drops.
+ */
+export const fromHere = (path: string): string => relative(process.cwd(), path) || path;
+
+/**
+ * Whether the repo holding `copy` looks like a throwaway copy of the one holding `original`: its folder's name is
+ * the original's plus a suffix (`web-test`, `web_old`, `web.bak` beside `web`), which is how a second clone gets
+ * named. Alden's rule (2026-12-04), for when two found plans hold the same project; plain lengths would not do, since
+ * an unrelated repo's name can be shorter than the real one's.
+ */
+function isCopyOf(copy: string, original: string): boolean {
+  const name = (path: string) => basename(repoRootAbove(dirname(path)) ?? dirname(path));
+  const [c, o] = [name(copy), name(original)];
+  return c.length > o.length && c.startsWith(o) && /^[-_.]/.test(c.slice(o.length));
 }
 
 /**
