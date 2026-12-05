@@ -490,6 +490,18 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // Explicit generics: an empty literal would otherwise infer `never[]` and every later setNodes/setEdges
   // call would be a type error against it.
   const [nodes, setNodes] = useNodesState<RoadmapNode>([]);
+  // The project another project's box or placeholder stands for, when this viewer has loaded it and so can open its
+  // page: undefined for anything else, and for a project that isn't loaded here, which a click can't reach.
+  const loadedKeys = useMemo(() => new Set(plan.projects.map((candidate) => candidate.key)), [plan.projects]);
+  const projectOpened = useCallback(
+    (node: RoadmapNode): string | undefined => {
+      if (node.type === "ghost") return loadedKeys.has(node.data.project) ? node.data.project : undefined;
+      if (node.type !== "area" || node.data.foreign !== true) return undefined;
+      return node.data.nested ?? (loadedKeys.has(node.data.area) ? node.data.area : undefined);
+    },
+    [loadedKeys],
+  );
+  const opensProject = useCallback((node: RoadmapNode) => projectOpened(node) !== undefined, [projectOpened]);
   // React Flow's handle, for panning to a search hit, and the hit waiting to be panned to: picking one can first
   // unhide or expand it, so the pan waits until its node has been drawn (the effect below).
   const flow = useRef<ReactFlowInstance<RoadmapNode, Edge> | null>(null);
@@ -687,11 +699,15 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
         const own = !node.id.startsWith("elsewhere:") && (node.data as { nested?: string }).nested === undefined;
         const info = own && (node.type === "area" || node.type === "overview") ? project?.areaInfo[(node.data as { area: string }).area] : undefined;
         if (info !== undefined) sized = { ...sized, data: { ...sized.data, name: info.name, description: info.description } } as RoadmapNode;
+        // What a click takes to another project's page says so on hover (`opens-project`, styles.css): a nested plan's
+        // box, and a box of another project's placeholders, or one of the placeholders, when that project is loaded
+        // here. Not one that isn't, which has no page to go to, so it mustn't look like a link.
+        if (opensProject(node)) sized = { ...sized, className: "opens-project" };
         return picked.has(node.id) ? { ...sized, selected: true } : sized;
       });
     });
     // layoutNonce forces a re-run after a reset or a drop (the memory ref changed, which React cannot see).
-  }, [items, areas, colours, colourMode, selectedId, hiddenIds, collapsedAreas, layoutNonce, remember, setNodes, project?.areaInfo, nestedPlans]);
+  }, [items, areas, colours, colourMode, selectedId, hiddenIds, collapsedAreas, layoutNonce, remember, setNodes, project?.areaInfo, nestedPlans, opensProject]);
 
   // Edges are their own layer: hover and selection restyle them here without touching the node layout above.
   useEffect(() => {
@@ -899,9 +915,12 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
         node.type === "item" || node.type === "ticket" ? `${key}/${encodeURIComponent((node.data as { item: RoadmapItem }).item.id)}` : key;
       return;
     }
-    const nestedKey = (node.data as { nested?: string }).nested;
-    if (node.type === "area" && nestedKey !== undefined) {
-      window.location.hash = encodeURIComponent(nestedKey);
+    // A nested plan's box opens that plan; a box of another project's placeholders, or a placeholder, opens that
+    // project (with the item, for a placeholder) when it is loaded here, and does nothing when it isn't.
+    const opened = projectOpened(node as RoadmapNode);
+    if (opened !== undefined) {
+      const ref = node.type === "ghost" ? (node.data as { ref: string }).ref : undefined;
+      window.location.hash = ref === undefined ? encodeURIComponent(opened) : `${encodeURIComponent(opened)}/${encodeURIComponent(ref)}`;
       return;
     }
     if (node.type === "item" || node.type === "ticket") {

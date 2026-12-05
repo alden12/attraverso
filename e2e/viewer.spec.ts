@@ -120,10 +120,35 @@ test.describe("the served store", () => {
     await expect(page.locator(".ghost-node", { hasText: first!.split(":")[1]! }).first()).toBeVisible();
   });
 
-  test("a placeholder is inert, because there is nothing to open", async ({ page }) => {
-    await page.locator(".ghost-node").first().click();
-    // No detail pane: selecting it would name an item this project does not have.
+  test("a placeholder for a project loaded here opens it, and only that one looks like a link", async ({ page }) => {
+    await page.route("**/api/store", (route) =>
+      route.fulfill({
+        json: {
+          path: "/tmp/two.yaml",
+          store: {
+            projects: [
+              { key: "apm", name: "AI PM", items: [{ ref: "MCP-1", area: "MCP", title: "the server", status: "to-do", deps: ["other:OTH-1", "gone:GONE-1"] }] },
+              { key: "other", name: "Other", items: [{ ref: "OTH-1", area: "OTH", title: "a thing elsewhere", status: "to-do" }] },
+            ],
+          },
+        },
+      }),
+    );
+    // Reloaded, since the page is already open on the served store and a new hash alone doesn't fetch it again.
+    await page.goto("/#apm");
+    await page.reload();
+    const loaded = page.locator('.react-flow__node[data-id="area:elsewhere:other"]');
+    const missing = page.locator('.react-flow__node[data-id="area:elsewhere:gone"]');
+    await expect(loaded).toHaveClass(/opens-project/);
+    await expect(missing).not.toHaveClass(/opens-project/);
+    await expect(page.locator('.react-flow__node[data-id="elsewhere:gone:GONE-1"]')).not.toHaveClass(/opens-project/);
+    // One for a project not loaded here is inert: no detail pane, since selecting it would name an item this project
+    // doesn't have, and nowhere to go.
+    await page.locator('.react-flow__node[data-id="elsewhere:gone:GONE-1"]').click();
     await expect(page.locator(".detail")).toHaveCount(0);
+    await expect(page).toHaveURL(/#apm$/);
+    await page.locator('.react-flow__node[data-id="elsewhere:other:OTH-1"]').click();
+    await expect(page).toHaveURL(/#other\/OTH-1$/);
   });
 
   test("opens the detail pane with the ticket's own prose", async ({ page }) => {
