@@ -75,12 +75,12 @@ export type OverviewNode = Node<AreaNodeData, "overview">;
 export const overviewIdFor = (area: string): string => `overview:${area}`;
 export type RoadmapNode = AreaNode | TicketNode | ItemNode | GhostNode | OverviewNode;
 
-/** The placeholder's node id, namespaced so it can never collide with a ref in this project. */
 /** A line's muted resting grey, and the brighter grey it lights to when it has no hue of its own. Named because App
  *  tells a resting line apart by its stroke when it lights the hovered or clicked one. */
 export const EDGE_REST = "#7c8aa0";
 export const EDGE_LIT = "#cbd5e1";
 
+/** The placeholder's node id, namespaced so it can never collide with a ref in this project. */
 export const ghostIdFor = (project: string, ref: string): string => `elsewhere:${project}:${ref}`;
 
 /** The pseudo-area one foreign project's placeholders are boxed in. */
@@ -779,7 +779,19 @@ function nestedBox(plan: NestedPlan, colourMode: ColourMode): BuiltArea {
   // pass), so the box is sized to what is drawn rather than leaving holes where the hidden (done) work would sit.
   const visible = plan.hiddenIds.size === 0 ? plan.items : plan.items.filter((item) => !plan.hiddenIds.has(item.id));
   const order: Order = visible.length === plan.items.length ? "every-pair" : "neighbours";
-  const built = buildGraph(visible, areasOf(visible), plan.colours, colourMode, null, new Set(), plan.memory, new Set(), order, plan.nested);
+  const compact = buildGraph(visible, areasOf(visible), plan.colours, colourMode, null, new Set(), plan.memory, new Set(), order, plan.nested);
+  // Data from a full pass when anything is hidden, by id, as App's compact pass takes it: only that pass knows which
+  // links lead to filtered-out work (the handle hints) and counts an area's hidden items. Positions and sizes stay
+  // the compact pass's.
+  const full =
+    visible.length === plan.items.length
+      ? null
+      : new Map(
+          buildGraph(plan.items, areasOf(plan.items), plan.colours, colourMode, null, plan.hiddenIds, plan.memory, new Set(), "every-pair", plan.nested).map(
+            (node) => [node.id, node],
+          ),
+        );
+  const built = full === null ? compact : compact.map((node) => ({ ...node, data: full.get(node.id)?.data ?? node.data }) as RoadmapNode);
   const kept = built.filter((node) => node.type !== "ghost" && !(node.type === "area" && node.data.foreign === true && node.data.nested === undefined));
   const prefix = ghostIdFor(plan.key, "");
   // A deeper nested plan's box and name label (`area:elsewhere:key`, `overview:elsewhere:key`) are namespaced already,

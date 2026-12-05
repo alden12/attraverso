@@ -267,6 +267,20 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     expect(drawn.some((id) => id === "elsewhere:sub:SUB-3")).toBe(false);
   });
 
+  it("keeps the hint on a nested card that links to hidden work, with or without its own filter", () => {
+    const data = (plan: NestedPlan, id: string) =>
+      buildGraph(shown, ["MCP"], {}, "area", null, new Set(), {}, new Set(), "every-pair", [plan]).find((node) => node.id === `elsewhere:sub:${id}`)?.data as
+        | { hiddenLinkIn: boolean; hiddenLinkOut: boolean }
+        | undefined;
+    const linked: NestedPlan = { ...sub, items: [item("SUB-1"), item("SUB-2", ["SUB-1"]), item("SUB-3", ["SUB-2"]), item("SUB-4")], hiddenIds: new Set(["SUB-1"]) };
+    expect(data(linked, "SUB-2")).toMatchObject({ hiddenLinkIn: true, hiddenLinkOut: false });
+    expect(data(linked, "SUB-3")).toMatchObject({ hiddenLinkIn: false, hiddenLinkOut: false });
+    expect(data(linked, "SUB-1")).toBeUndefined();
+    // Hiding the dependent instead puts the hint on the other handle; hiding nothing puts it on neither.
+    expect(data({ ...linked, hiddenIds: new Set(["SUB-3"]) }, "SUB-2")).toMatchObject({ hiddenLinkIn: false, hiddenLinkOut: true });
+    expect(data({ ...linked, hiddenIds: new Set() }, "SUB-2")).toMatchObject({ hiddenLinkIn: false, hiddenLinkOut: false });
+  });
+
   describe("two levels deep", () => {
     const subsub: NestedPlan = { key: "subsub", name: "Deeper", items: [item("DEEP-1"), item("DEEP-2")], colours: {}, memory: {}, hiddenIds: new Set(), nested: [] };
     const outer: NestedPlan = { ...sub, nested: [subsub] };
