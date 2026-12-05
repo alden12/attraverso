@@ -1854,6 +1854,15 @@ a.toolbtn {
 .board__corner {
   min-width: 0;
 }
+/* The project menu's pill likewise (`VIEW-63.2`): its wrapper would otherwise keep the pill's full width, a long name
+   and its "+2" spilling over the column heads, where the pill's own cap above only reaches the wrapper. */
+.board__corner .project-menu {
+  min-width: 0;
+  max-width: 100%;
+}
+.board__corner .project-fab__more {
+  flex: none;
+}
 .board__column {
   display: flex;
   align-items: center;
