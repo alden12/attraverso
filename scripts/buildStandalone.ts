@@ -33,7 +33,7 @@ const PACKAGE_NAME = "attraverso";
  * package (`OPTIONAL_EXTENSIONS`); nothing here imports it. Optional, so an install where it can't be had still gets
  * attraverso. To go once the reviewer is built into the viewer (VIEW-74.2).
  */
-const ALPHA_EXTRAS = { "@traverso/pr-reviewer": "^0.3.0" };
+const ALPHA_EXTRAS = { "@traverso/pr-reviewer": "^0.4.0" };
 // Found by resolution, not by path: in this package's own checkout PGlite is in `node_modules` beside it, but in
 // the development workspace it is hoisted to the root's, and a fixed path is right in only one of the two.
 // Its `exports` map does not expose `package.json`, so this resolves the main entry, which sits in `dist` beside
