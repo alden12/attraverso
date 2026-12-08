@@ -72,7 +72,25 @@ export type GhostNode = Node<GhostNodeData, "ghost">;
  * Same size and place as the frame, never selected, dragged or clicked.
  */
 export type OverviewNode = Node<AreaNodeData, "overview">;
-export const overviewIdFor = (area: string): string => `overview:${area}`;
+
+/**
+ * The node-id namespaces. A bare ref is one of this plan's cards; the rest are prefixed, so no id of one kind can
+ * collide with another's: an area's frame (`area:KEY`), its zoomed-out overview (`overview:KEY`), and anything from
+ * another project (`elsewhere:key:REF`: a placeholder card, or since `VIEW-63.2` a nested plan's own nodes, its box
+ * being `elsewhere:key` as an area). Spelled once here, with what builds and reads them, so the readers can't drift
+ * from the builders. `VIEW-63.5`'s scoped ids (`key:REF`) will replace most of this.
+ */
+const AREA = "area:";
+const OVERVIEW = "overview:";
+const ELSEWHERE = "elsewhere:";
+/** An area's frame, by area key (a foreign box's key being `elsewhere:key`). */
+export const areaIdFor = (area: string): string => `${AREA}${area}`;
+export const isAreaId = (id: string): boolean => id.startsWith(AREA);
+/** The area key an `area:` id is for. */
+export const areaOfId = (id: string): string => id.slice(AREA.length);
+export const overviewIdFor = (area: string): string => `${OVERVIEW}${area}`;
+/** Whether a node is another project's: a placeholder, or a nested plan's own node. */
+export const isElsewhere = (id: string): boolean => id.startsWith(ELSEWHERE);
 export type RoadmapNode = AreaNode | TicketNode | ItemNode | GhostNode | OverviewNode;
 
 /** A line's muted resting grey, and the brighter grey it lights to when it has no hue of its own. Named because App
@@ -81,10 +99,10 @@ export const EDGE_REST = "#7c8aa0";
 export const EDGE_LIT = "#cbd5e1";
 
 /** The placeholder's node id, namespaced so it can never collide with a ref in this project. */
-export const ghostIdFor = (project: string, ref: string): string => `elsewhere:${project}:${ref}`;
+export const ghostIdFor = (project: string, ref: string): string => `${ELSEWHERE}${project}:${ref}`;
 
 /** The pseudo-area one foreign project's placeholders are boxed in. */
-const foreignArea = (project: string): string => `elsewhere:${project}`;
+const foreignArea = (project: string): string => `${ELSEWHERE}${project}`;
 
 /** Every dependency in this plan that names another project, paired with the item that declares it. */
 export function foreignLinks(items: RoadmapItem[]): { ghostId: string; project: string; ref: string; dependent: string }[] {
@@ -232,13 +250,13 @@ const PAD_TOP = 46; // box title bar
 // find your way by), and the extra height is given back above it so it does not sit cramped against the cards.
 const AREA_PAD_TOP = 52;
 /** The title bar above a container's children: an area frame's (`area:KEY`) or a parent item's box. */
-const padTopOf = (containerId: string | undefined): number => (containerId?.startsWith("area:") ? AREA_PAD_TOP : PAD_TOP);
+const padTopOf = (containerId: string | undefined): number => (containerId !== undefined && isAreaId(containerId) ? AREA_PAD_TOP : PAD_TOP);
 const PAD_BOTTOM = 20;
 const AREA_GAP: Gap = { x: 68, y: 68 }; // between area boxes - a wide gutter so cross-area links have room to run
 // A collapsed area's summary box (`VIEW-34`): one card wide, so it sits in the map at the scale of what it stands
 // for, and tall enough for the title bar and a row of status counts.
 const COLLAPSED_SIZE = { width: ITEM_WIDTH + 2 * PAD_X, height: 104 };
-export const collapsedNodeId = (area: string): string => `area:${area}`;
+export const collapsedNodeId = areaIdFor;
 const GHOST_HEIGHT = 34; // a placeholder carries a ref and nothing else, so it needs no room for a title
 const GHOST_GAP = 12;
 const RANKSEP = 92; // dagre horizontal rank spacing (the flow direction)
@@ -796,9 +814,9 @@ function nestedBox(plan: NestedPlan, colourMode: ColourMode): BuiltArea {
   const prefix = ghostIdFor(plan.key, "");
   // A deeper nested plan's box and name label (`area:elsewhere:key`, `overview:elsewhere:key`) are namespaced already,
   // and keep their ids, which `endOnBoxes` ends lines on and a click reads the plan's key from.
-  const namespaced = (id: string): boolean => id.startsWith("elsewhere:") || id.startsWith("area:elsewhere:") || id.startsWith("overview:elsewhere:");
+  const namespaced = (id: string): boolean => [ELSEWHERE, areaIdFor(ELSEWHERE), overviewIdFor(ELSEWHERE)].some((prefix) => id.startsWith(prefix));
   const scoped = (id: string): string => (namespaced(id) ? id : `${prefix}${id}`);
-  const boxId = `area:${foreignArea(plan.key)}`;
+  const boxId = areaIdFor(foreignArea(plan.key));
   let width = 0;
   let height = 0;
   for (const node of kept) {
@@ -834,17 +852,17 @@ export function endOnBoxes(edges: Edge[], nested: NestedPlan[], hiddenIds: Set<s
   const walk = (list: NestedPlan[]): void => list.forEach((plan) => (plans.set(plan.key, plan), walk(plan.nested)));
   walk(nested);
   const filtered = (id: string): boolean => {
-    if (far || !id.startsWith("elsewhere:")) return false;
+    if (far || !isElsewhere(id)) return false;
     const [, key = "", ...rest] = id.split(":");
     return plans.get(key)?.hiddenIds.has(rest.join(":")) === true;
   };
   const end = (id: string): string => {
-    if (!id.startsWith("elsewhere:")) return id;
+    if (!isElsewhere(id)) return id;
     const [, key = "", ...rest] = id.split(":");
     const plan = plans.get(key);
     if (plan === undefined) return id;
     const ref = rest.join(":");
-    return !far && plan.items.some((item) => item.id === ref) ? id : `area:${foreignArea(key)}`;
+    return !far && plan.items.some((item) => item.id === ref) ? id : areaIdFor(foreignArea(key));
   };
   const seen = new Set<string>();
   return edges.flatMap((edge) => {
@@ -853,11 +871,11 @@ export function endOnBoxes(edges: Edge[], nested: NestedPlan[], hiddenIds: Set<s
     if (source === edge.source && target === edge.target) return [edge];
     const pair = `${source} ${target}`;
     // A box joined to a card inside itself says nothing: the line is about crossing into the box.
-    const within = (box: string, other: string) => box.startsWith("area:elsewhere:") && other.startsWith(`${box.slice("area:".length)}:`);
+    const within = (box: string, other: string) => box.startsWith(areaIdFor(ELSEWHERE)) && other.startsWith(`${areaOfId(box)}:`);
     if (source === target || within(source, target) || within(target, source) || seen.has(pair)) return [];
     seen.add(pair);
     // Hidden only by this plan's own end, as `hiddenIds` filters it: the hidden card it now skips is not the reason.
-    const hidden = [source, target].some((id) => !id.startsWith("elsewhere:") && !id.startsWith("area:") && hiddenIds.has(id));
+    const hidden = [source, target].some((id) => !isElsewhere(id) && !isAreaId(id) && hiddenIds.has(id));
     return [{ ...edge, id: `${edge.id}@box`, source, target, hidden }];
   });
 }
@@ -877,7 +895,7 @@ export function nestedEdges(nested: NestedPlan[], rootKey: string, colourMode: C
     const prefix = ghostIdFor(plan.key, "");
     const end = (id: string): string | null => {
       if (id.startsWith(root)) return id.slice(root.length);
-      if (!id.startsWith("elsewhere:")) return `${prefix}${id}`;
+      if (!isElsewhere(id)) return `${prefix}${id}`;
       return drawn.has(id.split(":")[1] ?? "") ? id : null;
     };
     const own = buildEdges(plan.items, plan.colours, colourMode, null, null, null, plan.hiddenIds, new Set(), showMentions).flatMap((edge) => {
@@ -1041,7 +1059,7 @@ export function buildGraph(
     const topTickets = items.filter((item) => item.area === area && item.parent === null);
     if (topTickets.length === 0) return [];
     if (collapsed.has(area)) return [{ area, inner: { nodes: [], box: COLLAPSED_SIZE }, size: COLLAPSED_SIZE }];
-    const inner = buildContainer(`area:${area}`, topTickets);
+    const inner = buildContainer(areaIdFor(area), topTickets);
     // `boxOf` sizes every container for a parent item's title bar; an area's is taller.
     const size = { ...inner.box, height: inner.box.height + AREA_PAD_TOP - PAD_TOP };
     return [{ area, inner: { ...inner, box: size }, size }];
@@ -1057,15 +1075,15 @@ export function buildGraph(
     .sort()
     .map((project) => {
       const refs = [...dependentsByGhost.keys()]
-        .filter((id) => id.startsWith(`elsewhere:${project}:`))
-        .map((id) => id.slice(`elsewhere:${project}:`.length))
+        .filter((id) => id.startsWith(ghostIdFor(project, "")))
+        .map((id) => id.slice(ghostIdFor(project, "").length))
         .sort();
       const nodes: RoadmapNode[] = refs.map((ref, index) => {
         const ghostId = ghostIdFor(project, ref);
         return {
           id: ghostId,
           type: "ghost",
-          parentId: `area:${foreignArea(project)}`,
+          parentId: areaIdFor(foreignArea(project)),
           position: { x: PAD_X, y: AREA_PAD_TOP + index * (GHOST_HEIGHT + GHOST_GAP) },
           // Hidden with the last item that referenced it, matching the rule for an area box.
           hidden: (dependentsByGhost.get(ghostId) ?? []).every((id) => hiddenIds.has(id)),
@@ -1089,7 +1107,7 @@ export function buildGraph(
   const packed = {
     placements: arrange(
       areaBoxes.map((box) => ({ ...box, deps: [] })),
-      (area) => memory[`area:${area}`],
+      (area) => memory[areaIdFor(area)],
       AREA_GAP,
       // Skyline packing backfills the gaps shelf packing left, so it needs far less width slack: ~1.6 lands the
       // densest, roughly-landscape block (empirically ~88% filled).
@@ -1104,7 +1122,7 @@ export function buildGraph(
     const position = packed.placements.get(entry.area)!;
     if (entry.foreign !== undefined) {
       const foreignBox: AreaNode = {
-        id: `area:${entry.area}`,
+        id: areaIdFor(entry.area),
         type: "area",
         position: { x: position.x, y: position.y },
         hidden: entry.inner.nodes.every((node) => node.hidden === true),
@@ -1163,7 +1181,7 @@ export function buildGraph(
       return [summary];
     }
     const areaBox: AreaNode = {
-      id: `area:${entry.area}`,
+      id: areaIdFor(entry.area),
       type: "area",
       position: { x: position.x, y: position.y },
       hidden: areaItems.every((item) => hiddenIds.has(item.id)), // hide the box only when nothing in it shows
@@ -1201,7 +1219,7 @@ export function memoryOf(nodes: RoadmapNode[]): LayoutMemory {
   // Not placeholders, which are a fixed list, nor overviews, which sit wherever their area does.
   // Nor a nested plan's cards (`VIEW-63.2`), whose layout is their own plan's; its box's place is this plan's.
   for (const node of nodes) {
-    if (node.type !== "ghost" && node.type !== "overview" && !node.id.startsWith("elsewhere:")) memory[node.id] = remembered(node.parentId, node.position);
+    if (node.type !== "ghost" && node.type !== "overview" && !isElsewhere(node.id)) memory[node.id] = remembered(node.parentId, node.position);
   }
   return memory;
 }

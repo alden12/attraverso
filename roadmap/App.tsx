@@ -23,7 +23,7 @@ import { Metrics } from "./Metrics";
 import { canWrite, emptyViewNotice, saveLayout, setInNext, type Plan, type Selection } from "./store";
 import { useExtensions } from "./extensions";
 import { areasOf, STATUSES, type Status, splitScope } from "../scripts/tickets";
-import { areaColours, buildGraph, buildEdges, EDGE_LIT, EDGE_REST, endOnBoxes, filteredOut, memoryOf, nestedEdges, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
+import { areaColours, areaIdFor, areaOfId, buildGraph, buildEdges, EDGE_LIT, EDGE_REST, endOnBoxes, filteredOut, isAreaId, isElsewhere, memoryOf, nestedEdges, overviewIdFor, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 import { ItemNodeView } from "./ItemNode";
 import { AreaGroupNode, AreaOverviewNode } from "./AreaGroupNode";
 import { TicketGroupNode } from "./TicketGroupNode";
@@ -522,7 +522,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     const node = nodes.find((candidate) => candidate.id === panTo);
     if (node === undefined || node.hidden === true) return;
     // An area's frame fills the canvas (VIEW-36); a card keeps some of its neighbourhood around it.
-    const frame = panTo.startsWith("area:");
+    const frame = isAreaId(panTo);
     const instance = flow.current;
     // A frame later, so a graph that has only just started has measured its nodes and done its own first fit.
     // Not cancelled on cleanup: clearing `panTo` below re-runs this effect, which would cancel its own pan.
@@ -537,7 +537,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // the canvas there; a wide one keeps it open, so you can hop from area to area.
   const zoomToArea = (area: string) => {
     setHiddenAreas((set) => (set.has(area) ? toggle(set, area) : set));
-    setPanTo(`area:${area}`);
+    setPanTo(areaIdFor(area));
     if (narrow) setMenu(null);
   };
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -596,8 +596,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
       // An area resized by hand takes its overview with it as it goes, so the layer over it never lags the frame.
       const areaSizes = new Map<string, { width: number; height: number }>(
         changes.flatMap((change) =>
-          change.type === "dimensions" && change.resizing !== undefined && change.dimensions && change.id.startsWith("area:")
-            ? [[`overview:${change.id.slice("area:".length)}`, change.dimensions] as const]
+          change.type === "dimensions" && change.resizing !== undefined && change.dimensions && isAreaId(change.id)
+            ? [[overviewIdFor(areaOfId(change.id)), change.dimensions] as const]
             : [],
         ),
       );
@@ -691,12 +691,12 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
       const picked = new Set(current.filter((node) => node.selected === true).map((node) => node.id));
       return drawn.map((node) => {
         // An overview takes its area's hand-set size, so it keeps covering the frame after a resize.
-        const resized = resizedSizes.current[node.type === "overview" ? `area:${(node.data as { area: string }).area}` : node.id];
+        const resized = resizedSizes.current[node.type === "overview" ? areaIdFor((node.data as { area: string }).area) : node.id];
         let sized: RoadmapNode = resized ? { ...node, style: { ...node.style, width: resized.width, height: resized.height } } : node;
         // An area's name and description (PROJ-3), for its title and its zoomed-out overview. Laid on here rather
         // than passed into the layout, which places boxes and has no use for what they are called.
         // Not on a nested plan's areas, whose names are that plan's (`VIEW-63.2`).
-        const own = !node.id.startsWith("elsewhere:") && (node.data as { nested?: string }).nested === undefined;
+        const own = !isElsewhere(node.id) && (node.data as { nested?: string }).nested === undefined;
         const info = own && (node.type === "area" || node.type === "overview") ? project?.areaInfo[(node.data as { area: string }).area] : undefined;
         if (info !== undefined) sized = { ...sized, data: { ...sized.data, name: info.name, description: info.description } } as RoadmapNode;
         // What a click takes to another project's page says so on hover (`opens-project`, styles.css): a nested plan's
@@ -909,7 +909,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   const onNodeClick: NodeMouseHandler = (_event, node) => {
     // Anything inside a nested plan's box (`VIEW-63.2`) opens that plan's own page, where it can be worked on: a card
     // with that item open, an area or anything else on the plan itself. Nothing in it is this plan's to open here.
-    if (node.id.startsWith("elsewhere:") && node.type !== "ghost") {
+    if (isElsewhere(node.id) && node.type !== "ghost") {
       const key = encodeURIComponent(node.id.split(":")[1] ?? "");
       window.location.hash =
         node.type === "item" || node.type === "ticket" ? `${key}/${encodeURIComponent((node.data as { item: RoadmapItem }).item.id)}` : key;
