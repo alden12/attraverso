@@ -651,7 +651,14 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     // edge effect below), so it never rebuilds and repaints the node layer.
     const nodes = buildGraph(items, areas, colours, colourMode, selectedId, hiddenIds, memory.current, new Set(), "every-pair", nestedPlans);
     parents.current = new Map(nodes.map((node) => [node.id, node.parentId]));
-    const next = memoryOf(nodes);
+    // What is remembered is the plan laid out without nested plans (#206's review): ticking one is a view choice kept
+    // in this browser, so its box, and the root areas it pushes aside, must never reach the committed layout. With one
+    // ticked the box still packs among the root's areas on screen, from the same memory, and unticking restores the
+    // map exactly, as a filter does. Laying nested plans out beside the root instead is VIEW-63.2.1. Built again only
+    // while one is ticked; nested plans are off by default.
+    const next = memoryOf(
+      nestedPlans.length === 0 ? nodes : buildGraph(items, areas, colours, colourMode, selectedId, hiddenIds, memory.current, new Set(), "every-pair", []),
+    );
     if (unsaved.current || !sameLayout(next, memory.current)) {
       unsaved.current = false;
       memory.current = next;

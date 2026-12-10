@@ -671,6 +671,53 @@ test.describe("a nested plan on its parent's graph", () => {
     await expect(page).toHaveURL(/#sub\/SUB-1$/);
     await expect(page.locator("aside.detail .detail__id")).toHaveText("SUB-1");
   });
+
+  test("never saves a ticked plan's box, or what it pushed aside, to the plan's layout", async ({ page }) => {
+    // A nested plan big enough that its box, packed among the root's areas, pushes them aside, as a real one does.
+    const subItems = Array.from({ length: 8 }, (_, index) => ({ ref: `SUB-${index + 1}`, area: "SUB", title: `nested card ${index + 1}`, status: "to-do" }));
+    const rootItems = [
+      { ref: "MCP-1", area: "MCP", title: "the stdio server", status: "to-do", deps: ["sub:SUB-1"] },
+      { ref: "DATA-1", area: "DATA", title: "the schema", status: "to-do" },
+      { ref: "VIEW-1", area: "VIEW", title: "the graph", status: "to-do" },
+    ];
+    await page.route("**/api/store", (route) =>
+      route.fulfill({
+        json: {
+          ...NESTED,
+          store: {
+            projects: [
+              // The placeholder box for MCP-1's link sits top left with MCP just under it, so a box holding the whole
+              // nested plan in its place has to push MCP down.
+              { key: "apm", name: "AI PM", items: rootItems, layout: { "area:elsewhere:sub": "0,0", "area:MCP": "0,120", "area:DATA": "320,0", "area:VIEW": "320,210" } },
+              { key: "sub", name: "The sub plan", items: subItems },
+            ],
+          },
+        },
+      }),
+    );
+    const saves: Record<string, { x: number; y: number }>[] = [];
+    await page.route("**/api/layout*", (route) => {
+      saves.push((route.request().postDataJSON() as { layout: Record<string, { x: number; y: number }> }).layout);
+      return route.fulfill({ json: {} });
+    });
+    await page.goto("/?t=token#apm"); // a write token, so the layout is the plan's to save
+    await page.evaluate(() => window.localStorage.clear());
+    await page.reload();
+    await expect(page.locator(".item-node", { hasText: "MCP-1" })).toBeVisible();
+    await page.waitForTimeout(800);
+    const before = saves.at(-1);
+    const savedBefore = saves.length;
+
+    await page.locator(".project-fab").click();
+    await page.locator(".project-menu__nested", { hasText: "The sub plan" }).getByRole("checkbox").check();
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-nested="true"]')).toHaveCount(1);
+    await page.waitForTimeout(800);
+
+    // Drawn, but nothing of it saved: whatever is written after the tick is the layout from before it. (Before the
+    // tick, `area:elsewhere:sub` is the placeholder box for MCP-1's link, which is the plan's to keep, as it was.)
+    expect(saves.slice(savedBefore).every((layout) => JSON.stringify(layout) === JSON.stringify(before))).toBe(true);
+  });
 });
 
 /**
