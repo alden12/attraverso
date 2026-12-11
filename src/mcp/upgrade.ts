@@ -81,6 +81,9 @@ export async function upgradePlan(path: string): Promise<Upgraded> {
 export function plansToUpgrade(args: string[]): string[] {
   if (args.length === 0) return storePathsOnDisk();
   return args.flatMap((arg) => {
+    // The server's `--store` would otherwise read as a file called "--store" that does not exist; the upgrade takes
+    // its plans bare, so say that instead.
+    if (arg.startsWith("--")) throw new Error(`${arg} is not an option here: name the plan files or folders directly`);
     const path = resolve(arg);
     if (!existsSync(path)) throw new Error(`${arg} does not exist`);
     return statSync(path).isDirectory() ? findStoresDown(path).paths : [path];

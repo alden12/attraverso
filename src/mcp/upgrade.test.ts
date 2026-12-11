@@ -162,6 +162,10 @@ describe("attraverso upgrade", () => {
     expect((await from(join(repo, "apps", "x"), () => plansToUpgrade([]))).value).toEqual([nested]);
   });
 
+  it("names its plans bare, and refuses an option such as the server's `--store` by saying so", () => {
+    expect(() => plansToUpgrade(["--store", "x.yaml"])).toThrow("--store is not an option here");
+  });
+
   it("upgrades them through the command, and says there is a diff only when it wrote one", async () => {
     const { repo, nested } = await repoWithNestedOldPlan();
     const first = await from(repo, () => runUpgrade([]));

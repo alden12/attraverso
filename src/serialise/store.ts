@@ -128,10 +128,11 @@ function storesHere(): { kept: [string, ...string[]]; down: Discovery } {
 }
 
 /**
- * Every plan file on disk that the server would look at from here (`--store` and `APM_STORE_PATH` as ever), **none
- * left out for failing to parse or for a clash**: what `npx attraverso upgrade` converts (`DIST-17`). `resolveStores`
+ * Every plan file on disk that the server would look at from here (`APM_STORE_PATH` as ever), **none left out for
+ * failing to parse or for a clash**: what `npx attraverso upgrade` converts (`DIST-17`). `resolveStores`
  * skips a found plan that won't load, and a 0.x one is exactly that, so upgrading what it returns would pass over
- * every nested old plan, the ones the command exists for.
+ * every nested old plan, the ones the command exists for. There is no `--store` here, unlike `resolveStores`: the
+ * upgrade takes the plans it names as bare arguments, which `plansToUpgrade` handles before this is reached.
  */
 export function storePathsOnDisk(): string[] {
   const listed = pathList([process.env.APM_STORE_PATH]);
