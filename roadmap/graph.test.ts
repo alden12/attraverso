@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoadmapItem } from "../scripts/tickets";
-import { areaColours, buildEdges, buildGraph, endOnBoxes, filteredOut, memoryOf, nestedEdges, titleLines, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
+import { areaColours, boundsOf, buildEdges, buildGraph, endOnBoxes, filteredOut, memoryOf, nestedEdges, titleLines, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 
 const item = (id: string, deps: string[] = []): RoadmapItem => {
   const parent = id.includes(".") ? id.slice(0, id.lastIndexOf(".")) : null;
@@ -239,7 +239,9 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
   it("keeps the nested plan out of this plan's layout memory, its box as well as its cards (VIEW-63.2.1)", () => {
     const memory = Object.keys(memoryOf(nodes));
     expect(memory).toContain("area:MCP");
-    expect(memory.some((id) => id.startsWith("elsewhere:") || id.startsWith("area:elsewhere:"))).toBe(false);
+    expect(memory.some((id) => id.startsWith("elsewhere:"))).toBe(false);
+    // The one `area:elsewhere:` entry is the held box of placeholders for MCP-1's link to it, not the plan's box.
+    expect(memory.filter((id) => id.startsWith("area:elsewhere:"))).toEqual(["area:elsewhere:sub"]);
   });
 
   it("leaves the plan's own areas where they were and its memory the same whether a nested plan is ticked or not (VIEW-63.2.1)", () => {
@@ -254,7 +256,36 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     // MCP-1's link to `sub` drew a box of placeholders while it was unticked; ticked, that box gives way to the plan's
     // own, and its place is carried over rather than forgotten.
     expect(memory).toHaveProperty(["area:elsewhere:sub"]);
-    expect(memoryOf(ticked, { nested, previous: memory })).toEqual(memory);
+    expect(memoryOf(ticked)).toEqual(memory);
+  });
+
+  it("remembers the held box of placeholders where it was packed, with nothing remembered to carry over (VIEW-63.2.1)", () => {
+    const many = [...shown, item("DATA-1"), item("VIEW-1")];
+    const areas = ["MCP", "DATA", "VIEW"];
+    // Laid out fresh while ticked (a reset layout), then unticked from that memory: the placeholders come back
+    // exactly where their space was held, and the memory is the same as an unticked fresh layout's.
+    const ticked = memoryOf(buildGraph(many, areas, {}, "area", { nested: [sub] }));
+    const alone = memoryOf(buildGraph(many, areas, {}, "area"));
+    expect(ticked).toEqual(alone);
+    const unticked = buildGraph(many, areas, {}, "area", { memory: ticked });
+    expect(memoryOf(unticked)).toEqual(ticked);
+  });
+
+  it("forgets the held box once the last link to the ticked plan goes (VIEW-63.2.1)", () => {
+    const unlinked = [item("MCP-1"), item("MCP-2")];
+    const memory = { ...memoryOf(nodes) };
+    expect(memory).toHaveProperty(["area:elsewhere:sub"]);
+    const again = memoryOf(buildGraph(unlinked, ["MCP"], {}, "area", { memory, nested: [sub] }));
+    expect(Object.keys(again).filter((id) => id.startsWith("area:elsewhere:"))).toEqual([]);
+  });
+
+  it("holds the box of placeholders for a plan nested in the ticked one, and remembers it (VIEW-63.2.1)", () => {
+    const deep: NestedPlan = { ...sub, key: "deep", name: "Deep", items: [item("DEEP-1")], nested: [] };
+    const outer: NestedPlan = { ...sub, nested: [deep] };
+    const linking = [item("MCP-1", ["deep:DEEP-1"]), item("MCP-2")];
+    const alone = memoryOf(buildGraph(linking, ["MCP"], {}, "area"));
+    expect(alone).toHaveProperty(["area:elsewhere:deep"]);
+    expect(memoryOf(buildGraph(linking, ["MCP"], {}, "area", { memory: alone, nested: [outer] }))).toEqual(alone);
   });
 
   // The plan's own boxes and the satellites round it, as drawn.
@@ -281,8 +312,7 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     const round = satellitesRound(keys);
     touchesNothing(round);
     // Never above the plan or left of it: the plan is pinned top left and the rest packed round it.
-    const left = Math.min(...round.own.map((box) => box.x));
-    const top = Math.min(...round.own.map((box) => box.y));
+    const { x: left, y: top } = boundsOf(round.own);
     round.rects.forEach((box) => {
       expect(box.x).toBeGreaterThanOrEqual(left);
       expect(box.y).toBeGreaterThanOrEqual(top);
@@ -291,9 +321,7 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
 
   it("keeps a plan with satellites roughly landscape, as the packer keeps the map (VIEW-63.2.1)", () => {
     const round = satellitesRound(Array.from({ length: 16 }, (_, index) => `p${index}`));
-    const all = [...round.own, ...round.rects];
-    const width = Math.max(...all.map((box) => box.x + box.width)) - Math.min(...all.map((box) => box.x));
-    const height = Math.max(...all.map((box) => box.y + box.height)) - Math.min(...all.map((box) => box.y));
+    const { width, height } = boundsOf([...round.own, ...round.rects]);
     expect(width / height).toBeGreaterThan(0.8);
     expect(width / height).toBeLessThan(4);
   });

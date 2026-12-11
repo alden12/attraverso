@@ -777,6 +777,8 @@ test.describe("a nested plan on its parent's graph", () => {
       });
     const placed = async () => Promise.all(rootAreas.map(canvasBox));
     const untickedPlaces = await placed();
+    // The box of placeholders for MCP-1's link to the plan, which the tick replaces and the untick brings back.
+    const placeholders = await canvasBox("area:elsewhere:sub");
 
     await page.locator(".project-fab").click();
     await page.locator(".project-menu__nested", { hasText: "The sub plan" }).getByRole("checkbox").check();
@@ -795,6 +797,17 @@ test.describe("a nested plan on its parent's graph", () => {
     // MCP-1's link (`area:elsewhere:sub` before the tick) kept where it was. Compared as sorted entries, since the
     // order a layout's keys come in means nothing.
     const sorted = (layout: Record<string, { x: number; y: number }> | undefined) => JSON.stringify(Object.entries(layout ?? {}).sort());
+    expect(saves.slice(savedBefore).every((layout) => sorted(layout) === sorted(before))).toBe(true);
+
+    // Unticked, everything is back as it was: the root areas unmoved, the placeholders' box where its space was held,
+    // and still nothing new saved.
+    await page.locator(".project-fab").click();
+    await page.locator(".project-menu__nested", { hasText: "The sub plan" }).getByRole("checkbox").uncheck();
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-nested="true"]')).toHaveCount(0);
+    await page.waitForTimeout(800);
+    expect(await placed()).toEqual(untickedPlaces);
+    expect(await canvasBox("area:elsewhere:sub")).toEqual(placeholders);
     expect(saves.slice(savedBefore).every((layout) => sorted(layout) === sorted(before))).toBe(true);
   });
 });

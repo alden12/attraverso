@@ -25,7 +25,7 @@ import { Metrics } from "./Metrics";
 import { canWrite, emptyViewNotice, saveLayout, setInNext, type Plan, type Selection } from "./store";
 import { useExtensions } from "./extensions";
 import { areasOf, STATUSES, type Status, splitScope } from "../scripts/tickets";
-import { areaColours, areaIdFor, areaOfId, buildGraph, buildEdges, EDGE_LIT, EDGE_REST, endOnBoxes, filteredOut, foreignBoxIdFor, isAreaId, isElsewhere, memoryOf, nestedEdges, overviewIdFor, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
+import { areaColours, areaIdFor, areaOfId, boundsOf, buildGraph, buildEdges, EDGE_LIT, EDGE_REST, endOnBoxes, filteredOut, foreignBoxIdFor, isAreaId, isElsewhere, memoryOf, nestedEdges, overviewIdFor, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 import { ItemNodeView } from "./ItemNode";
 import { AreaGroupNode, AreaOverviewNode } from "./AreaGroupNode";
 import { TicketGroupNode } from "./TicketGroupNode";
@@ -553,24 +553,25 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // Fitted to bounds worked out here from the laid-out boxes, not `fitView`, which counts only nodes React Flow has
   // measured: one culled off screen (`onlyRenderVisibleElements`) never has been, so the satellite would be left out.
   // Waited for by the plan's key, not the box's id alone: until the tick is laid out, that id is still the box of this
-  // plan's placeholders for links to it, and fitting to that was fitting before the satellite was there.
+  // plan's placeholders for links to it, and fitting to that was fitting before the satellite was there. Settled the
+  // moment the box is laid out, fitted or not: a box hidden by the filters (all its work done, with done hidden) has
+  // nothing to bring into view, and a wait left pending would fire a surprise fit whenever it was next drawn.
   const [fitWith, setFitWith] = useState<string | null>(null);
   useEffect(() => {
     if (fitWith === null || flow.current === null || !flowReady) return;
-    const drawn = (node: RoadmapNode) => node.id === foreignBoxIdFor(fitWith) && node.type === "area" && node.data.nested === fitWith && node.hidden !== true;
-    if (!nodes.some(drawn)) return;
-    const boxes = nodes.filter((node) => node.parentId === undefined && node.hidden !== true).map((node) => ({ ...node.position, ...sizeOf(node) }));
-    const left = Math.min(...boxes.map((box) => box.x));
-    const top = Math.min(...boxes.map((box) => box.y));
-    const bounds = { x: left, y: top, width: Math.max(...boxes.map((box) => box.x + box.width)) - left, height: Math.max(...boxes.map((box) => box.y + box.height)) - top };
+    const box = nodes.find((node) => node.id === foreignBoxIdFor(fitWith) && node.type === "area" && node.data.nested === fitWith);
+    if (box === undefined) return;
+    setFitWith(null);
+    if (box.hidden === true) return;
+    const bounds = boundsOf(nodes.filter((node) => node.parentId === undefined && node.hidden !== true).map((node) => ({ ...node.position, ...sizeOf(node) })));
     const instance = flow.current;
     requestAnimationFrame(() => void instance.fitBounds(bounds, { duration: 400, padding: 0.1 }));
-    setFitWith(null);
   }, [fitWith, nodes, flowReady]);
   const tickNested = useCallback(
     (key: string, shown: boolean) => {
       showNested(key, shown);
-      if (shown) setFitWith(key);
+      // Unticked, nothing is waiting to be brought into view any more.
+      setFitWith(shown ? key : null);
     },
     [showNested],
   );
@@ -697,7 +698,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     // Ticking a nested plan never reaches the committed layout (#206's review): its box is a satellite placed around
     // the root's areas rather than packed among them (VIEW-63.2.1), so no root area moves, and `memoryOf` leaves the
     // box out since its place is derived every time.
-    const next = memoryOf(nodes, { nested: nestedPlans, previous: memory.current });
+    const next = memoryOf(nodes);
     if (unsaved.current || !sameLayout(next, memory.current)) {
       unsaved.current = false;
       memory.current = next;

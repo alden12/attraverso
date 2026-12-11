@@ -42,6 +42,10 @@ export interface AreaNodeData extends Record<string, unknown> {
   /** For a box holding a nested plan's own graph (`VIEW-63.2`), that project's key: drawn as present, and clicking
    *  it opens that project. */
   nested?: string;
+  /** On a nested plan's box, where each box of placeholders for links to that plan, or to one nested in it, is held
+   *  while the plan is drawn in its place (`VIEW-63.2.1`), by box id: packed but not drawn, so `memoryOf` keeps it
+   *  from here. Empty with no such link. */
+  held?: Record<string, { x: number; y: number }>;
   /** Collapsed (`VIEW-34`): drawn as a summary of its open work instead of its cards, with their edges ending on it. */
   collapsed?: { byStatus: [Status, number][] };
   /** Its items counted by status, in workflow order, for the overview an open area fades to when zoomed out
@@ -258,6 +262,10 @@ const AREA_PAD_TOP = 52;
 const padTopOf = (containerId: string | undefined): number => (containerId !== undefined && isAreaId(containerId) ? AREA_PAD_TOP : PAD_TOP);
 const PAD_BOTTOM = 20;
 const AREA_GAP: Gap = { x: 68, y: 68 }; // between area boxes - a wide gutter so cross-area links have room to run
+// The width slack the area boxes are packed to, and the satellites round them (`VIEW-63.2.1`) to match. Skyline
+// packing backfills the gaps shelf packing left, so it needs far less than shelf packing did: ~1.6 lands the densest,
+// roughly-landscape block (empirically ~88% filled).
+const AREA_SPREAD = 1.6;
 // A collapsed area's summary box (`VIEW-34`): one card wide, so it sits in the map at the scale of what it stands
 // for, and tall enough for the title bar and a row of status counts.
 const COLLAPSED_SIZE = { width: ITEM_WIDTH + 2 * PAD_X, height: 104 };
@@ -276,7 +284,7 @@ interface Size {
   width: number;
   height: number;
 }
-interface Placement extends Size {
+export interface Placement extends Size {
   x: number;
   y: number;
 }
@@ -852,11 +860,7 @@ function nestedBox(plan: NestedPlan, colourMode: ColourMode): BuiltArea {
 }
 
 /** The box around some placed boxes, or a point at the origin when there are none. */
-function boundsOf(boxes: { id: string }[], placements: Map<string, Placement>): Placement {
-  const placed = boxes.flatMap((box) => {
-    const at = placements.get(box.id);
-    return at === undefined ? [] : [at];
-  });
+export function boundsOf(placed: Placement[]): Placement {
   if (placed.length === 0) return { x: 0, y: 0, width: 0, height: 0 };
   const left = Math.min(...placed.map((at) => at.x));
   const top = Math.min(...placed.map((at) => at.y));
@@ -878,10 +882,10 @@ const PLAN_BLOCK = "";
  * first: it grows the bounding box least each time, which for boxes of one width is always below, so it built a
  * tower. Tallest first, as `packBoxes` orders them, ties by size; each plan's place is the same on every load.
  */
-export function satellitePlaces(plan: Placement, boxes: { area: string; size: Size }[]): Map<string, Placement> {
+function satellitePlaces(plan: Placement, boxes: { area: string; size: Size }[]): Map<string, Placement> {
   const pinned = { id: PLAN_BLOCK, width: plan.width, height: plan.height };
   const satellites = boxes.map(({ area, size }) => ({ id: area, ...size }));
-  const { placements } = packBoxes(satellites, packWidth([pinned, ...satellites], AREA_GAP, 1.6), AREA_GAP, { pinned });
+  const { placements } = packBoxes(satellites, packWidth([pinned, ...satellites], AREA_GAP, AREA_SPREAD), AREA_GAP, { pinned });
   // Packed with the plan's block at the origin, then moved to where the plan really is.
   return new Map(satellites.map(({ id }) => {
     const at = placements.get(id)!;
@@ -1171,19 +1175,30 @@ export function buildGraph(
     areaBoxes.map((box) => ({ ...box, deps: [] })),
     (area) => memory[areaIdFor(area)],
     AREA_GAP,
-    // Skyline packing backfills the gaps shelf packing left, so it needs far less width slack: ~1.6 lands the
-    // densest, roughly-landscape block (empirically ~88% filled).
-    1.6,
-    () => packBoxes(areaBoxes, packWidth(areaBoxes, AREA_GAP, 1.6), AREA_GAP).placements,
+    AREA_SPREAD,
+    () => packBoxes(areaBoxes, packWidth(areaBoxes, AREA_GAP, AREA_SPREAD), AREA_GAP).placements,
     "best-fit",
     order,
   );
   const drawnAreas = packedAreas.filter((entry) => entry.foreign === undefined || !nestedKeys.has(entry.foreign));
   // The satellites go round what is drawn: a held, undrawn placeholder box would stretch the plan's block out to an
   // empty corner (it can sit anywhere on the plan's edge), and one landing over that gap covers nothing.
-  const drawnBoxes = drawnAreas.map((entry) => ({ id: entry.area }));
+  const drawnBoxes = drawnAreas.flatMap((entry) => placements.get(entry.area) ?? []);
   const satellites = [...nested].sort((a, b) => a.key.localeCompare(b.key)).map((plan) => nestedBox(plan, colourMode));
-  for (const [area, position] of satellitePlaces(boundsOf(drawnBoxes, placements), satellites)) placements.set(area, position);
+  // Where each held placeholder box was packed, handed to `memoryOf` on the satellite drawn for its plan (or for the
+  // plan that plan is nested in), since no node of its own carries it. Read off before the satellites are placed: a
+  // satellite shares its id with its own plan's placeholder box, and its place overwrites that one's.
+  const held = new Map(
+    nested.map((plan) => {
+      const keys = new Set(keysOf([plan]));
+      const boxes = packedAreas.flatMap((entry) => {
+        const at = entry.foreign !== undefined && keys.has(entry.foreign) ? placements.get(entry.area) : undefined;
+        return at === undefined ? [] : [[areaIdFor(entry.area), { x: at.x, y: at.y }] as const];
+      });
+      return [foreignArea(plan.key), Object.fromEntries(boxes)] as const;
+    }),
+  );
+  for (const [area, position] of satellitePlaces(boundsOf(drawnBoxes), satellites)) placements.set(area, position);
   const ordered = [...drawnAreas, ...satellites];
 
   const nodes: RoadmapNode[] = ordered.flatMap((entry) => {
@@ -1205,6 +1220,7 @@ export function buildGraph(
                 count: entry.inner.nodes.filter((node) => node.type === "item" || node.type === "ticket").length,
                 foreign: true,
                 nested: entry.foreign,
+                held: held.get(entry.area) ?? {},
               },
         style: { width: entry.size.width, height: entry.size.height },
         zIndex: 0,
@@ -1284,23 +1300,21 @@ export function buildGraph(
  * content origin, which is how `buildGraph` reads it back. Placeholders are left out, because their box lays
  * them out as a fixed list and nothing about them is worth keeping.
  *
- * With `nested`, the plans drawn as satellites this time, and `previous`, the memory laid out from: a ticked plan's
- * box replaces the box of placeholders this plan draws for links to it, so that box isn't drawn, and its place is
- * carried over from `previous` rather than forgotten. Otherwise ticking a plan would drop it from the committed
- * layout, and unticking would put it back somewhere new (`VIEW-63.2.1`).
+ * A ticked plan's box replaces the box of placeholders this plan draws for links to it, so that box isn't drawn, but
+ * it is still packed where it was, and kept from the satellite's `held`: otherwise ticking a plan would drop it from
+ * the committed layout, and unticking would put it back somewhere new (`VIEW-63.2.1`).
  */
-export function memoryOf(nodes: RoadmapNode[], { nested = [], previous = {} }: { nested?: NestedPlan[]; previous?: LayoutMemory } = {}): LayoutMemory {
+export function memoryOf(nodes: RoadmapNode[]): LayoutMemory {
   const memory: LayoutMemory = {};
-  for (const plan of nested) {
-    const placeholders = foreignBoxIdFor(plan.key);
-    if (previous[placeholders] !== undefined) memory[placeholders] = previous[placeholders];
-  }
   // Not placeholders, which are a fixed list, nor overviews, which sit wherever their area does.
   // Nor a nested plan's cards (`VIEW-63.2`), whose layout is their own plan's, nor its box, a satellite placed around
   // this plan every time (`VIEW-63.2.1`): ticking one is a view choice kept in this browser, never the committed layout.
   for (const node of nodes) {
     if (node.type === "ghost" || node.type === "overview" || isElsewhere(node.id)) continue;
-    if (node.type === "area" && node.data.nested !== undefined) continue;
+    if (node.type === "area" && node.data.nested !== undefined) {
+      for (const [id, at] of Object.entries(node.data.held ?? {})) memory[id] = remembered(undefined, at);
+      continue;
+    }
     memory[node.id] = remembered(node.parentId, node.position);
   }
   return memory;
