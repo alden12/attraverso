@@ -179,7 +179,6 @@ describe("attraverso upgrade", () => {
   it("refuses a plan in a newer format, whether loading or upgrading, and touches nothing", async () => {
     const newer = `format: ${PLAN_FORMAT + 1}\nprojects: []\n`;
     expect(() => parseStore(newer)).toThrow(/written by a newer attraverso/);
-    expect(() => parseStore(newer, { upgrading: true })).toThrow(/written by a newer attraverso/);
     const dir = await folder();
     const path = join(dir, "attraverso.yaml");
     await writeFile(path, newer);

@@ -59,12 +59,6 @@ describe("apm:check's reference rules (CTX-13)", () => {
     expect(checkReferences(store).errors).toEqual(["apm: reference r7k2 is live in both apm OPS-1 and apm OPS-2"]);
   });
 
-  it("reports references under a context heading the plan does not have", async () => {
-    const store = await plan();
-    store.projects[0]!.context_references = { Missing: { a1: [] } };
-    expect(checkReferences(store).errors).toEqual(['apm: references under context "Missing", which has no section']);
-  });
-
   it("reports a parse problem, such as a malformed pointer, under the owner's name", async () => {
     const store = await plan();
     item(store).body = "The database runs Postgres 18.4 [ref r7k2]. Broken [ref R2].";

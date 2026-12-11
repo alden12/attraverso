@@ -6,8 +6,8 @@
  * earlier design of an upgrade run on every load, renames included: that was most of a thousand review lines for a
  * case only his own plans were known to hit.
  *
- * **What it does to each plan:** reads it the way 0.x did (`upgrading`), so every old shape converts as it always did
- * on load, then writes it back as a save would, stamped with the format. A `<name>.apm.yaml` becomes `attraverso.yaml`
+ * **What it does to each plan:** converts every 0.x shape in it and its references file (`upgradeShapes`), reads the
+ * result as the loader does, then writes it back as a save would, stamped with the format. A `<name>.apm.yaml` becomes `attraverso.yaml`
  * and its `.apm/` folder `.attraverso/`, measurements and media with it. **No merging**: a folder holding more than
  * one old plan, or an old plan beside an `attraverso.yaml`, is left alone and named, to merge by hand. Nothing is
  * committed: the changes are the user's to look at and commit, as any other edit.
@@ -18,9 +18,10 @@ import { existsSync, readdirSync, readFileSync, renameSync, statSync } from "nod
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { createInMemoryDb } from "../db/memory";
 import { findStoresDown } from "../serialise/discover";
-import { formatProblem, importStore, parseStore, PLAN_FORMAT } from "../serialise/plan";
-import { dataDirFor, isLegacyStore, LEGACY_STORE_SUFFIX, STORE_FILE } from "../serialise/paths";
-import { saveStore, storePathsOnDisk, withSides } from "../serialise/store";
+import { formatProblem, importStore, mergeLayout, mergeReferences, parseLayout, PLAN_FORMAT, readReferences, readStore, type Store } from "../serialise/plan";
+import { dataDirFor, isLegacyStore, layoutPathFor, LEGACY_STORE_SUFFIX, referencesPathFor, STORE_FILE } from "../serialise/paths";
+import { saveStore, storePathsOnDisk } from "../serialise/store";
+import { upgradeShapes } from "../serialise/upgradeShapes";
 import { parse } from "yaml";
 
 /** What happened to one plan file. */
@@ -41,6 +42,17 @@ function renameTarget(path: string): { to: string } | { reason: string } {
   return { to };
 }
 
+/** A side file's parsed YAML, or `{}` when there is none. */
+const readSide = (path: string): unknown => (existsSync(path) ? (parse(readFileSync(path, "utf8")) ?? {}) : {});
+
+/** A 0.x plan in the current shape, its side files laid over it as the loader lays them. Throws when it won't load. */
+function readPlan(path: string, raw: unknown): Store {
+  const { plan, references } = upgradeShapes(raw, readSide(referencesPathFor(path)));
+  const store = mergeReferences(readStore(plan, { source: path }).store, readReferences(references));
+  const layouts = existsSync(layoutPathFor(path)) ? parseLayout(readFileSync(layoutPathFor(path), "utf8")) : {};
+  return mergeLayout(store, layouts);
+}
+
 /** Upgrade one plan file in place. */
 export async function upgradePlan(path: string): Promise<Upgraded> {
   const text = readFileSync(path, "utf8");
@@ -51,7 +63,7 @@ export async function upgradePlan(path: string): Promise<Upgraded> {
   // Read before anything moves, so a file that won't parse (or is a newer format) is reported with nothing renamed.
   let store;
   try {
-    store = await withSides(path, parseStore(text, { source: path, upgrading: true }));
+    store = readPlan(path, raw);
   } catch (error) {
     return { path, outcome: "skipped", reason: error instanceof Error ? error.message : String(error) };
   }

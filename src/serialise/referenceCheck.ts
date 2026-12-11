@@ -25,17 +25,11 @@ export function checkReferences(store: Store): ReferenceReport {
   let changed = 0;
 
   for (const project of store.projects) {
-    const owners: { label: string; text: string; sources: Sources }[] = [
-      ...project.items.map((item) => ({ label: `${project.key} ${item.ref}`, text: item.body ?? "", sources: item.references ?? {} })),
-      ...Object.entries(project.context ?? {}).map(([heading, content]) => ({
-        label: `${project.key} context "${heading}"`,
-        text: content,
-        sources: project.context_references?.[heading] ?? {},
-      })),
-    ];
-    for (const heading of Object.keys(project.context_references ?? {})) {
-      if (!(heading in (project.context ?? {}))) errors.push(`${project.key}: references under context "${heading}", which has no section`);
-    }
+    const owners: { label: string; text: string; sources: Sources }[] = project.items.map((item) => ({
+      label: `${project.key} ${item.ref}`,
+      text: item.body ?? "",
+      sources: item.references ?? {},
+    }));
 
     const ownerOfKey = new Map<string, string>();
     for (const { label, text, sources } of owners) {

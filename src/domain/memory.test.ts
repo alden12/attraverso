@@ -394,7 +394,7 @@ describe("comments", () => {
   it("still reads project-level comments that already exist, because nothing is destroyed (CTX-15)", async () => {
     // Unwritable, still readable. A plan file is committed history, so a year of a health tracker's entries
     // must not become unopenable over a rule that arrived after they were written - the same reasoning that
-    // keeps MAX_BODY off the import path and keeps `notes:` parseable forever.
+    // keeps MAX_BODY off the import path.
     const { db, ownerId, close } = await freshDb();
     const p = await project(db, ownerId);
     // Inserted the way the importer does, which is the only route these can arrive by now.

@@ -1,27 +1,21 @@
 /**
- * Context sections become context items (`CTX-19.2`).
+ * Context sections as context items (`CTX-19.2`): a heading -> prose map, turned into items with status `context`.
  *
- * A plan file written before the change keeps its sections under `context:` (a heading -> prose map) and their
- * source references under `context_references:`. Neither is written any more, and since 1.0 neither is read on load
- * (`DIST-17`): the loader refuses a file still holding them, as it does `notes:`, and `npx attraverso upgrade` reads
- * it the old way, where this turns them into items, and writes them out as the items they now are.
+ * Two callers have sections rather than items: the upgrade, for a 0.x plan file's `context:` (`upgradeShapes.ts`),
+ * and the site's workbook, whose Context sheet is a heading per row because that is how a person fills in a
+ * spreadsheet. The loader has neither: a plan file holds items.
  *
- * **Pure, and on the parsed plan rather than in the database**, so every way a plan comes in (a file, a cloud
- * import, an adopted export) converts the same way, before anything is inserted, and the rule can be tested with no
- * database at all.
- *
- * - **Every section lands in `ABOUT`** (`CONTEXT_AREA`), numbered after anything already there. One default rather
- *   than a guess per heading: a ref is permanent, so a wrong guess would be worse than an obvious holding place,
- *   and `rename_items` (`MCP-31`) moves each one to the area it belongs in. This repo's own plans were moved that
- *   way, by hand, in the PR that made the change.
+ * - **Every section lands in `ABOUT`** (`CONTEXT_AREA`), numbered after anything already there (a renamed item's
+ *   tombstone included, since a ref is never reused). One default rather than a guess per heading: a ref is
+ *   permanent, so a wrong guess would be worse than an obvious holding place, and `rename_items` (`MCP-31`) moves
+ *   each one to the area it belongs in.
  * - **The protocol comes first** and is titled `PROTOCOL_TITLE`, since "protocol" was a reserved heading rather
- *   than a title anyone chose. The project's `protocol` names its ref, which is how it is found from then on.
+ *   than a title anyone chose; its ref is returned for the project's `protocol`.
  * - **The rest keep their order**, which was the map's, heading to title and prose to body.
- * - **A section's references move to its item**, keyed as they were: a pointer key is unique in its project, so
- *   none can collide with an item's.
+ *
+ * **Pure, on the plan's shape rather than in the database**, so the rule is tested with no database at all.
  */
 import { sortPath, uuidv7 } from "../db/ids";
-import type { Store } from "./plan";
 
 /** The area a converted section lands in, and where a new project's protocol is seeded. */
 export const CONTEXT_AREA = "ABOUT";
@@ -29,66 +23,62 @@ export const CONTEXT_AREA = "ABOUT";
 /** The protocol's title as an item: the heading it had was a reserved word, not a title. */
 export const PROTOCOL_TITLE = "Protocol: How to work on this project";
 
-/** The heading the protocol had as a section (`CTX-9`), still how an old plan file names it. */
+/** The heading the protocol had as a section (`CTX-9`), still how the section interface names it. */
 export const PROTOCOL_HEADING = "protocol";
 
-type Project = Store["projects"][number];
+/** What the sections are added to: enough of a project to number after its items and order after its areas. */
+export interface SectionTarget {
+  items: { ref: string; area: string }[];
+  areas: { key: string; sort_order: number }[];
+  /** When the sections were written, or the nearest thing to it the source records. */
+  at: string;
+  /** A new row's id from what it is (`item:ABOUT-1`, `area:ABOUT`): a fresh UUIDv7 unless the caller's ids are stable,
+   *  as the workbook's are, so reading the same sheet twice gives the same plan. */
+  idOf?: (what: string) => string;
+}
 
-/** The next free top-level number in an area, counting every item that has ever held one (a renamed item's
- *  tombstone included), since a ref is never reused. */
-function nextNumber(project: Project, area: string): number {
-  const taken = project.items
-    .filter((item) => item.area === area && !item.ref.slice(area.length + 1).includes("."))
-    .map((item) => Number(item.ref.slice(area.length + 1)));
+/** The next free top-level number in an area, counting every item that has ever held one. */
+function nextNumber(items: SectionTarget["items"], area: string): number {
+  const taken = items.filter((item) => item.area === area && !item.ref.slice(area.length + 1).includes(".")).map((item) => Number(item.ref.slice(area.length + 1)));
   return Math.max(0, ...taken) + 1;
 }
 
 /**
- * The project with its context sections turned into `context` items in `ABOUT`, its section references moved onto
- * them, and its `protocol` naming the protocol's item. A project with no sections comes back unchanged, apart from
- * dropping a `context_references` that had nothing to belong to.
+ * The sections as context items in `ABOUT`, each with the heading it came from (for whatever the caller keys by
+ * heading, such as a section's references); the `ABOUT` area's row when the target hasn't one, so the map shows
+ * "About" rather than a bare key; and the protocol's ref when there was a protocol section.
  */
-export function contextAsItems(project: Project): Project {
-  const { context, context_references: references, ...rest } = project;
-  const sections = Object.entries(context ?? {});
-  if (sections.length === 0) return rest;
-
-  // The protocol first, then the others in the order the file had them.
-  // One stable sort rather than two filters: equal keys keep their order, so only the protocol moves.
-  const ordered = [...sections].sort(([a], [b]) => Number(b === PROTOCOL_HEADING) - Number(a === PROTOCOL_HEADING));
-  const first = nextNumber(project, CONTEXT_AREA);
-  const converted = ordered.map(([heading, body], index) => {
+export function sectionsAsItems(sections: Record<string, string>, target: SectionTarget) {
+  const idOf = target.idOf ?? (() => uuidv7());
+  // The protocol first, then the others in the order the map had them: one stable sort, so only the protocol moves.
+  const ordered = Object.entries(sections).sort(([a], [b]) => Number(b === PROTOCOL_HEADING) - Number(a === PROTOCOL_HEADING));
+  const first = nextNumber(target.items, CONTEXT_AREA);
+  const items = ordered.map(([heading, body], index) => {
     const ref = `${CONTEXT_AREA}-${first + index}`;
-    const sourced = references?.[heading];
-    return {
+    const item = {
       ref,
       area: CONTEXT_AREA,
       title: heading === PROTOCOL_HEADING ? PROTOCOL_TITLE : heading,
       status: "context",
       sort_path: sortPath(ref),
       ...(body.trim() === "" ? {} : { body }),
-      id: uuidv7(),
-      // When the plan last changed, the nearest thing to when these were written that the file records.
-      created_at: project.updated_at,
-      updated_at: project.updated_at,
-      ...(sourced !== undefined ? { references: sourced } : {}),
+      id: idOf(`item:${ref}`),
+      created_at: target.at,
+      updated_at: target.at,
     };
+    return { heading, item };
   });
-  const protocol = ordered[0]?.[0] === PROTOCOL_HEADING ? converted[0]!.ref : undefined;
-  // The area gets a name the first time, so the map shows "About" rather than a bare key.
-  const named = rest.areas.some((area) => area.key === CONTEXT_AREA);
-  const area = {
-    key: CONTEXT_AREA,
-    name: "About",
-    description: "What is known about the project as a whole: how to work on it, what it is for, and its background.",
-    sort_order: Math.max(-1, ...rest.areas.map((existing) => existing.sort_order)) + 1,
-    id: uuidv7(),
-    created_at: project.updated_at,
-  };
-  return {
-    ...rest,
-    ...(named ? {} : { areas: [...rest.areas, area] }),
-    ...(rest.protocol === undefined && protocol !== undefined ? { protocol } : {}),
-    items: [...project.items, ...converted],
-  };
+  const area =
+    items.length === 0 || target.areas.some((existing) => existing.key === CONTEXT_AREA)
+      ? null
+      : {
+          key: CONTEXT_AREA,
+          name: "About",
+          description: "What is known about the project as a whole: how to work on it, what it is for, and its background.",
+          sort_order: Math.max(-1, ...target.areas.map((existing) => existing.sort_order)) + 1,
+          id: idOf(`area:${CONTEXT_AREA}`),
+          created_at: target.at,
+        };
+  const protocol = ordered[0]?.[0] === PROTOCOL_HEADING ? items[0]!.item.ref : undefined;
+  return { items, area, protocol };
 }

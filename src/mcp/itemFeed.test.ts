@@ -31,7 +31,6 @@ describe("the bulk feed carries what the graph draws, not the pane (VIEW-29)", (
     expect(feed!.items.some((candidate) => "comments" in candidate)).toBe(false);
     // Context is items now (CTX-19.2), so the graph draws it like any other, its body left for the pane.
     expect(feed!.items.find((candidate) => candidate.title === "Goal")).toMatchObject({ status: "context", area: "ABOUT" });
-    expect(feed!.context).toBeUndefined();
     await close();
   });
 });

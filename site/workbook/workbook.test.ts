@@ -40,7 +40,7 @@ describe("a spreadsheet as the plan (DIST-9.2)", () => {
     expect(problems).toEqual([]);
     expect(store.projects[0]).toMatchObject({ key: "demo-plan", name: "Demo plan", items: [], next: [] });
     expect(store.projects[0]!.direction).toBeUndefined();
-    expect(store.projects[0]!.context).toBeUndefined();
+    expect(store.projects[0]!.items).toEqual([]);
   });
 
   it("reads items, nesting, dependencies, dates and the Next order, and the plan loads", async () => {
@@ -134,7 +134,13 @@ describe("a spreadsheet as the plan (DIST-9.2)", () => {
     expect(problems).toEqual([]);
     const project = store.projects[0]!;
     expect(project).toMatchObject({ key: "demo-plan", name: "Storage work", direction: "One engine everywhere." });
-    expect(project.context).toEqual({ "The storage model": "In-memory Postgres.\n\nRebuilt from the file on load." });
+    // The Context sheet's rows as a context item in About (`CTX-19.2`), rows sharing a heading joined in order.
+    expect(project.items.find((i) => i.title === "The storage model")).toMatchObject({
+      ref: "ABOUT-1",
+      status: "context",
+      body: "In-memory Postgres.\n\nRebuilt from the file on load.",
+    });
+    expect(project.areas.map((area) => area.key)).toEqual(["ABOUT"]);
     expect(project.items.find((i) => i.ref === "DATA-2")!.comments!.map((c) => [c.body, c.at])).toEqual([
       ["Diffs must stay small.", "2026-11-10T00:00:00.000Z"],
       ["Checked with the team.", AT],

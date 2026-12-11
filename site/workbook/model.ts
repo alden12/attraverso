@@ -23,6 +23,7 @@
  */
 import { isCalendarDate, isRef, parentRef, STATUS_VALUES } from "../../scripts/tickets";
 import { sortPath } from "../../src/db/ids";
+import { sectionsAsItems } from "../../src/serialise/contextItems";
 import type { Store } from "../../src/serialise/plan";
 
 export const ITEM_COLUMNS = ["Ref", "Title", "Status", "Depends on", "Start", "Due", "Body"] as const;
@@ -278,6 +279,8 @@ export function readPlan(grid: Grid, name: string, at: string, idOf: (key: strin
   }
 
   const key = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "plan";
+  // Each section a context item in About, as a plan holds them (`CTX-19.2`).
+  const sections = sectionsAsItems(context, { items: rows.map((r) => ({ ref: r.ref, area: r.ref.slice(0, r.ref.indexOf("-")) })), areas: [], at, idOf });
   return {
     problems,
     store: {
@@ -286,31 +289,34 @@ export function readPlan(grid: Grid, name: string, at: string, idOf: (key: strin
           key,
           name: projectName,
           ...(direction === undefined ? {} : { direction }),
-          ...(Object.keys(context).length > 0 ? { context } : {}),
+          ...(sections.protocol === undefined ? {} : { protocol: sections.protocol }),
           type: "software",
           status: "active",
           id: idOf(`project:${key}`),
           created_at: at,
           updated_at: at,
           next,
-          areas: [],
-          items: rows.map((r) => ({
-            ref: r.ref,
-            area: r.ref.slice(0, r.ref.indexOf("-")),
-            title: r.title,
-            status: r.status,
-            sort_path: sortPath(r.ref),
-            ...(parentRef(r.ref) !== null && known.has(parentRef(r.ref)!) ? { parent: parentRef(r.ref)! } : {}),
-            ...(r.deps.length > 0 ? { deps: r.deps } : {}),
-            ...(r.start === undefined ? {} : { start: r.start }),
-            ...(r.due === undefined ? {} : { due: r.due }),
-            ...(r.body === undefined ? {} : { body: r.body }),
-            id: idOf(`item:${r.ref}`),
-            created_at: at,
-            updated_at: at,
-            ...(r.status === "done" ? { closed_at: at } : {}),
-            ...(comments.has(r.ref) ? { comments: comments.get(r.ref)! } : {}),
-          })),
+          areas: sections.area === null ? [] : [sections.area],
+          items: [
+            ...rows.map((r) => ({
+              ref: r.ref,
+              area: r.ref.slice(0, r.ref.indexOf("-")),
+              title: r.title,
+              status: r.status,
+              sort_path: sortPath(r.ref),
+              ...(parentRef(r.ref) !== null && known.has(parentRef(r.ref)!) ? { parent: parentRef(r.ref)! } : {}),
+              ...(r.deps.length > 0 ? { deps: r.deps } : {}),
+              ...(r.start === undefined ? {} : { start: r.start }),
+              ...(r.due === undefined ? {} : { due: r.due }),
+              ...(r.body === undefined ? {} : { body: r.body }),
+              id: idOf(`item:${r.ref}`),
+              created_at: at,
+              updated_at: at,
+              ...(r.status === "done" ? { closed_at: at } : {}),
+              ...(comments.has(r.ref) ? { comments: comments.get(r.ref)! } : {}),
+            })),
+            ...sections.items.map(({ item }) => item),
+          ],
         },
       ],
     },

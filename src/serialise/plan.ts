@@ -17,7 +17,6 @@ import { loadMeasurements, type MeasurementRecord } from "./measurementRecords";
 import { NOT_ACTIONABLE } from "../domain/next";
 import { YAML_FORMAT } from "./format";
 import { isRef, splitScope } from "../../scripts/tickets";
-import { contextAsItems } from "./contextItems";
 
 const areaSchema = z.object({
   key: z.string(),
@@ -40,8 +39,7 @@ const areaSchema = z.object({
 
 // Comments are written **where they belong**: a comment about a ticket nests under that ticket's `comments:`,
 // and only project-level ones sit in the project's own list. Reading the file directly then shows a ticket
-// and what was said about it together, rather than making the reader join a flat list back up by ref - the
-// same reason context sections are a heading map rather than a table.
+// and what was said about it together, rather than making the reader join a flat list back up by ref.
 //
 // A comment carries its `id`: comments can be edited and deleted, and are addressed by the tail of that id,
 // so regenerating it on load would break every reference the moment the server restarts - which, since the
@@ -94,14 +92,6 @@ const itemSchema = z.object({
   title: z.string(),
   status: z.string(),
   sort_path: z.string(),
-  /**
-   * Accepted for old plan files, never written (`PROJ-8`). It was an integer read by nothing, and the
-   * ordered `next` list is what actually answers the question it was there for - a global priority over
-   * 159 items cannot be maintained, and it conflates *important* with *next*. Kept parseable rather than
-   * deleted, for the same reason `sessions:` and `notes:` are: a plan file is committed history, and an
-   * older checkout has to keep loading. The first export retires the key by itself.
-   */
-  priority: z.number().optional(),
   parent: z.string().optional(),
   deps: z.array(z.string()).optional(),
   /** The refs the item's title, body or comments name (`CTX-18.1`), written by the tools when that text is and loaded as
@@ -118,20 +108,9 @@ const itemSchema = z.object({
   closed_at: z.string().optional(),
   deleted_at: z.string().optional(),
   comments: z.array(commentSchema).optional(),
-  /** Accepted for old plan files, never written: see `readComments` (CTX-2). */
-  notes: z.array(commentSchema).optional(),
   attachments: z.array(attachmentSchema).optional(),
   references: referencesSchema.optional(),
 });
-
-// Sessions were removed with the concept (CTX-10). The key stays *parseable* rather than being deleted,
-// because a plan file is committed history: checking out a branch from before the removal, or pulling one,
-// must still load. Zod strips unknown keys silently, so this is belt and braces - but the belt is what stops
-// someone later switching the schema to `.strict()` and turning every old checkout into a parse error.
-// Deliberately not typed field-by-field: nothing reads it, and describing a shape we no longer honour would
-// invite someone to start honouring it again.
-const retiredSessionSchema = z.array(z.unknown());
-
 
 const projectSchema = z.object({
   key: z.string(),
@@ -149,20 +128,11 @@ const projectSchema = z.object({
   archived_at: z.string().optional(),
   // The ref of the item holding the project's protocol (`CTX-19.2`), which `get_project` puts first.
   protocol: z.string().optional(),
-  // Context sections, from before they became context items (`CTX-19.2`): a heading -> prose map, and their
-  // source references keyed by heading. Never written, and since 1.0 read only by `npx attraverso upgrade`
-  // (`DIST-17`, the loader refuses them through `formatProblem`), where `contextAsItems` turns them into items.
-  context: z.record(z.string(), z.string()).optional(),
-  context_references: z.record(z.string(), referencesSchema).optional(),
   areas: z.array(areaSchema),
   items: z.array(itemSchema),
-  // Accepted and ignored, never written: see `retiredSessionSchema` (CTX-10).
-  sessions: retiredSessionSchema.optional(),
   // Comments (CTX-2). Must be exported or they are lost: the database is rebuilt from this file on every
   // start, so anything not written here does not survive a restart.
   comments: z.array(commentSchema).optional(),
-  /** Accepted for old plan files, never written: see `readComments` (CTX-2). */
-  notes: z.array(commentSchema).optional(),
   attachments: z.array(attachmentSchema).optional(),
   /**
    * The graph layout's memory (`VIEW-23.1`): node id -> "x,y", relative to the node's container.
@@ -175,21 +145,6 @@ const projectSchema = z.object({
    */
   layout: layoutSchema.optional(),
 });
-
-/**
- * Comments under either key, because they were `notes:` until 2026-09-01 (`CTX-2`).
- *
- * **Only `comments:` is written, and since 1.0 `notes:` is read only by `npx attraverso upgrade`** (`DIST-17`): the
- * loader refuses a file still holding it (`formatProblem`) and names that command, which reads it here and writes it
- * back as `comments:`. Through 0.x both were accepted on every load, retired by the first export.
- *
- * Both present would mean a hand-merged file or a half-finished edit. Concatenating is the safe reading:
- * ids are preserved on import, so a row appearing under both keys would collide on the primary key and fail
- * loudly rather than silently keeping one copy.
- */
-const readComments = (owner: { comments?: Comment[]; notes?: Comment[] }): Comment[] => [...(owner.comments ?? []), ...(owner.notes ?? [])];
-
-type Comment = z.infer<typeof commentSchema>;
 
 /**
  * A plan file's own settings (`IMP-21`): about the folder the file sits in, not any one project in it, so a top-level
@@ -272,10 +227,7 @@ export const misnumberedItems = (store: Store): string[] =>
  */
 export function asPlan(store: Store): Store {
   return {
-    projects: (store.projects ?? []).map((raw) => {
-      // An older file's sections as the context items they are now (`CTX-19.2`), for a feed built straight from
-      // the YAML (the dev server's) as for one built from the database, which converted them on load.
-      const project = contextAsItems(raw);
+    projects: (store.projects ?? []).map((project) => {
       const live = (project.items ?? []).filter((item) => item.deleted_at === undefined);
       const present = new Set(live.map((item) => item.ref));
       // The agreed order carries only *actionable* items - the same `NOT_ACTIONABLE` rule `getNext` applies on
@@ -287,12 +239,12 @@ export function asPlan(store: Store): Store {
       // **What the graph draws, and nothing the pane draws** (`VIEW-29`). Bodies, comments and attachments are
       // the detail pane's, one item at a time, through `/api/item` (`itemFeed`): they were 89% of an 806 kB feed,
       // and the comments were never rendered at all. Project-level comments go too, since nothing shows them.
-      const { comments: _projectComments, notes: _projectNotes, ...rest } = project;
+      const { comments: _projectComments, ...rest } = project;
       return {
         ...rest,
         next: project.next?.filter((ref) => actionable.has(ref)),
         // An item's source references (`CTX-13`) are the pane's too: they explain its body, which travels with them.
-        items: live.map(({ body: _body, comments: _comments, notes: _notes, attachments: _attachments, references: _references, ...item }) => ({
+        items: live.map(({ body: _body, comments: _comments, attachments: _attachments, references: _references, ...item }) => ({
           ...item,
           // A scoped ref (`PROJ-11`) names an item in another project, so `present` never holds it: keeping it
           // is the point, since an unresolved edge is what the viewer draws as a placeholder.
@@ -597,9 +549,7 @@ async function insertStore(tx: Tx, store: Store, owner?: string): Promise<void> 
   // local account; `adoptStore` passes the caller's, which is the only difference between loading a store and
   // importing someone's (`VIEW-24`).
   const ownerId = owner ?? (await ensureUserIn(tx, LOCAL_IDENTITY)).id;
-  for (const plan of store.projects) {
-    // Sections in an older plan file become context items here, so every way a plan comes in converts alike.
-    const p = contextAsItems(plan);
+  for (const p of store.projects) {
     await tx.insert(projects).values({
       id: p.id,
       ownerId,
@@ -730,8 +680,7 @@ async function insertStore(tx: Tx, store: Store, owner?: string): Promise<void> 
     if (layoutValues.length > 0) await tx.insert(layoutPositions).values(layoutValues);
 
     // Source references (`CTX-13`), restored as rows. One naming an item this file does not have is skipped rather
-    // than refused, as `next` and `deps` treat the same hand edit: the plan file is a text file people merge. A
-    // section's references arrive here already on its item (`contextAsItems`).
+    // than refused, as `next` and `deps` treat the same hand edit: the plan file is a text file people merge.
     const referenceValues = p.items
       .flatMap((i) => Object.entries(i.references ?? {}).map(([key, rows]) => ({ key, rows, itemId: refToId.get(i.ref) ?? null })))
       .flatMap(({ key, rows, itemId }) =>
@@ -756,8 +705,8 @@ async function insertStore(tx: Tx, store: Store, owner?: string): Promise<void> 
     // positional in the YAML rather than a ref field, so there is nothing to resolve and nothing that can
     // dangle - an item's comments cascade with it.
     const commentValues = [
-      ...readComments(p).map((c) => ({ comment: c, itemId: null as string | null })),
-      ...p.items.flatMap((i) => readComments(i).map((c) => ({ comment: c, itemId: refToId.get(i.ref) ?? null }))),
+      ...(p.comments ?? []).map((c) => ({ comment: c, itemId: null as string | null })),
+      ...p.items.flatMap((i) => (i.comments ?? []).map((c) => ({ comment: c, itemId: refToId.get(i.ref) ?? null }))),
     ];
     if (commentValues.length > 0) {
       // No `MAX_BODY` check here, deliberately (CTX-2): the cap governs what is written from now on, and
@@ -842,26 +791,23 @@ export function parseLayout(text: string): LayoutFile {
 
 /**
  * A plan's source references (`CTX-13`), kept in their own file beside it (`references.yaml`): per project key, its
- * items' references by ref and its context sections' by heading, each a pointer key to its sources. Keyed the way
- * the plan names things, by key, ref and heading, so the file reads beside the plan it explains.
+ * items' references by ref, each a pointer key to its sources. Keyed the way the plan names things, by key and ref,
+ * so the file reads beside the plan it explains. (0.x files also had sections' references under `context:`, which
+ * `npx attraverso upgrade` moves onto the items the sections became.)
  */
-const referencesFileSchema = z.record(
-  z.string(),
-  z.object({ items: z.record(z.string(), referencesSchema).optional(), context: z.record(z.string(), referencesSchema).optional() }),
-);
+const referencesFileSchema = z.record(z.string(), z.object({ items: z.record(z.string(), referencesSchema).optional() }));
 export type ReferencesFile = z.infer<typeof referencesFileSchema>;
 
 /** A plan, with its source references taken out to be written to their own file. Everything else stays as it was. */
 export function splitReferences(store: Store): { plan: Store; references: ReferencesFile } {
   const references: ReferencesFile = {};
-  const projects = store.projects.map(({ context_references, ...project }) => {
+  const projects = store.projects.map((project) => {
     const items: Record<string, z.infer<typeof referencesSchema>> = {};
     const stripped = project.items.map(({ references: refs, ...item }) => {
       if (refs !== undefined) items[item.ref] = refs;
       return item;
     });
-    const entry = { ...(Object.keys(items).length > 0 ? { items } : {}), ...(context_references !== undefined ? { context: context_references } : {}) };
-    if (Object.keys(entry).length > 0) references[project.key] = entry;
+    if (Object.keys(items).length > 0) references[project.key] = { items };
     return { ...project, items: stripped };
   });
   return { plan: { projects }, references };
@@ -871,7 +817,7 @@ export function splitReferences(store: Store): { plan: Store; references: Refere
  * Put a references file's sources back into the plan they belong to. **The file wins** for a project it names, over
  * references still inline in the plan (a plan saved before they had a file of their own), since every save since
  * has gone to the file; a project it does not name keeps what it had, so an inline plan loads, and its next save
- * moves them out. An entry naming an item or a heading the plan does not have is left out here and reported by
+ * moves them out. An entry naming an item the plan does not have is left out here and reported by
  * `apm:check` (`orphanedReferences`), rather than refusing the load.
  */
 export const mergeReferences = (store: Store, references: ReferencesFile): Store => ({
@@ -882,12 +828,11 @@ export const mergeReferences = (store: Store, references: ReferencesFile): Store
       const refs = entry.items?.[item.ref];
       return refs === undefined ? item : { ...item, references: refs };
     });
-    const context = Object.fromEntries(Object.entries(entry.context ?? {}).filter(([heading]) => heading in (project.context ?? {})));
-    return { ...project, items, context_references: Object.keys(context).length > 0 ? context : undefined };
+    return { ...project, items };
   }),
 });
 
-/** Entries in a references file that name a project, item or section the plans do not have: sources with nowhere
+/** Entries in a references file that name a project or item the plans do not have: sources with nowhere
  *  to go, which a save would drop. `apm:check` reports them, since loading never refuses over a reference. */
 export function orphanedReferences(stores: Store[], references: ReferencesFile): string[] {
   const projects = new Map(stores.flatMap((store) => store.projects).map((project) => [project.key, project]));
@@ -895,23 +840,19 @@ export function orphanedReferences(stores: Store[], references: ReferencesFile):
     const project = projects.get(key);
     if (project === undefined) return [`references for project ${key}, which no plan file holds`];
     const refs = new Set(project.items.map((item) => item.ref));
-    return [
-      ...Object.keys(entry.items ?? {})
-        .filter((ref) => !refs.has(ref))
-        .map((ref) => `${key}: references under ${ref}, which has no item`),
-      ...Object.keys(entry.context ?? {})
-        .filter((heading) => !(heading in (project.context ?? {})))
-        .map((heading) => `${key}: references under context "${heading}", which has no section`),
-    ];
+    return Object.keys(entry.items ?? {})
+      .filter((ref) => !refs.has(ref))
+      .map((ref) => `${key}: references under ${ref}, which has no item`);
   });
 }
 
 export const stringifyReferences = (references: ReferencesFile): string => stringify(references, YAML_FORMAT);
 
 /** A references file's contents. An empty file is no references. */
-export function parseReferences(text: string): ReferencesFile {
-  return referencesFileSchema.parse(parse(text) ?? {});
-}
+export const parseReferences = (text: string): ReferencesFile => readReferences(parse(text));
+
+/** `parseReferences` for YAML already parsed: the upgrade's, which converts the raw file before reading it. */
+export const readReferences = (raw: unknown): ReferencesFile => referencesFileSchema.parse(raw ?? {});
 
 /**
  * The 0.x shapes a plan file can still hold (`DIST-17`), by where they sit. 1.0 reads none of them: `npx attraverso
@@ -966,11 +907,8 @@ export class PlanFormatError extends Error {
   }
 }
 
-/**
- * Parse a plan file's text. `upgrading` is `npx attraverso upgrade`'s alone: it reads a 0.x file's shapes as the
- * loader did through 0.x, so it can write the file back in the current one. Everything else refuses them.
- */
-export function parseStore(text: string, options: { source?: string; upgrading?: boolean } = {}): Store {
+/** Parse a plan file's text, refusing one this code won't load (`formatProblem`). */
+export function parseStore(text: string, options: { source?: string } = {}): Store {
   return parseStoreReporting(text, options).store;
 }
 
@@ -999,11 +937,14 @@ export function droppedKeys(raw: unknown, parsed: unknown, path = "", out: strin
 }
 
 /** `parseStore`, saying which keys it dropped: what a process that will write the file back needs to know. */
-export function parseStoreReporting(text: string, options: { source?: string; upgrading?: boolean } = {}): { store: Store; dropped: string[] } {
-  const raw: unknown = parse(text);
-  // Upgrading reads a 0.x file, never a newer one: that is for a newer attraverso, not an older one's conversion.
+export function parseStoreReporting(text: string, options: { source?: string } = {}): { store: Store; dropped: string[] } {
+  return readStore(parse(text), options);
+}
+
+/** `parseStoreReporting` for YAML already parsed: the upgrade's, which converts the raw file before reading it. */
+export function readStore(raw: unknown, options: { source?: string } = {}): { store: Store; dropped: string[] } {
   const found = formatProblem(raw);
-  if (found !== null && (found.newer || options.upgrading !== true)) throw new PlanFormatError(found.problem, options.source);
+  if (found !== null) throw new PlanFormatError(found.problem, options.source);
   const store = storeSchema.parse(raw);
   return { store, dropped: droppedKeys(raw, store) };
 }

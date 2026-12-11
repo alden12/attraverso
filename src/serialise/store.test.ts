@@ -69,10 +69,9 @@ async function seed(db: Awaited<ReturnType<typeof freshDb>>["db"], ownerId: stri
 }
 
 describe("YAML store", () => {
-  it("refuses a plan file still holding `priority`, which the upgrade reads and stops writing (PROJ-8, DIST-17)", async () => {
+  it("refuses a plan file still holding `priority`, naming the upgrade (PROJ-8, DIST-17)", () => {
     // Read on load through 0.x, since a plan file is committed history; from 1.0 `npx attraverso upgrade` converts
-    // it once and the loader names that command instead.
-    const { db, ownerId, close } = await freshDb();
+    // it once (`upgradeShapes.test.ts`) and the loader names that command instead.
     const text = [
       "projects:",
       "  - key: apm",
@@ -95,11 +94,6 @@ describe("YAML store", () => {
       "        updated_at: t",
     ].join("\n");
     expect(() => parseStore(text)).toThrow(/0\.x and still holds an item's `priority`; run `npx attraverso upgrade`/);
-    await importStore(db, parseStore(text, { upgrading: true }));
-    const out = await exportStore(db, ownerId);
-    expect(out.projects[0]?.items[0]?.ref).toBe("MCP-1");
-    expect(stringifyStore(out)).not.toContain("priority");
-    await close();
   });
 
   it("writes planned dates as plain days, and reads one typed by hand without quotes (CAL-1)", async () => {
@@ -219,9 +213,8 @@ describe("YAML store", () => {
     await db.close();
   });
 
-  it("refuses a plan file written before sessions were removed, which the upgrade reads (CTX-10, DIST-17)", async () => {
+  it("refuses a plan file written before sessions were removed (CTX-10, DIST-17)", () => {
     // Accepted and dropped on load through 0.x; from 1.0 the loader refuses it, naming the upgrade, which drops it.
-    const db = await freshDb();
     const legacy = `projects:
   - key: apm
     name: AI PM
@@ -238,16 +231,10 @@ describe("YAML store", () => {
         actor: claude
 `;
     expect(() => parseStore(legacy)).toThrow(/still holds `sessions`/);
-    await importStore(db.db, parseStore(legacy, { upgrading: true }));
-    const restored = one((await exportStore(db.db, db.ownerId)).projects);
-    expect(restored.key).toBe("apm");
-    expect(restored.sessions).toBeUndefined(); // accepted on the way in, never written back out
-    await db.close();
   });
 
-  it("refuses a plan file that still says `notes:`, which the upgrade writes back as `comments:` (CTX-2, DIST-17)", async () => {
+  it("refuses a plan file that still says `notes:`, which the upgrade writes back as `comments:` (CTX-2, DIST-17)", () => {
     // Both keys were read on load through 0.x; from 1.0 only the upgrade reads `notes:`.
-    const db = await freshDb();
     const legacy = `projects:
   - key: apm
     name: AI PM
@@ -266,11 +253,6 @@ describe("YAML store", () => {
         actor: claude
 `;
     expect(() => parseStore(legacy)).toThrow(/still holds `notes`/);
-    await importStore(db.db, parseStore(legacy, { upgrading: true }));
-    const restored = one((await exportStore(db.db, db.ownerId)).projects);
-    expect(restored.comments?.map((c) => c.body)).toEqual(["written before the rename"]);
-    expect(restored.notes).toBeUndefined(); // read on the way in, never written back out
-    await db.close();
   });
 
   it("does not enforce the comment length cap on import (CTX-2)", async () => {
@@ -452,9 +434,9 @@ describe("asPlan (VIEW-15)", () => {
         {
           ...one((await exportStore(db, ownerId)).projects),
           items: [
-            { ref: "MCP-1", area: "MCP", title: "live", status: "to-do", sort_path: "000001", priority: 0, id: "a", created_at: "t", updated_at: "t", deps: ["GONE-1"] },
-            { ref: "MCP-2", area: "MCP", title: "orphan", status: "to-do", sort_path: "000002", priority: 0, id: "b", created_at: "t", updated_at: "t", parent: "GONE-1" },
-            { ref: "GONE-1", area: "GONE", title: "deleted", status: "to-do", sort_path: "000001", priority: 0, id: "c", created_at: "t", updated_at: "t", deleted_at: "t" },
+            { ref: "MCP-1", area: "MCP", title: "live", status: "to-do", sort_path: "000001", id: "a", created_at: "t", updated_at: "t", deps: ["GONE-1"] },
+            { ref: "MCP-2", area: "MCP", title: "orphan", status: "to-do", sort_path: "000002", id: "b", created_at: "t", updated_at: "t", parent: "GONE-1" },
+            { ref: "GONE-1", area: "GONE", title: "deleted", status: "to-do", sort_path: "000001", id: "c", created_at: "t", updated_at: "t", deleted_at: "t" },
           ],
         },
       ],
@@ -827,13 +809,12 @@ describe("picking up an external change (IMP-10)", () => {
     // table. A merge would resurrect a ticket someone deleted on another branch - silently, and only in the
     // one process that had it loaded.
     const a = await opened();
-    await writeFile(a.path, stringifyStore({ projects: [{ ...one(await onDisk(a.path).then((s) => s.projects)), items: [], comments: undefined, context: undefined }] }));
+    await writeFile(a.path, stringifyStore({ projects: [{ ...one(await onDisk(a.path).then((s) => s.projects)), items: [], comments: undefined }] }));
 
     expect(await a.store.refresh(a.db)).toBe(true);
     const after = one((await exportStore(a.db, a.ownerId)).projects);
     expect(after.items).toEqual([]);
     expect(after.comments).toBeUndefined();
-    expect(after.context).toBeUndefined();
 
     await a.done();
   });
