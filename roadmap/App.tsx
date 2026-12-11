@@ -171,7 +171,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // had been running a while look emptier than it is, and the map read differently from the plan it draws. One
   // click in the view settings hides it.
   const [hiddenStatuses, setHiddenStatuses] = useState<Set<Status>>(new Set<Status>());
-  // Mention links (`CTX-18.1`), off by default as done items are: a well-written plan names a lot.
+  // Mention links (`CTX-18.1`), off by default: a well-written plan names a lot, and drawing them lags a large plan.
   const [showMentions, setShowMentions] = useState(false);
   const [colourMode, setColourMode] = useState<ColourMode>("area");
   // The phone's settings dialog (VIEW-37, VIEW-56, VIEW-73): what is shown, then what is set rarely (the colouring and
@@ -331,10 +331,10 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     narrow ? "hidden" : "shown",
     ["shown", "hidden"],
   );
-  // Every project by default: a calendar is where you see what else is happening that week, and that is rarely
-  // confined to one plan. One project is a click away and remembered.
   // Auto layout (`VIEW-79.5`), off by default: whether a major change to what is shown resets the layout.
   const [autoLayout, setAutoLayout] = usePreference<"on" | "off">("attraverso.layout.auto", "off", ["on", "off"]);
+  // Every project by default: a calendar is where you see what else is happening that week, and that is rarely
+  // confined to one plan. One project is a click away and remembered.
   const [span, setSpan] = usePreference<"project" | "all">("attraverso.calendar.span", "all", ["project", "all"]);
   const allProjects = span === "all" && plan.projects.length > 1;
   const [hoveredId, setHoveredId] = useState<string | null>(null); // a ticket with a dependency path, hovered
@@ -700,20 +700,30 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   }, [project?.layout, shared]);
 
   // Auto layout (`VIEW-79.5`): with it on, a major change to what is shown - a status or an area filtered in or out,
-  // an area folded or opened - is a press of the reset button, saving included. Deliberately that simple: it is
-  // chosen on purpose, as "lay it out afresh every time" against "leave my layout alone", to find out which suits
-  // which plan. Ticking a nested plan is not a change here, since it never moves the root's layout
-  // (`VIEW-63.2.1`). Declared before the layout effect, so the reset's cleared memory is what that effect reads in
-  // the same pass. Compared with the last values rather than run on every change, so the first render, and a
-  // switch of the setting itself, reset nothing.
-  const shownBefore = useRef({ hiddenAreas, hiddenStatuses, collapsedAreas });
+  // an area folded or opened, an item added or deleted - is a press of the reset button, saving included.
+  // Deliberately that simple: it is chosen on purpose, as "lay it out afresh every time" against "leave my layout
+  // alone", to find out which suits which plan. Ticking a nested plan is not a change here, since it never moves the
+  // root's layout (`VIEW-63.2.1`). Declared before the layout effect, so the reset's cleared memory is what that
+  // effect reads in the same pass. Compared with the last values rather than run on every change, so the first
+  // render, and a switch of the setting itself, reset nothing; nor does switching project, which changes all of them
+  // and must not reset the layout of the project switched to.
+  // The item set is by ref, so a live refresh that only edits items (a status, a title) is no change, and one that
+  // adds or deletes an item is.
+  const itemSet = useMemo(() => `${scope}\n${items.map((item) => item.id).sort().join(" ")}`, [scope, items]);
+  const shownBefore = useRef({ hiddenAreas, hiddenStatuses, collapsedAreas, scope, itemSet });
   useEffect(() => {
     const before = shownBefore.current;
-    shownBefore.current = { hiddenAreas, hiddenStatuses, collapsedAreas };
-    if (autoLayout !== "on") return;
-    if (before.hiddenAreas === hiddenAreas && before.hiddenStatuses === hiddenStatuses && before.collapsedAreas === collapsedAreas) return;
+    shownBefore.current = { hiddenAreas, hiddenStatuses, collapsedAreas, scope, itemSet };
+    if (autoLayout !== "on" || before.scope !== scope) return;
+    if (
+      before.hiddenAreas === hiddenAreas &&
+      before.hiddenStatuses === hiddenStatuses &&
+      before.collapsedAreas === collapsedAreas &&
+      before.itemSet === itemSet
+    )
+      return;
     resetLayout();
-  }, [autoLayout, hiddenAreas, hiddenStatuses, collapsedAreas, resetLayout]);
+  }, [autoLayout, hiddenAreas, hiddenStatuses, collapsedAreas, scope, itemSet, resetLayout]);
 
   useEffect(() => {
     // Lay out the full item set (so filtering only toggles `hidden`, never re-flows), from the memory, and
@@ -1824,7 +1834,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 taller card would move every map. */}
             {(selected.created !== undefined || selected.updated !== undefined) && (
               <div className="detail__dates">
-                {[selected.created && `Created ${fmtInstant(selected.created)}`, selected.updated && `modified ${fmtInstant(selected.updated)}`]
+                {[selected.created && `Created ${fmtInstant(selected.created)}`, selected.updated && selected.updated !== selected.created && `modified ${fmtInstant(selected.updated)}`]
                   .filter(Boolean)
                   .join(" · ")}
               </div>

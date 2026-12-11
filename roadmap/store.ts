@@ -429,9 +429,9 @@ export function parseHash(hash: string): { project: string | null; item: string 
 /**
  * Why a selected project's view (graph, board or calendar) shows nothing, or null when it shows something (`VIEW-71`).
  *
- * Done items are hidden by default, so a new plan whose first items were all filed as done opened on a blank
- * canvas that looked broken. Saying which filter hid what lets the reader tell "empty" from "filtered" at a
- * glance. An item hidden by both its status and its area is counted under its status, the default filter, so
+ * A plan can open blank when its view hides every item (a new plan whose first items were all filed as done,
+ * with done hidden), and a blank canvas looks broken. Saying which filter hid what lets the reader tell "empty"
+ * from "filtered" at a glance. An item hidden by both its status and its area is counted under its status, so
  * every item is counted once.
  */
 export function emptyViewNotice(

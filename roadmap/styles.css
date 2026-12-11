@@ -1155,9 +1155,6 @@ a.toolbtn {
 /* One line, always (VIEW-79.2): the layout keeps one title bar's height for it, so a second line spilled over the
    first row of cards. A long name ends in an ellipsis, and gives way before the key and the count do, since the
    name is in full on hover and in the pane. */
-.area-box__title {
-  min-width: 0;
-}
 .area-box__name {
   white-space: nowrap;
   overflow: hidden;
@@ -2541,8 +2538,11 @@ a.toolbtn {
   bottom: 12px;
 }
 /* The view settings in the right-hand pane (VIEW-73): the dialog's contents, laid in the pane rather than floating. */
+/* z-index back to auto: the floating dialog's 41 still applies to a flex item that isn't positioned, which drew the
+   pane's contents over its sticky header as they scrolled under it. */
 .settings.settings--pane {
   position: static;
+  z-index: auto;
   width: auto;
   max-height: none;
   overflow: visible;

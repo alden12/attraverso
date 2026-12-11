@@ -11,6 +11,8 @@ interface StoreItem {
   status: string;
   deps?: string[];
   title: string;
+  created_at?: string;
+  updated_at?: string;
   deleted_at?: string;
 }
 const project = (
@@ -53,6 +55,37 @@ async function settings(page: Page, ...chips: string[]): Promise<void> {
   await closeSettings(page);
   await expect(page.locator(".settings")).toHaveCount(0);
 }
+
+/** Every drawn card's position by its id, as a single read. */
+const read = (page: Page) =>
+  page.locator(".react-flow__node:visible").evaluateAll((nodes) =>
+    Object.fromEntries(nodes.map((node) => [node.getAttribute("data-id"), (node as HTMLElement).style.transform])),
+  );
+/** The positions once the layout has stopped moving: the first frame can land before it settles, and under a
+ * loaded runner a read taken then compares a half-drawn map. */
+const transforms = async (page: Page) => {
+  let previous = await read(page);
+  for (let attempt = 0; attempt < 20; attempt++) {
+    await page.waitForTimeout(100);
+    const current = await read(page);
+    if (JSON.stringify(current) === JSON.stringify(previous)) return current;
+    previous = current;
+  }
+  return previous;
+};
+
+/** Drag a card well away from where the layout put it, in move mode, and return where it settled. */
+const dragAway = async (page: Page, id: string) => {
+  await page.getByRole("button", { name: "Move", exact: true }).click();
+  const card = page.locator(`.react-flow__node[data-id="${id}"]`);
+  const box = (await card.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 400, { steps: 10 });
+  await page.mouse.up();
+  await page.keyboard.press("Escape");
+  return (await transforms(page))[id];
+};
 
 test.describe("the served store", () => {
   test.beforeEach(async ({ page }) => {
@@ -327,6 +360,12 @@ test.describe("the served store", () => {
   test("captions an item's title with when it was created and modified (VIEW-79.4)", async ({ page }) => {
     await page.locator(".item-node", { hasText: "DATA-1" }).first().click();
     await expect(page.locator("aside.detail .detail__dates")).toHaveText(/^Created .+ · modified .+$/);
+  });
+
+  test("leaves out modified for an item untouched since it was created (VIEW-79.4)", async ({ page }) => {
+    const untouched = items.find((item) => item.created_at !== undefined && item.created_at === item.updated_at)!;
+    await page.locator(".item-node", { hasText: untouched.ref }).first().click();
+    await expect(page.locator("aside.detail .detail__dates")).toHaveText(/^Created [^·]+$/);
   });
 
   test("keeps an area's name on one line, however long (VIEW-79.2)", async ({ page }) => {
@@ -800,6 +839,39 @@ test.describe("a nested plan on its parent's graph", () => {
     await expect(page.locator("aside.detail .detail__id")).toHaveText("SUB-1");
   });
 
+  test("leaves the layout alone when it is ticked on and off, with auto layout on (VIEW-79.5)", async ({ page }) => {
+    // A second card beside the one dragged, since a lone card is its area and settles back to where it was.
+    const [root, sub] = NESTED.store.projects;
+    const second = { ref: "MCP-2", area: "MCP", title: "the tools", status: "to-do" };
+    await page.route("**/api/store", (route) =>
+      route.fulfill({ json: { ...NESTED, store: { projects: [{ ...root!, items: [...root!.items, second] }, sub!] } } }),
+    );
+    await page.goto("/#apm");
+    await page.evaluate(() => {
+      window.localStorage.clear();
+      window.localStorage.setItem("attraverso.layout.auto", "on");
+    });
+    await page.reload();
+    const card = page.locator('.react-flow__node[data-id="MCP-1"]');
+    await expect(card).toBeVisible();
+
+    const laidOut = (await transforms(page))["MCP-1"];
+    const dropped = await dragAway(page, "MCP-1");
+    expect(dropped).not.toBe(laidOut);
+
+    // A reset would put the card back where the layout puts it; a tick on and off leaves it where it was dropped.
+    const tick = async () => {
+      await page.locator(".project-fab").click();
+      await page.locator(".project-menu__nested", { hasText: "The sub plan" }).getByRole("checkbox").click();
+      await page.keyboard.press("Escape");
+    };
+    await tick();
+    await expect(page.locator('[data-nested="true"]')).toHaveCount(1);
+    await tick();
+    await expect(page.locator('[data-nested="true"]')).toHaveCount(0);
+    expect((await transforms(page))["MCP-1"]).toBe(dropped);
+  });
+
   test("lists every plan once, nested: a nested plan's row ticks it and its open mark switches to it, with all and none", async ({ page }) => {
     await page.goto("/#apm");
     await page.evaluate(() => window.localStorage.clear());
@@ -1147,23 +1219,6 @@ test.describe("the map follows the filters (VIEW-23.1)", () => {
     await expect(page.locator(".react-flow__node").first()).toBeVisible();
   });
 
-  const read = (page: Page) =>
-    page.locator(".react-flow__node:visible").evaluateAll((nodes) =>
-      Object.fromEntries(nodes.map((node) => [node.getAttribute("data-id"), (node as HTMLElement).style.transform])),
-    );
-  /** The positions once the layout has stopped moving: the first frame can land before it settles, and under a
-   *  loaded runner a read taken then compares a half-drawn map. */
-  const transforms = async (page: Page) => {
-    let previous = await read(page);
-    for (let attempt = 0; attempt < 20; attempt++) {
-      await page.waitForTimeout(100);
-      const current = await read(page);
-      if (JSON.stringify(current) === JSON.stringify(previous)) return current;
-      previous = current;
-    }
-    return previous;
-  };
-
   test("closes up around what a filter leaves, and opens back out exactly when it goes", async ({ page }) => {
     const before = await transforms(page);
     const area = areas[0]!;
@@ -1174,19 +1229,6 @@ test.describe("the map follows the filters (VIEW-23.1)", () => {
     await settings(page, area);
     expect(await transforms(page)).toEqual(before);
   });
-
-  /** Drag a card well away from where the layout put it, in move mode, and return where it settled. */
-  const dragAway = async (page: Page, id: string) => {
-    await page.getByRole("button", { name: "Move", exact: true }).click();
-    const card = page.locator(`.react-flow__node[data-id="${id}"]`);
-    const box = (await card.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 400, { steps: 10 });
-    await page.mouse.up();
-    await page.keyboard.press("Escape");
-    return (await transforms(page))[id];
-  };
 
   test("leaves a dragged card where it was put when a filter comes and goes, with auto layout off (VIEW-79.5)", async ({ page }) => {
     const id = items.find((item) => item.status !== "done")!.ref;
@@ -1204,6 +1246,28 @@ test.describe("the map follows the filters (VIEW-23.1)", () => {
     await settings(page, "done");
     await settings(page, "done");
     expect((await transforms(page))[id]).not.toBe(dropped);
+  });
+
+  test("lays the map out afresh when an area is hidden and shown, with auto layout on (VIEW-79.5)", async ({ page }) => {
+    const card = items.find((item) => item.status !== "done")!;
+    const other = areas.find((key) => key !== card.area)!;
+    const dropped = await dragAway(page, card.ref);
+    await settings(page, "auto layout");
+    await settings(page, other);
+    await settings(page, other);
+    expect((await transforms(page))[card.ref]).not.toBe(dropped);
+  });
+
+  test("lays the map out afresh when an area is folded and opened, with auto layout on (VIEW-79.5)", async ({ page }) => {
+    const card = items.find((item) => item.status !== "done")!;
+    const other = areas.find((key) => key !== card.area && items.some((item) => item.area === key && item.status !== "done"))!;
+    const dropped = await dragAway(page, card.ref);
+    await settings(page, "auto layout");
+    await page.locator(".area-box__title", { hasText: other }).dblclick();
+    await expect(page.locator(".area-box--collapsed")).toHaveCount(1);
+    await page.locator(".area-box--collapsed").click();
+    await expect(page.locator(".area-box--collapsed")).toHaveCount(0);
+    expect((await transforms(page))[card.ref]).not.toBe(dropped);
   });
 
   // Collapsing an area is the same move as a filter (VIEW-34), so it has to restore the map the same way.
@@ -1582,6 +1646,36 @@ test.describe("live refresh (VIEW-7)", () => {
     await expect(page.locator(".react-flow__node-item", { hasText: "renamed by Claude" })).toBeVisible({ timeout: 10_000 });
     await expect(page.locator("aside.detail .detail__title")).toHaveText("the tool boundary");
     expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(1);
+  });
+
+  test("lays the map out afresh when an item is added, not when one is only edited, with auto layout on (VIEW-79.5)", async ({ page }) => {
+    let version = "v1";
+    let items = [
+      { ref: "MCP-1", area: "MCP", title: "the stdio server", status: "to-do" },
+      { ref: "MCP-2", area: "MCP", title: "the tool boundary", status: "to-do" },
+      { ref: "DATA-1", area: "DATA", title: "the schema", status: "to-do" },
+    ];
+    await page.route("**/api/store", (route) =>
+      route.fulfill({ json: { path: "/tmp/live.yaml", store: { projects: [{ key: "apm", name: "AI PM", items }] } } }),
+    );
+    await page.route("**/api/changes", (route) =>
+      route.fulfill({ contentType: "text/event-stream", body: `retry: 100\nevent: version\ndata: ${version}\n\n` }),
+    );
+    await page.addInitScript(() => window.localStorage.clear());
+    await page.goto("/#apm");
+    await expect(page.locator(".react-flow__node-item").first()).toBeVisible();
+    const dropped = await dragAway(page, "MCP-1");
+    await settings(page, "auto layout");
+
+    items = items.map((item) => (item.ref === "MCP-2" ? { ...item, title: "renamed by Claude" } : item));
+    version = "v2";
+    await expect(page.locator(".react-flow__node-item", { hasText: "renamed by Claude" })).toBeVisible({ timeout: 10_000 });
+    expect((await transforms(page))["MCP-1"]).toBe(dropped);
+
+    items = [...items, { ref: "MCP-3", area: "MCP", title: "a new item", status: "to-do" }];
+    version = "v3";
+    await expect(page.locator(".react-flow__node-item", { hasText: "a new item" })).toBeVisible({ timeout: 10_000 });
+    expect((await transforms(page))["MCP-1"]).not.toBe(dropped);
   });
 
   test("adopts a layout changed on disk rather than saving its own back over it", async ({ page }) => {
