@@ -843,16 +843,15 @@ function nestedBox(plan: NestedPlan, colourMode: ColourMode): BuiltArea {
  * Lines to a nested plan's cards (`VIEW-63.2`), settled once the cards are known. A line to a card the filters hide
  * is hidden, as a line to one of this plan's own hidden cards is: the nested plan's statuses are known here, unlike a
  * placeholder's, so a line to a done item is no longer drawn just in case. A line to a card that plan doesn't have (a
- * stale ref) ends on the plan's box, since the link is real even if its card is gone, and so does every line when
- * `far` is set, for when the boxes show a stand-in for their cards (`VIEW-78`). Lines that end up joining the same two
- * ends are merged, keeping the first.
+ * stale ref) ends on the plan's box, since the link is real even if its card is gone. Lines that end up joining the
+ * same two ends are merged, keeping the first.
  */
-export function endOnBoxes(edges: Edge[], nested: NestedPlan[], hiddenIds: Set<string>, far = false): Edge[] {
+export function endOnBoxes(edges: Edge[], nested: NestedPlan[], hiddenIds: Set<string>): Edge[] {
   const plans = new Map<string, NestedPlan>();
   const walk = (list: NestedPlan[]): void => list.forEach((plan) => (plans.set(plan.key, plan), walk(plan.nested)));
   walk(nested);
   const filtered = (id: string): boolean => {
-    if (far || !isElsewhere(id)) return false;
+    if (!isElsewhere(id)) return false;
     const [, key = "", ...rest] = id.split(":");
     return plans.get(key)?.hiddenIds.has(rest.join(":")) === true;
   };
@@ -862,7 +861,7 @@ export function endOnBoxes(edges: Edge[], nested: NestedPlan[], hiddenIds: Set<s
     const plan = plans.get(key);
     if (plan === undefined) return id;
     const ref = rest.join(":");
-    return !far && plan.items.some((item) => item.id === ref) ? id : areaIdFor(foreignArea(key));
+    return plan.items.some((item) => item.id === ref) ? id : areaIdFor(foreignArea(key));
   };
   const seen = new Set<string>();
   return edges.flatMap((edge) => {

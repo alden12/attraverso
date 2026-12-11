@@ -307,12 +307,8 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     });
   });
 
-  it("ends a line on the box when the plan has no such card, or when zoomed far out, but never joins a box to its own card", () => {
+  it("ends a line on the box when the plan has no such card", () => {
     const stale = buildEdges([item("MCP-3", ["sub:SUB-9"])], {}, "area");
     expect(endOnBoxes(stale, [sub], new Set()).map((edge) => [edge.source, edge.target, edge.hidden])).toContainEqual(["area:elsewhere:sub", "MCP-3", false]);
-    const far = endOnBoxes([...buildEdges(shown, {}, "area"), ...nestedEdges([sub], "apm", "area", false)], [sub], new Set(), true).map((edge) => [edge.source, edge.target]);
-    expect(far).toContainEqual(["area:elsewhere:sub", "MCP-1"]);
-    expect(far).toContainEqual(["MCP-2", "area:elsewhere:sub"]);
-    expect(far.some(([source, target]) => source === target || (source!.startsWith("elsewhere:sub:") && target === "area:elsewhere:sub"))).toBe(false);
   });
 });
