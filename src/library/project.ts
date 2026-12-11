@@ -7,7 +7,6 @@ import type { OwnedProject } from "../domain/projects";
 import { createItem, editItem, getItem, getItemDetail, listItems, setStatus } from "../domain/items";
 import { addComment, listComments } from "../domain/comments";
 import { getNext, setNext } from "../domain/next";
-import { getSection, setSection } from "../domain/context";
 import { search, DEFAULT_LIMIT } from "../domain/search";
 import type { PlanProject } from "./index";
 import { commentOf, itemOf, summaryOf } from "./records";
@@ -53,11 +52,6 @@ export function projectHandle({ db, project, actor, writing }: HandleContext): P
       const refById = new Map((await listItems(db, { projectId })).map((i) => [i.id, i.ref]));
       return rows.map((c) => commentOf(c, c.itemId === null ? null : (refById.get(c.itemId) ?? null)));
     },
-    getSection: async (heading) => (await getSection(db, projectId, heading))?.content ?? null,
-    setSection: (heading, content, { after } = {}) =>
-      writing(async () => {
-        await setSection(db, { projectId, heading, content, after }, actor);
-      }),
     search: async (query, { limit = DEFAULT_LIMIT } = {}) => {
       const { hits, relaxed } = await search(db, projectId, query, limit);
       return { hits: hits.map((hit) => ({ ...hit })), relaxed };

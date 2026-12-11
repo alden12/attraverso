@@ -54,10 +54,6 @@ describe("openPlan (DIST-6)", () => {
     expect((await world.listComments({ ref: "NPC-1.1" })).map((c) => c.body)).toEqual(["Leaks."]);
     expect((await world.listComments()).map((c) => c.ref)).toEqual(["NPC-1.1", "NPC-1"]);
 
-    await world.setSection("Story so far", "It began at the river.");
-    expect(await world.getSection("Story so far")).toBe("It began at the river.");
-    expect(await world.getSection("Nothing")).toBeNull();
-
     const { hits } = await world.search("ferryman");
     expect(hits[0]).toMatchObject({ source: "item", ref: "NPC-1", title: "The ferryman" });
   });
