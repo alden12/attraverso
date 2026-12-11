@@ -17,6 +17,7 @@ import { createViewerHost } from "./viewer";
 import { runViewer } from "./viewerCommand";
 import { runCompacted } from "./compacted";
 import { runInstallHooks } from "./installHooks";
+import { runUpgrade } from "./upgrade";
 
 async function main(): Promise<void> {
   const url = process.env.APM_DATABASE_URL;
@@ -44,11 +45,12 @@ async function main(): Promise<void> {
 // `attraverso viewer` (VIEW-47) serves the graph from a terminal instead; with no subcommand this is the stdio
 // server Claude launches, as it always was. Only the first argument is a subcommand: `--store` and the rest are
 // read by whichever mode runs. `compacted` and `install-hooks` are the after-compaction hook and its installer
-// (CTX-18.3).
+// (CTX-18.3). `upgrade` converts 0.x plans to the current format, once (DIST-17).
 const SUBCOMMANDS: Record<string, (args: string[]) => Promise<void>> = {
   viewer: runViewer,
   compacted: async () => runCompacted(),
   "install-hooks": async (args) => runInstallHooks(args),
+  upgrade: runUpgrade,
 };
 const subcommand = process.argv[2];
 const viewer = subcommand === "viewer";

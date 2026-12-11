@@ -146,7 +146,7 @@ export interface ResolvedStores {
  */
 function keepDistinct(kept: string[], found: string[]): { extra: string[]; skipped: SkippedStore[] } {
   const owner = new Map<string, string>();
-  const handlesOf = (path: string): ProjectHandle[] => (existsSync(path) ? projectHandles(parseStore(readFileSync(path, "utf8"))) : []);
+  const handlesOf = (path: string): ProjectHandle[] => (existsSync(path) ? projectHandles(parseStore(readFileSync(path, "utf8"), { source: path })) : []);
   for (const path of kept) {
     try {
       for (const { handle } of handlesOf(path)) owner.set(handle, path);
@@ -589,7 +589,7 @@ export async function withSides(path: string, store: Store): Promise<Store> {
 export async function openStore(db: Database, path: string): Promise<{ created: boolean; hash: string }> {
   if (existsSync(path)) {
     const text = await readFile(path, "utf8");
-    await importStore(db, await withSides(path, parseStore(text)));
+    await importStore(db, await withSides(path, parseStore(text, { source: path })));
     return { created: false, hash: hashOf(text) };
   }
   // an empty database serialises to `projects: []`, which loads back cleanly
@@ -933,7 +933,7 @@ export function createStoreFile(where: string | string[], optional: readonly str
           continue;
         }
         const text = await readFile(file.path, "utf8");
-        const { store, dropped } = parseStoreReporting(text);
+        const { store, dropped } = parseStoreReporting(text, { source: file.path });
         loaded.push({ file, store });
         file.settings = store.settings;
         file.known = hashOf(text);
@@ -964,7 +964,7 @@ export function createStoreFile(where: string | string[], optional: readonly str
       for (const file of optionals) {
         try {
           const text = await readFile(file.path, "utf8");
-          const { store, dropped } = parseStoreReporting(text);
+          const { store, dropped } = parseStoreReporting(text, { source: file.path });
           assertDistinctProjects([...loaded, { file, store }].map((one) => ({ path: one.file.path, store: one.store })));
           const [overlaid] = await overlaySides([{ file, store }]);
           const dir = measurementsDirFor(file.path);
@@ -1027,7 +1027,7 @@ export function createStoreFile(where: string | string[], optional: readonly str
         // half-written or badly-merged file must leave the loaded plan intact, and must keep failing on every
         // call rather than once. A server serving a plan it can no longer re-read should say so every time it
         // is asked.
-        fresh.set(file, { ...parseStoreReporting(text), hash, stamp: current });
+        fresh.set(file, { ...parseStoreReporting(text, { source: file.path }), hash, stamp: current });
       }
       // The side files by the same test, so a pull that moved only the map, or only a source, still reloads it.
       // A layout-only change reloads without saying so (`IMP-22`): nothing an agent reads is drawn from it, and the

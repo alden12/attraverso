@@ -209,7 +209,7 @@ describe("a plan file's settings", () => {
       await createProject(db, { key: "game", name: "Game", type: "software", ownerId }, "test");
       await store.save(db);
       const text = readFileSync(path, "utf8");
-      expect(text.startsWith("settings:\n  nested:\n    ignore:\n      - universes\nprojects:\n")).toBe(true);
+      expect(text.startsWith("format: 1\nsettings:\n  nested:\n    ignore:\n      - universes\nprojects:\n")).toBe(true);
       expect(text).toContain("key: game");
 
       // A hand edit of them under the running store is picked up by `refresh`, and the next save keeps the edit.
@@ -218,7 +218,7 @@ describe("a plan file's settings", () => {
       await createProject(db, { key: "tools", name: "Tools", type: "software", ownerId }, "test");
       await store.save(db);
       const edited = readFileSync(path, "utf8");
-      expect(edited.startsWith("settings:\n  nested:\n    ignore:\n      - universes\n      - archive\nprojects:\n")).toBe(true);
+      expect(edited.startsWith("format: 1\nsettings:\n  nested:\n    ignore:\n      - universes\n      - archive\nprojects:\n")).toBe(true);
       expect(edited).toContain("key: tools");
     } finally {
       await close();

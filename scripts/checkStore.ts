@@ -74,7 +74,7 @@ async function main(): Promise<void> {
   const stores = await Promise.all(
     paths.map(async (path) => {
       const text = readFileSync(path, "utf8");
-      return { path, text, store: await withSides(path, parseStore(text)) };
+      return { path, text, store: await withSides(path, parseStore(text, { source: path })) };
     }),
   );
   // Named before the insert that would otherwise report it as a unique-index violation on two uuids.

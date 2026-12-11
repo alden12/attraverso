@@ -69,13 +69,12 @@ async function seed(db: Awaited<ReturnType<typeof freshDb>>["db"], ownerId: stri
 }
 
 describe("YAML store", () => {
-  it("still loads a plan file written before `priority` was removed, and stops writing it (PROJ-8)", async () => {
-    // Third instance of the same compatibility rule, after `sessions:` and `notes:`: a plan file is committed
-    // history, so an older checkout has to keep loading, and there is no migration step to hang a conversion
-    // off because the YAML *is* the database. The first export retires the key by itself.
+  it("refuses a plan file still holding `priority`, which the upgrade reads and stops writing (PROJ-8, DIST-17)", async () => {
+    // Read on load through 0.x, since a plan file is committed history; from 1.0 `npx attraverso upgrade` converts
+    // it once and the loader names that command instead.
     const { db, ownerId, close } = await freshDb();
-    const store = parseStore(
-      [
+    const text = [
+
         "projects:",
         "  - key: apm",
         "    name: AI PM",
@@ -95,9 +94,9 @@ describe("YAML store", () => {
         "        id: i1",
         "        created_at: t",
         "        updated_at: t",
-      ].join("\n"),
-    );
-    await importStore(db, store);
+      ].join("\n");
+    expect(() => parseStore(text)).toThrow(/0\.x and still holds an item's `priority`; run `npx attraverso upgrade`/);
+    await importStore(db, parseStore(text, { upgrading: true }));
     const out = await exportStore(db, ownerId);
     expect(out.projects[0]?.items[0]?.ref).toBe("MCP-1");
     expect(stringifyStore(out)).not.toContain("priority");
@@ -221,11 +220,8 @@ describe("YAML store", () => {
     await db.close();
   });
 
-  it("still loads a plan file written before sessions were removed (CTX-10)", async () => {
-    // A plan file is committed history, so checking out or pulling a branch from before the removal must not
-    // fail to parse. The key is accepted and dropped: nothing reads it, and nothing writes it back, so the
-    // first export after a load quietly retires it. This is the compatibility hazard IMP-14 is about, and it
-    // is cheap to guard and expensive to discover.
+  it("refuses a plan file written before sessions were removed, which the upgrade reads (CTX-10, DIST-17)", async () => {
+    // Accepted and dropped on load through 0.x; from 1.0 the loader refuses it, naming the upgrade, which drops it.
     const db = await freshDb();
     const legacy = `projects:
   - key: apm
@@ -242,17 +238,16 @@ describe("YAML store", () => {
         started_at: ${timestamp()}
         actor: claude
 `;
-    await importStore(db.db, parseStore(legacy));
+    expect(() => parseStore(legacy)).toThrow(/still holds `sessions`/);
+    await importStore(db.db, parseStore(legacy, { upgrading: true }));
     const restored = one((await exportStore(db.db, db.ownerId)).projects);
     expect(restored.key).toBe("apm");
     expect(restored.sessions).toBeUndefined(); // accepted on the way in, never written back out
     await db.close();
   });
 
-  it("loads a plan file that still says `notes:`, and writes it back as `comments:` (CTX-2)", async () => {
-    // Both keys are read, indefinitely: the YAML *is* the database, so there is no migration step to hang a
-    // conversion off, and an older branch or a colleague's pull has to keep loading. Only `comments:` is
-    // written, so a file converts itself the first time anything writes to it.
+  it("refuses a plan file that still says `notes:`, which the upgrade writes back as `comments:` (CTX-2, DIST-17)", async () => {
+    // Both keys were read on load through 0.x; from 1.0 only the upgrade reads `notes:`.
     const db = await freshDb();
     const legacy = `projects:
   - key: apm
@@ -271,7 +266,8 @@ describe("YAML store", () => {
         at: ${timestamp()}
         actor: claude
 `;
-    await importStore(db.db, parseStore(legacy));
+    expect(() => parseStore(legacy)).toThrow(/still holds `notes`/);
+    await importStore(db.db, parseStore(legacy, { upgrading: true }));
     const restored = one((await exportStore(db.db, db.ownerId)).projects);
     expect(restored.comments?.map((c) => c.body)).toEqual(["written before the rename"]);
     expect(restored.notes).toBeUndefined(); // read on the way in, never written back out

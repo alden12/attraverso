@@ -143,9 +143,19 @@ name it with `--store`. A relative path is resolved from the repo root, where Cl
 
 Repeat `--store` to load a plan split across files; the first one named is where new projects go.
 
-**Plan files from before 0.1.2 are named `*.apm.yaml`**, with their data in `.apm/`. They are still found and
-loaded, and always will be. To move one over, rename both: `git mv roadmap.apm.yaml attraverso.yaml` and
-`git mv .apm .attraverso`.
+### Upgrading from 0.x
+
+attraverso 1.0 reads only the current plan format, and refuses a plan that 0.x wrote with a message saying so. Run
+this once, in the folder holding your plan:
+
+```bash
+npx attraverso upgrade
+```
+
+It converts every plan the server would load from there (or the files and folders you name after it), renames an
+old `*.apm.yaml` to `attraverso.yaml` and its `.apm/` folder to `.attraverso/`, and leaves the result for you to look
+over and commit. Two old plans sharing one folder are left alone, to merge into one by hand first. Each plan file
+now records its format (`format: 1`), so a plan written by a newer attraverso is refused rather than half read.
 
 ### Claude Desktop
 

@@ -223,8 +223,22 @@ export const settingsSchema = z.object({
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
-// `settings` first, so it reads as the file's header, and so a key order the serialiser keeps puts it there.
-const storeSchema = z.object({ settings: settingsSchema.optional(), projects: z.array(projectSchema) });
+/**
+ * The plan file's format (`DIST-17`): which shape of file this code reads and writes. A number of its own rather than
+ * the package version, which moves every release and would put a one-line diff in every plan on every upgrade; this
+ * moves only when the shape does. Every save writes it, and it stands for the plan's `.attraverso/` side files too.
+ * A file without one is format 1 when it holds nothing older (`formatProblem`), so a plan written by a late 0.x loads
+ * unchanged and gains the line on its next save.
+ */
+export const PLAN_FORMAT = 1;
+
+// `format` then `settings` first, so they read as the file's header, and so a key order the serialiser keeps puts
+// them there.
+const storeSchema = z.object({
+  format: z.number().int().min(1).optional(),
+  settings: settingsSchema.optional(),
+  projects: z.array(projectSchema),
+});
 
 export type Store = z.infer<typeof storeSchema>;
 
@@ -784,8 +798,10 @@ async function insertStore(tx: Tx, store: Store, owner?: string): Promise<void> 
   }
 }
 
-/** The plan as text, in the one layout every writer shares (`IMP-19`, see `format.ts`). */
-export const stringifyStore = (store: Store): string => stringify(store, YAML_FORMAT);
+/** The plan as text, in the one layout every writer shares (`IMP-19`, see `format.ts`), stamped with the format this
+ *  code writes whatever the store says: a store is always written in this code's shape. */
+export const stringifyStore = ({ format: _format, ...store }: Store): string =>
+  stringify({ format: PLAN_FORMAT, ...store }, YAML_FORMAT);
 
 /**
  * The layout file (`VIEW-23.2`): every project's layout, keyed by project key, in `.attraverso/layout.yaml`
@@ -898,8 +914,53 @@ export function parseReferences(text: string): ReferencesFile {
   return referencesFileSchema.parse(parse(text) ?? {});
 }
 
-export function parseStore(text: string): Store {
-  return storeSchema.parse(parse(text));
+/**
+ * The 0.x shapes a plan file can still hold (`DIST-17`), by where they sit. 1.0 reads none of them: `npx attraverso
+ * upgrade` converts a file once, and the loader refuses one that still has any, naming the command, rather than
+ * carrying a reader for every old shape forever. **Inline `layout` and item `references` are not on the list**,
+ * though 0.x files had them before their side files: the library's single document (`openPlan`, `toYaml`) still
+ * carries both inline, since it has no folder, so the loader keeps reading them, and the upgrade's save moves a plan
+ * file's out to `.attraverso/` as any save does.
+ */
+const OLD_PROJECT_KEYS = ["notes", "sessions", "context", "context_references"];
+const OLD_ITEM_KEYS = ["notes", "priority"];
+
+/** Why this code won't load a raw plan file, or null when it will: a newer format, or a 0.x shape still in it. */
+export function formatProblem(raw: unknown): { newer: boolean; problem: string } | null {
+  if (raw === null || typeof raw !== "object") return null;
+  const { format, projects } = raw as { format?: unknown; projects?: unknown };
+  if (typeof format === "number" && format > PLAN_FORMAT)
+    return {
+      newer: true,
+      problem: `it was written by a newer attraverso (plan format ${format}; this one reads format ${PLAN_FORMAT}), so update attraverso to open it`,
+    };
+  const found = new Set<string>();
+  const objects = (list: unknown): object[] => (Array.isArray(list) ? list.filter((entry) => entry !== null && typeof entry === "object") : []);
+  for (const project of objects(projects)) {
+    for (const key of OLD_PROJECT_KEYS) if (key in project) found.add(`\`${key}\``);
+    for (const item of objects((project as { items?: unknown }).items)) for (const key of OLD_ITEM_KEYS) if (key in item) found.add(`an item's \`${key}\``);
+  }
+  if (found.size === 0) return null;
+  return {
+    newer: false,
+    problem: `it was written by attraverso 0.x and still holds ${[...found].join(", ")}; run \`npx attraverso upgrade\` in its folder once to convert it`,
+  };
+}
+
+/** A plan file this code won't load (`formatProblem`), named by `source` when the caller knows where it came from. */
+export class PlanFormatError extends Error {
+  constructor(problem: string, source = "this plan") {
+    super(`${source}: ${problem}`);
+    this.name = "PlanFormatError";
+  }
+}
+
+/**
+ * Parse a plan file's text. `upgrading` is `npx attraverso upgrade`'s alone: it reads a 0.x file's shapes as the
+ * loader did through 0.x, so it can write the file back in the current one. Everything else refuses them.
+ */
+export function parseStore(text: string, options: { source?: string; upgrading?: boolean } = {}): Store {
+  return parseStoreReporting(text, options).store;
 }
 
 /**
@@ -927,8 +988,11 @@ export function droppedKeys(raw: unknown, parsed: unknown, path = "", out: strin
 }
 
 /** `parseStore`, saying which keys it dropped: what a process that will write the file back needs to know. */
-export function parseStoreReporting(text: string): { store: Store; dropped: string[] } {
+export function parseStoreReporting(text: string, options: { source?: string; upgrading?: boolean } = {}): { store: Store; dropped: string[] } {
   const raw: unknown = parse(text);
+  // Upgrading reads a 0.x file, never a newer one: that is for a newer attraverso, not an older one's conversion.
+  const found = formatProblem(raw);
+  if (found !== null && (found.newer || options.upgrading !== true)) throw new PlanFormatError(found.problem, options.source);
   const store = storeSchema.parse(raw);
   return { store, dropped: droppedKeys(raw, store) };
 }
