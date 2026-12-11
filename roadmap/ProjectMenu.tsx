@@ -101,6 +101,12 @@ export function ProjectMenu(props: {
       document.removeEventListener("keydown", escape);
     };
   }, [open]);
+  // Opened on the plan shown, so in a long list you start where you are rather than at the top. Centred, so the
+  // heading that stays at the top of the list never covers it.
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) panel.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "center" });
+  }, [open]);
   const more = nested.filter((plan) => drawn.has(plan.key)).length;
   const tree = planTree(projects);
   const tickable = new Map(nested.map((plan) => [plan.key, plan]));
@@ -113,7 +119,7 @@ export function ProjectMenu(props: {
         <CaretIcon />
       </button>
       {open && (
-        <div className="project-menu__panel">
+        <div className="project-menu__panel" ref={panel}>
           <div className="project-menu__head">
             <span className="project-menu__label">Projects</span>
             {nested.length > 0 && (

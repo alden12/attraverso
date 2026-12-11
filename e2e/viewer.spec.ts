@@ -775,6 +775,32 @@ test.describe("a nested plan on its parent's graph", () => {
     await expect(page.locator(".project-menu__bulk")).toHaveCount(0);
   });
 
+  test("opens a long project list on the plan shown, with its heading staying put as the list scrolls", async ({ page }) => {
+    // Forty plans nested in `apm`, so the list is far longer than the menu.
+    const many = Array.from({ length: 40 }, (_, index) => ({
+      key: `p${index}`,
+      name: `Plan ${index}`,
+      items: [{ ref: `P${index}-1`, area: `P${index}`, title: "a card", status: "to-do" }],
+    }));
+    await page.route("**/api/store", (route) =>
+      route.fulfill({
+        json: { ...NESTED, nesting: Object.fromEntries(many.map((p) => [p.key, "apm"])), store: { projects: [NESTED.store.projects[0], ...many] } },
+      }),
+    );
+    await page.goto("/#p35");
+    await page.locator(".project-fab").click();
+    const panel = page.locator(".project-menu__panel");
+    const current = panel.locator('[aria-current="true"]');
+    await expect(current).toHaveText("Plan 35");
+    await expect(current).toBeInViewport();
+    expect(await panel.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    // Scrolled further, the heading with all and none is still at the top of the menu.
+    await panel.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+    const head = (await panel.locator(".project-menu__head").boundingBox())!;
+    const box = (await panel.boundingBox())!;
+    expect(Math.abs(head.y - box.y)).toBeLessThan(3);
+  });
+
   test("draws a ticked plan as a satellite outside the root's areas, moving none of them and saving nothing (VIEW-63.2.1)", async ({ page }) => {
     // A nested plan big enough that its box, were it packed among the root's areas, would push them aside.
     const subItems = Array.from({ length: 8 }, (_, index) => ({ ref: `SUB-${index + 1}`, area: "SUB", title: `nested card ${index + 1}`, status: "to-do" }));

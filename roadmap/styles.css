@@ -2580,12 +2580,20 @@ a.toolbtn {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-/* The heading, with "all" and "none" for the nested plans' checkboxes at its right. */
+/* The heading, with "all" and "none" for the nested plans' checkboxes at its right. It stays put while the list scrolls
+   under it: `top` is less the panel's padding, so it sits flush with the panel's edge rather than letting rows show
+   through above it. */
 .project-menu__head {
+  position: sticky;
+  top: -6px;
+  z-index: 1;
+  margin: -6px -6px 0;
+  padding: 6px 16px 0 6px;
+  border-radius: 10px 10px 0 0;
+  background: var(--panel-2);
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding-right: 10px;
 }
 .project-menu__bulk {
   display: flex;
