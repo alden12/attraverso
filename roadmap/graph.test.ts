@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoadmapItem } from "../scripts/tickets";
-import { areaColours, buildEdges, buildGraph, endOnBoxes, filteredOut, memoryOf, nestedEdges, titleLines, type LayoutMemory, type NestedPlan } from "./graph";
+import { areaColours, buildEdges, buildGraph, endOnBoxes, filteredOut, memoryOf, nestedEdges, titleLines, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 
 const item = (id: string, deps: string[] = []): RoadmapItem => {
   const parent = id.includes(".") ? id.slice(0, id.lastIndexOf(".")) : null;
@@ -236,10 +236,53 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     expect(nodes.some((node) => node.id.includes("gone"))).toBe(false);
   });
 
-  it("keeps the nested cards out of this plan's layout memory, but remembers where the box sits", () => {
+  it("keeps the nested plan out of this plan's layout memory, its box as well as its cards (VIEW-63.2.1)", () => {
     const memory = Object.keys(memoryOf(nodes));
-    expect(memory).toContain("area:elsewhere:sub");
-    expect(memory.some((id) => id.startsWith("elsewhere:"))).toBe(false);
+    expect(memory).toContain("area:MCP");
+    expect(memory.some((id) => id.startsWith("elsewhere:") || id.startsWith("area:elsewhere:"))).toBe(false);
+  });
+
+  it("leaves the plan's own areas where they were and its memory the same whether a nested plan is ticked or not (VIEW-63.2.1)", () => {
+    const many = [...shown, item("DATA-1"), item("VIEW-1"), item("OPS-1")];
+    const areas = ["MCP", "DATA", "VIEW", "OPS"];
+    const alone = buildGraph(many, areas, {}, "area");
+    const memory = memoryOf(alone);
+    const nested = [sub, { ...sub, key: "other", name: "Other" }];
+    const ticked = buildGraph(many, areas, {}, "area", { memory, nested });
+    const placeOf = (list: RoadmapNode[], id: string) => list.find((node) => node.id === id)!.position;
+    for (const area of areas) expect(placeOf(ticked, `area:${area}`)).toEqual(placeOf(alone, `area:${area}`));
+    // MCP-1's link to `sub` drew a box of placeholders while it was unticked; ticked, that box gives way to the plan's
+    // own, and its place is carried over rather than forgotten.
+    expect(memory).toHaveProperty(["area:elsewhere:sub"]);
+    expect(memoryOf(ticked, { nested, previous: memory })).toEqual(memory);
+  });
+
+  it("rings the nested plans round the plan, in key order from the right, touching neither it nor each other (VIEW-63.2.1)", () => {
+    const keys = ["zeta", "alpha", "mid", "beta", "omega"];
+    const ring = buildGraph([...shown, item("DATA-1"), item("VIEW-1")], ["MCP", "DATA", "VIEW"], {}, "area", {
+      nested: keys.map((key) => ({ ...sub, key, name: key })),
+    });
+    const rect = (node: RoadmapNode) => ({ x: node.position.x, y: node.position.y, width: Number(node.style!.width), height: Number(node.style!.height) });
+    const boxes = ring.filter((node) => node.type === "area" && node.parentId === undefined);
+    const own = boxes.filter((node) => node.data.nested === undefined).map(rect);
+    const root = {
+      x: Math.min(...own.map((box) => box.x)),
+      y: Math.min(...own.map((box) => box.y)),
+      right: Math.max(...own.map((box) => box.x + box.width)),
+      bottom: Math.max(...own.map((box) => box.y + box.height)),
+    };
+    const satellites = boxes.filter((node) => node.data.nested !== undefined);
+    // Each clear of the root's whole bounds, and of every other satellite.
+    const apart = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
+      a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+    const rootRect = { x: root.x, y: root.y, width: root.right - root.x, height: root.bottom - root.y };
+    satellites.forEach((one, index) => {
+      expect(apart(rect(one), rootRect)).toBe(true);
+      satellites.slice(index + 1).forEach((other) => expect(apart(rect(one), rect(other))).toBe(true));
+    });
+    // In key order, the first straight out to the right of the root.
+    expect(satellites.map((node) => node.data.area)).toEqual([...keys].sort());
+    expect(rect(satellites[0]!).x).toBeGreaterThan(root.right);
   });
 
   it("joins the nested plan's links to the real cards on both sides, and drops one to a project not loaded", () => {

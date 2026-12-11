@@ -732,8 +732,8 @@ test.describe("a nested plan on its parent's graph", () => {
     await expect(page.locator("aside.detail .detail__id")).toHaveText("SUB-1");
   });
 
-  test("never saves a ticked plan's box, or what it pushed aside, to the plan's layout", async ({ page }) => {
-    // A nested plan big enough that its box, packed among the root's areas, pushes them aside, as a real one does.
+  test("draws a ticked plan as a satellite outside the root's areas, moving none of them and saving nothing (VIEW-63.2.1)", async ({ page }) => {
+    // A nested plan big enough that its box, were it packed among the root's areas, would push them aside.
     const subItems = Array.from({ length: 8 }, (_, index) => ({ ref: `SUB-${index + 1}`, area: "SUB", title: `nested card ${index + 1}`, status: "to-do" }));
     const rootItems = [
       { ref: "MCP-1", area: "MCP", title: "the stdio server", status: "to-do", deps: ["sub:SUB-1"] },
@@ -767,6 +767,16 @@ test.describe("a nested plan on its parent's graph", () => {
     await page.waitForTimeout(800);
     const before = saves.at(-1);
     const savedBefore = saves.length;
+    // Each root area's place on the canvas, from the transform React Flow sets on its node, so a pan or zoom can't
+    // move it; and its size, for the bounds the satellite must stay out of.
+    const rootAreas = ["area:MCP", "area:DATA", "area:VIEW"];
+    const canvasBox = (id: string) =>
+      page.locator(`.react-flow__node[data-id="${id}"]`).evaluate((node) => {
+        const [, x = "0", y = "0"] = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec((node as HTMLElement).style.transform) ?? [];
+        return { x: Number(x), y: Number(y), width: (node as HTMLElement).offsetWidth, height: (node as HTMLElement).offsetHeight };
+      });
+    const placed = async () => Promise.all(rootAreas.map(canvasBox));
+    const untickedPlaces = await placed();
 
     await page.locator(".project-fab").click();
     await page.locator(".project-menu__nested", { hasText: "The sub plan" }).getByRole("checkbox").check();
@@ -774,9 +784,20 @@ test.describe("a nested plan on its parent's graph", () => {
     await expect(page.locator('[data-nested="true"]')).toHaveCount(1);
     await page.waitForTimeout(800);
 
-    // Drawn, but nothing of it saved: whatever is written after the tick is the layout from before it. (Before the
-    // tick, `area:elsewhere:sub` is the placeholder box for MCP-1's link, which is the plan's to keep, as it was.)
-    expect(saves.slice(savedBefore).every((layout) => JSON.stringify(layout) === JSON.stringify(before))).toBe(true);
+    // No root area moved, and the satellite is clear of all of them.
+    expect(await placed()).toEqual(untickedPlaces);
+    const satellite = await canvasBox("area:elsewhere:sub");
+    const right = Math.max(...untickedPlaces.map((box) => box.x + box.width));
+    const bottom = Math.max(...untickedPlaces.map((box) => box.y + box.height));
+    const left = Math.min(...untickedPlaces.map((box) => box.x));
+    const top = Math.min(...untickedPlaces.map((box) => box.y));
+    expect(satellite.x >= right || satellite.x + satellite.width <= left || satellite.y >= bottom || satellite.y + satellite.height <= top).toBe(true);
+
+    // Nothing of it saved: whatever is written after the tick is the layout from before it, the placeholder box for
+    // MCP-1's link (`area:elsewhere:sub` before the tick) kept where it was. Compared as sorted entries, since the
+    // order a layout's keys come in means nothing.
+    const sorted = (layout: Record<string, { x: number; y: number }> | undefined) => JSON.stringify(Object.entries(layout ?? {}).sort());
+    expect(saves.slice(savedBefore).every((layout) => sorted(layout) === sorted(before))).toBe(true);
   });
 });
 

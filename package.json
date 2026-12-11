@@ -1,6 +1,6 @@
 {
   "name": "attraverso",
-  "version": "1.0.0-alpha.1",
+  "version": "1.0.0-alpha.2",
   "private": true,
   "description": "Context manager for AI agents: durable, structured project memory over MCP, version-controlled in your repo.",
   "license": "Apache-2.0",

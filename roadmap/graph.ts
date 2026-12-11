@@ -106,6 +106,8 @@ export const ghostIdFor = (project: string, ref: string): string => `${ELSEWHERE
 
 /** The pseudo-area one foreign project's placeholders are boxed in. */
 const foreignArea = (project: string): string => `${ELSEWHERE}${project}`;
+/** That pseudo-area's box: another project's placeholders, or a nested plan drawn whole (`VIEW-63.2`). */
+export const foreignBoxIdFor = (project: string): string => areaIdFor(foreignArea(project));
 
 /** Every dependency in this plan that names another project, paired with the item that declares it. */
 export function foreignLinks(items: RoadmapItem[]): { ghostId: string; project: string; ref: string; dependent: string }[] {
@@ -819,7 +821,7 @@ function nestedBox(plan: NestedPlan, colourMode: ColourMode): BuiltArea {
   // and keep their ids, which `endOnBoxes` ends lines on and a click reads the plan's key from.
   const namespaced = (id: string): boolean => [ELSEWHERE, areaIdFor(ELSEWHERE), overviewIdFor(ELSEWHERE)].some((prefix) => id.startsWith(prefix));
   const scoped = (id: string): string => (namespaced(id) ? id : `${prefix}${id}`);
-  const boxId = areaIdFor(foreignArea(plan.key));
+  const boxId = foreignBoxIdFor(plan.key);
   let width = 0;
   let height = 0;
   for (const node of kept) {
@@ -840,6 +842,63 @@ function nestedBox(plan: NestedPlan, colourMode: ColourMode): BuiltArea {
   );
   const size = { width: Math.max(width, ITEM_WIDTH) + PAD_X * 2, height: Math.max(height, GHOST_HEIGHT) + AREA_PAD_TOP + PAD_BOTTOM };
   return { area: foreignArea(plan.key), foreign: plan.key, nestedName: plan.name, inner: { nodes, box: size }, size };
+}
+
+/** The box around every placed box, or a point at the origin when there are none. */
+function boundsOf(boxes: { id: string }[], placements: Map<string, Placement>): { left: number; top: number; right: number; bottom: number } {
+  const placed = boxes.flatMap((box) => {
+    const at = placements.get(box.id);
+    return at === undefined ? [] : [at];
+  });
+  if (placed.length === 0) return { left: 0, top: 0, right: 0, bottom: 0 };
+  return {
+    left: Math.min(...placed.map((at) => at.x)),
+    top: Math.min(...placed.map((at) => at.y)),
+    right: Math.max(...placed.map((at) => at.x + at.width)),
+    bottom: Math.max(...placed.map((at) => at.y + at.height)),
+  };
+}
+
+/** How far the ring grows each time something on it still touches, and how many times before it settles anyway. */
+const RING_STEP = 0.05;
+const RING_TRIES = 200;
+
+/**
+ * Where nested plans' boxes go (`VIEW-63.2.1`): satellites around the plan shown, never packed among its areas, so
+ * ticking one never moves a root area and nothing about it is remembered. Their places are derived from the root's
+ * bounds every time, so a box goes wherever the root's edge has moved to.
+ *
+ * **A ring, as an ellipse** rather than a circle, since a plan is usually wide and flat and a circle around its corners
+ * would leave a wide empty band above and below. The ellipse passes through the root's corners (semi-axes √2 times its
+ * half-extents, the smallest of its shape that holds the whole root) plus `AREA_GAP`, and each box sits just outside
+ * it, pushed out by its own half-extent along its direction. The boxes are evenly spaced round it from the right, in
+ * the order given (by project key, so the ring reads the same on every load).
+ *
+ * **Nothing overlaps, by checking rather than by proof:** a large box at an angle can still reach back over the root,
+ * and neighbours can meet on a small ring, so while any box is within `AREA_GAP` of the root or of another, the whole
+ * ring grows a little and is tried again (a bounded loop; past it the last try is used).
+ */
+export function satellitePlaces(root: { left: number; top: number; right: number; bottom: number }, boxes: { area: string; size: Size }[]): Map<string, Placement> {
+  const centre = { x: (root.left + root.right) / 2, y: (root.top + root.bottom) / 2 };
+  const radius = { x: ((root.right - root.left) / 2) * Math.SQRT2 + AREA_GAP.x, y: ((root.bottom - root.top) / 2) * Math.SQRT2 + AREA_GAP.y };
+  const ringAt = (grow: number): Placement[] =>
+    boxes.map(({ size }, index) => {
+      const angle = (2 * Math.PI * index) / boxes.length;
+      const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+      const x = centre.x + grow * radius.x * cos + (cos * size.width) / 2 - size.width / 2;
+      const y = centre.y + grow * radius.y * sin + (sin * size.height) / 2 - size.height / 2;
+      return { x: Math.round(x), y: Math.round(y), ...size };
+    });
+  const near = (a: Placement, b: Placement): boolean =>
+    a.x < b.x + b.width + AREA_GAP.x && b.x < a.x + a.width + AREA_GAP.x && a.y < b.y + b.height + AREA_GAP.y && b.y < a.y + a.height + AREA_GAP.y;
+  const rootBox: Placement = { x: root.left, y: root.top, width: root.right - root.left, height: root.bottom - root.top };
+  let ring = ringAt(1);
+  for (let tries = 1; tries <= RING_TRIES; tries++) {
+    const touching = ring.some((box, index) => near(box, rootBox) || ring.slice(index + 1).some((other) => near(box, other)));
+    if (!touching) break;
+    ring = ringAt(1 + tries * RING_STEP);
+  }
+  return new Map(boxes.map(({ area }, index) => [area, ring[index]!]));
 }
 
 /**
@@ -864,7 +923,7 @@ export function endOnBoxes(edges: Edge[], nested: NestedPlan[], hiddenIds: Set<s
     const plan = plans.get(key);
     if (plan === undefined) return id;
     const ref = rest.join(":");
-    return plan.items.some((item) => item.id === ref) ? id : areaIdFor(foreignArea(key));
+    return plan.items.some((item) => item.id === ref) ? id : foreignBoxIdFor(key);
   };
   const seen = new Set<string>();
   return edges.flatMap((edge) => {
@@ -1081,10 +1140,10 @@ export function buildGraph(
   // One box per foreign project, holding a placeholder for each of its refs this plan points at. A box rather
   // than a node beside each dependent: the layout places boxes and has nowhere to put a loose node, and
   // grouping by project is also what makes the picture readable - "these four come from apm-cloud".
-  // A nested plan drawn here has its own box with its real cards in (`VIEW-63.2`), which these links reach instead.
+  // A nested plan drawn here has its own box with its real cards in (`VIEW-63.2`), which these links reach instead,
+  // so its placeholders' box isn't drawn; it is still packed, below, holding its place (`VIEW-63.2.1`).
   const nestedKeys = new Set(keysOf(nested));
   const ghostAreas: BuiltArea[] = [...new Set([...dependentsByGhost.keys()].map((id) => id.split(":")[1]!))]
-    .filter((project) => !nestedKeys.has(project))
     .sort()
     .map((project) => {
       const refs = [...dependentsByGhost.keys()]
@@ -1096,7 +1155,7 @@ export function buildGraph(
         return {
           id: ghostId,
           type: "ghost",
-          parentId: areaIdFor(foreignArea(project)),
+          parentId: foreignBoxIdFor(project),
           position: { x: PAD_X, y: AREA_PAD_TOP + index * (GHOST_HEIGHT + GHOST_GAP) },
           // Hidden with the last item that referenced it, matching the rule for an area box.
           hidden: (dependentsByGhost.get(ghostId) ?? []).every((id) => hiddenIds.has(id)),
@@ -1114,25 +1173,30 @@ export function buildGraph(
 
   // The area boxes are arranged like any siblings (`VIEW-23.1`): from memory, so a growing area pushes its
   // neighbours aside instead of the map being re-packed around it. The skyline packer, ordered so linked areas
-  // sit together, is only the starting frame when nothing is remembered.
-  const ordered = orderAreasByLinkage([...ghostAreas, ...nested.map((plan) => nestedBox(plan, colourMode)), ...built], items);
-  const areaBoxes = ordered.map((entry) => ({ id: entry.area, ...entry.size }));
-  const packed = {
-    placements: arrange(
-      areaBoxes.map((box) => ({ ...box, deps: [] })),
-      (area) => memory[areaIdFor(area)],
-      AREA_GAP,
-      // Skyline packing backfills the gaps shelf packing left, so it needs far less width slack: ~1.6 lands the
-      // densest, roughly-landscape block (empirically ~88% filled).
-      1.6,
-      () => packBoxes(areaBoxes, packWidth(areaBoxes, AREA_GAP, 1.6), AREA_GAP).placements,
-      "best-fit",
-      order,
-    ),
-  };
+  // sit together, is only the starting frame when nothing is remembered. Only this plan's own areas and its
+  // placeholder boxes are packed: a nested plan is a satellite placed around them afterwards (`VIEW-63.2.1`). The
+  // placeholders' box for a plan drawn as a satellite is packed too, though not drawn, so its space is held and
+  // ticking the plan moves nothing: without it, compaction closed the root's areas up into the gap it left.
+  const packedAreas = orderAreasByLinkage([...ghostAreas, ...built], items);
+  const areaBoxes = packedAreas.map((entry) => ({ id: entry.area, ...entry.size }));
+  const placements = arrange(
+    areaBoxes.map((box) => ({ ...box, deps: [] })),
+    (area) => memory[areaIdFor(area)],
+    AREA_GAP,
+    // Skyline packing backfills the gaps shelf packing left, so it needs far less width slack: ~1.6 lands the
+    // densest, roughly-landscape block (empirically ~88% filled).
+    1.6,
+    () => packBoxes(areaBoxes, packWidth(areaBoxes, AREA_GAP, 1.6), AREA_GAP).placements,
+    "best-fit",
+    order,
+  );
+  const satellites = [...nested].sort((a, b) => a.key.localeCompare(b.key)).map((plan) => nestedBox(plan, colourMode));
+  for (const [area, position] of satellitePlaces(boundsOf(areaBoxes, placements), satellites)) placements.set(area, position);
+  const drawnAreas = packedAreas.filter((entry) => entry.foreign === undefined || !nestedKeys.has(entry.foreign));
+  const ordered = [...drawnAreas, ...satellites];
 
   const nodes: RoadmapNode[] = ordered.flatMap((entry) => {
-    const position = packed.placements.get(entry.area)!;
+    const position = placements.get(entry.area)!;
     if (entry.foreign !== undefined) {
       const foreignBox: AreaNode = {
         id: areaIdFor(entry.area),
@@ -1155,6 +1219,8 @@ export function buildGraph(
         zIndex: 0,
       };
       if (entry.nestedName === undefined) return [foreignBox, ...entry.inner.nodes];
+      // A satellite's place is derived from the root's edge every time (`VIEW-63.2.1`), so a drag would only snap back.
+      foreignBox.draggable = false;
       // Its name as a layer above everything in it (`VIEW-63.2`), as an area's overview is.
       const label: OverviewNode = {
         id: overviewIdFor(entry.area),
@@ -1226,13 +1292,25 @@ export function buildGraph(
  * What to remember of a layout for next time (`VIEW-23.1`): each node's position relative to its container's
  * content origin, which is how `buildGraph` reads it back. Placeholders are left out, because their box lays
  * them out as a fixed list and nothing about them is worth keeping.
+ *
+ * With `nested`, the plans drawn as satellites this time, and `previous`, the memory laid out from: a ticked plan's
+ * box replaces the box of placeholders this plan draws for links to it, so that box isn't drawn, and its place is
+ * carried over from `previous` rather than forgotten. Otherwise ticking a plan would drop it from the committed
+ * layout, and unticking would put it back somewhere new (`VIEW-63.2.1`).
  */
-export function memoryOf(nodes: RoadmapNode[]): LayoutMemory {
+export function memoryOf(nodes: RoadmapNode[], { nested = [], previous = {} }: { nested?: NestedPlan[]; previous?: LayoutMemory } = {}): LayoutMemory {
   const memory: LayoutMemory = {};
+  for (const plan of nested) {
+    const placeholders = foreignBoxIdFor(plan.key);
+    if (previous[placeholders] !== undefined) memory[placeholders] = previous[placeholders];
+  }
   // Not placeholders, which are a fixed list, nor overviews, which sit wherever their area does.
-  // Nor a nested plan's cards (`VIEW-63.2`), whose layout is their own plan's; its box's place is this plan's.
+  // Nor a nested plan's cards (`VIEW-63.2`), whose layout is their own plan's, nor its box, a satellite placed around
+  // this plan every time (`VIEW-63.2.1`): ticking one is a view choice kept in this browser, never the committed layout.
   for (const node of nodes) {
-    if (node.type !== "ghost" && node.type !== "overview" && !isElsewhere(node.id)) memory[node.id] = remembered(node.parentId, node.position);
+    if (node.type === "ghost" || node.type === "overview" || isElsewhere(node.id)) continue;
+    if (node.type === "area" && node.data.nested !== undefined) continue;
+    memory[node.id] = remembered(node.parentId, node.position);
   }
   return memory;
 }

@@ -25,7 +25,7 @@ import { Metrics } from "./Metrics";
 import { canWrite, emptyViewNotice, saveLayout, setInNext, type Plan, type Selection } from "./store";
 import { useExtensions } from "./extensions";
 import { areasOf, STATUSES, type Status, splitScope } from "../scripts/tickets";
-import { areaColours, areaIdFor, areaOfId, buildGraph, buildEdges, EDGE_LIT, EDGE_REST, endOnBoxes, filteredOut, isAreaId, isElsewhere, memoryOf, nestedEdges, overviewIdFor, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
+import { areaColours, areaIdFor, areaOfId, buildGraph, buildEdges, EDGE_LIT, EDGE_REST, endOnBoxes, filteredOut, foreignBoxIdFor, isAreaId, isElsewhere, memoryOf, nestedEdges, overviewIdFor, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 import { ItemNodeView } from "./ItemNode";
 import { AreaGroupNode, AreaOverviewNode } from "./AreaGroupNode";
 import { TicketGroupNode } from "./TicketGroupNode";
@@ -547,6 +547,33 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     });
     setCentreOn(null);
   }, [centreOn, nodes, flowReady]);
+  // A nested plan just ticked, to bring into view with the rest (VIEW-63.2.1): it is a satellite round the edge of
+  // this plan, so it often lands off screen, where a tick would look like it did nothing. The whole graph is fitted
+  // rather than the box alone, since where it sits beside this plan is the point. Waits for its box as `panTo` does.
+  // Fitted to bounds worked out here from the laid-out boxes, not `fitView`, which counts only nodes React Flow has
+  // measured: one culled off screen (`onlyRenderVisibleElements`) never has been, so the satellite would be left out.
+  // Waited for by the plan's key, not the box's id alone: until the tick is laid out, that id is still the box of this
+  // plan's placeholders for links to it, and fitting to that was fitting before the satellite was there.
+  const [fitWith, setFitWith] = useState<string | null>(null);
+  useEffect(() => {
+    if (fitWith === null || flow.current === null || !flowReady) return;
+    const drawn = (node: RoadmapNode) => node.id === foreignBoxIdFor(fitWith) && node.type === "area" && node.data.nested === fitWith && node.hidden !== true;
+    if (!nodes.some(drawn)) return;
+    const boxes = nodes.filter((node) => node.parentId === undefined && node.hidden !== true).map((node) => ({ ...node.position, ...sizeOf(node) }));
+    const left = Math.min(...boxes.map((box) => box.x));
+    const top = Math.min(...boxes.map((box) => box.y));
+    const bounds = { x: left, y: top, width: Math.max(...boxes.map((box) => box.x + box.width)) - left, height: Math.max(...boxes.map((box) => box.y + box.height)) - top };
+    const instance = flow.current;
+    requestAnimationFrame(() => void instance.fitBounds(bounds, { duration: 400, padding: 0.1 }));
+    setFitWith(null);
+  }, [fitWith, nodes, flowReady]);
+  const tickNested = useCallback(
+    (key: string, shown: boolean) => {
+      showNested(key, shown);
+      if (shown) setFitWith(key);
+    },
+    [showNested],
+  );
   // Zoom to an area's frame from the view menu: the whole frame, open or folded, rather than one card, so a big
   // plan is a menu of places to go. Asking to go to a hidden area shows it first, since that is plainly what was
   // meant, and the pan waits for its frame to be drawn. A narrow screen closes the menu on the way, since it covers
@@ -667,14 +694,10 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     // edge effect below), so it never rebuilds and repaints the node layer.
     const nodes = buildGraph(items, areas, colours, colourMode, { selectedId, hiddenIds, memory: memory.current, nested: nestedPlans });
     parents.current = new Map(nodes.map((node) => [node.id, node.parentId]));
-    // What is remembered is the plan laid out without nested plans (#206's review): ticking one is a view choice kept
-    // in this browser, so its box, and the root areas it pushes aside, must never reach the committed layout. With one
-    // ticked the box still packs among the root's areas on screen, from the same memory, and unticking restores the
-    // map exactly, as a filter does. Laying nested plans out beside the root instead is VIEW-63.2.1. Built again only
-    // while one is ticked; nested plans are off by default.
-    const next = memoryOf(
-      nestedPlans.length === 0 ? nodes : buildGraph(items, areas, colours, colourMode, { selectedId, hiddenIds, memory: memory.current }),
-    );
+    // Ticking a nested plan never reaches the committed layout (#206's review): its box is a satellite placed around
+    // the root's areas rather than packed among them (VIEW-63.2.1), so no root area moves, and `memoryOf` leaves the
+    // box out since its place is derived every time.
+    const next = memoryOf(nodes, { nested: nestedPlans, previous: memory.current });
     if (unsaved.current || !sameLayout(next, memory.current)) {
       unsaved.current = false;
       memory.current = next;
@@ -1227,7 +1250,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
         drawn={nestedDrawn}
         shown={shownNested}
         onSwitch={switchProject}
-        onShow={showNested}
+        onShow={tickNested}
       />
     ));
 
