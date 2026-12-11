@@ -58,7 +58,7 @@ test("draws a plan spreadsheet, follows a change to it, lists its problems, and 
   await expect(page.getByText("One spreadsheet, read in the browser.")).toBeVisible();
   expect(askedForTabs).toEqual([]);
 
-  // The assistant edits the workbook: a renamed item (an open one: done ones are hidden by default), and a new one depending on something that is not there.
+  // The assistant edits the workbook: a renamed item (an open one), and a new one depending on something that is not there.
   const edited = await writeWorkbook({ items: [ROWS[0]!, { ...ROWS[1]!, title: "The plan as a spreadsheet" }, { ref: "DATA-3", title: "Migrations", status: "to-do", deps: ["DATA-9"] }] });
   await page.evaluate((bytes) => (window as unknown as Bridge).writeSheet("plan.xlsx", bytes), [...edited]);
   await expect(page.getByText("The plan as a spreadsheet").first()).toBeVisible({ timeout: 10_000 });

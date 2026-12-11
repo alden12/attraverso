@@ -44,6 +44,7 @@ import { ReferencedBody } from "./References";
 import { Comments } from "./Comments";
 import { AreaPane } from "./AreaPane";
 import { ZoomFade } from "./ZoomFade";
+import { PanFromEdges } from "./PanFromEdges";
 import { picturesOf, sizeOf } from "./picture";
 import { Board } from "./Board";
 
@@ -146,6 +147,10 @@ function usePreference<T extends string>(key: string, fallback: T, allowed: read
 const fmtDay = (day: string): string =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
+/** When something happened, "2 Dec 2026, 14:05", in the reader's own time zone, as it is an instant rather than a day. */
+const fmtInstant = (at: string): string =>
+  new Date(at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
 export function App({ plan, selection, focus, reload }: { plan: Plan; selection: Selection; focus: string | null; reload: () => void }) {
   const project = selection.project;
   const { MenuActions, EmptyPlan } = useExtensions();
@@ -161,9 +166,10 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   };
 
   const [hiddenAreas, setHiddenAreas] = useState<Set<string>>(new Set());
-  // Finished work is hidden by default: on a plan that has been running a while it is most of the map, and the
-  // question the graph answers is what is left. One click in the view settings brings it back.
-  const [hiddenStatuses, setHiddenStatuses] = useState<Set<Status>>(new Set<Status>(["done"]));
+  // Every status is shown at first, done included (`VIEW-79.1`): hiding finished work by default made a plan that
+  // had been running a while look emptier than it is, and the map read differently from the plan it draws. One
+  // click in the view settings hides it.
+  const [hiddenStatuses, setHiddenStatuses] = useState<Set<Status>>(new Set<Status>());
   // Mention links (`CTX-18.1`), off by default as done items are: a well-written plan names a lot.
   const [showMentions, setShowMentions] = useState(false);
   const [colourMode, setColourMode] = useState<ColourMode>("area");
@@ -326,6 +332,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   );
   // Every project by default: a calendar is where you see what else is happening that week, and that is rarely
   // confined to one plan. One project is a click away and remembered.
+  // Auto layout (`VIEW-79.5`), off by default: whether a major change to what is shown resets the layout.
+  const [autoLayout, setAutoLayout] = usePreference<"on" | "off">("attraverso.layout.auto", "off", ["on", "off"]);
   const [span, setSpan] = usePreference<"project" | "all">("attraverso.calendar.span", "all", ["project", "all"]);
   const allProjects = span === "all" && plan.projects.length > 1;
   const [hoveredId, setHoveredId] = useState<string | null>(null); // a ticket with a dependency path, hovered
@@ -689,6 +697,22 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     memory.current = served;
     setLayoutNonce((nonce) => nonce + 1);
   }, [project?.layout, shared]);
+
+  // Auto layout (`VIEW-79.5`): with it on, a major change to what is shown - a status or an area filtered in or out,
+  // an area folded or opened - is a press of the reset button, saving included. Deliberately that simple: it is
+  // chosen on purpose, as "lay it out afresh every time" against "leave my layout alone", to find out which suits
+  // which plan. Ticking a nested plan is not a change here, since it never moves the root's layout
+  // (`VIEW-63.2.1`). Declared before the layout effect, so the reset's cleared memory is what that effect reads in
+  // the same pass. Compared with the last values rather than run on every change, so the first render, and a
+  // switch of the setting itself, reset nothing.
+  const shownBefore = useRef({ hiddenAreas, hiddenStatuses, collapsedAreas });
+  useEffect(() => {
+    const before = shownBefore.current;
+    shownBefore.current = { hiddenAreas, hiddenStatuses, collapsedAreas };
+    if (autoLayout !== "on") return;
+    if (before.hiddenAreas === hiddenAreas && before.hiddenStatuses === hiddenStatuses && before.collapsedAreas === collapsedAreas) return;
+    resetLayout();
+  }, [autoLayout, hiddenAreas, hiddenStatuses, collapsedAreas, resetLayout]);
 
   useEffect(() => {
     // Lay out the full item set (so filtering only toggles `hidden`, never re-flows), from the memory, and
@@ -1179,6 +1203,17 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                   collapse all
                 </button>
               )}
+              {view === "graph" && (
+                <button
+                  className="chip"
+                  data-on={autoLayout === "on"}
+                  aria-pressed={autoLayout === "on"}
+                  onClick={() => setAutoLayout(autoLayout === "on" ? "off" : "on")}
+                  title="Lay the map out afresh, as the reset button does, whenever a status or an area is shown or hidden, or an area folded or opened"
+                >
+                  auto layout
+                </button>
+              )}
               </div>
     </>
   );
@@ -1625,6 +1660,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               >
                 <Background gap={GRID} color="#232a33" />
                 <ZoomFade onFar={setFar} />
+                <PanFromEdges />
                 {minimap === "shown" && (
                 <MiniMap
                   pannable
@@ -1782,6 +1818,15 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
             {/* The title in full (VIEW-44): the card on the graph clamps it, and on a narrow screen the pane covers
                 the card, so without it nothing here said which item you were reading. */}
             <h2 className="detail__title">{selected.title}</h2>
+            {/* When it was filed and last touched (`VIEW-79.4`), as a caption: here rather than on the card, where a
+                taller card would move every map. */}
+            {(selected.created !== undefined || selected.updated !== undefined) && (
+              <div className="detail__dates">
+                {[selected.created && `Created ${fmtInstant(selected.created)}`, selected.updated && `modified ${fmtInstant(selected.updated)}`]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+            )}
             {(selected.start !== undefined || selected.due !== undefined) && (
               <div className="detail__deps">
                 {[selected.start && `starts ${fmtDay(selected.start)}`, selected.due && `due ${fmtDay(selected.due)}`].filter(Boolean).join(", ")}

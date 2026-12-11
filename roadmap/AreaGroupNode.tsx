@@ -20,7 +20,7 @@ export function AreaGroupNode({ data, selected }: NodeProps<AreaNode>) {
       <div className="area-box area-box--collapsed" style={{ "--area": data.colour } as React.CSSProperties} title="Click to open this area">
         <Handle type="target" position={Position.Left} />
         <div className="area-box__title">
-          <span className="area-box__name">{named(data) ? data.name : data.area}</span>
+          <span className="area-box__name" title={named(data) ? data.name : data.area}>{named(data) ? data.name : data.area}</span>
           {named(data) && <span className="area-box__label">{data.area}</span>}
           <span className="area-box__count">{data.count}</span>
         </div>
@@ -59,7 +59,7 @@ export function AreaGroupNode({ data, selected }: NodeProps<AreaNode>) {
       <div className="area-box__title">
         {/* The name leads, in the area's colour, with the key it goes by on refs after it; the key alone where the
             plan gives it no name. */}
-        <span className="area-box__name">{named(data) ? data.name : data.area}</span>
+        <span className="area-box__name" title={named(data) ? data.name : data.area}>{named(data) ? data.name : data.area}</span>
         {named(data) && <span className="area-box__label">{data.area}</span>}
         <span className="area-box__count">{data.count}</span>
       </div>

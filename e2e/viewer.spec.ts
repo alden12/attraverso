@@ -64,16 +64,14 @@ test.describe("the served store", () => {
     // graph. `#demo` is the project this suite is about.
     await page.goto("/#demo");
     await expect(page.locator(".react-flow__node").first()).toBeVisible();
-    // Finished work is hidden by default; this suite is about the whole plan, so it starts with all of it - and
-    // waits for it, or a test's first count reads the map from before the done items came back.
-    await settings(page, "done");
+    // This suite is about the whole plan, which is what shows by default, done included (`VIEW-79.1`).
     await page.locator(SETTINGS).click();
     await expect(page.locator(".settings__note")).toHaveText("Everything shown");
     await closeSettings(page);
   });
 
-  test("hides finished work until asked, and says so in the settings", async ({ page }) => {
-    await settings(page, "done"); // back to the default
+  test("shows finished work by default, hides it when asked, and says so in the settings (VIEW-79.1)", async ({ page }) => {
+    await settings(page, "done");
     const done = items.filter((item) => item.status === "done").length;
     expect(done).toBeGreaterThan(0); // the fixture has finished work in it; guard the guard
     await page.locator(SETTINGS).click();
@@ -235,7 +233,7 @@ test.describe("the served store", () => {
   test("says every item is hidden, and why, and shows them all again from the notice (VIEW-71)", async ({ page }) => {
     await expect(page.locator(".item-node").first()).toBeVisible();
     await expect(page.locator(".graph__notice")).toHaveCount(0);
-    await settings(page, "done"); // back to the default, so both filters are in play
+    await settings(page, "done"); // hidden, so both filters are in play
     await page.locator(SETTINGS).click();
     await page.getByRole("button", { name: "hide all" }).click();
     await closeSettings(page);
@@ -274,6 +272,50 @@ test.describe("the served store", () => {
     await pane.locator(".next__item", { hasText: open[0]!.ref }).click();
     await expect(page.locator('aside[aria-label="Area PLAT"]')).toHaveCount(0);
     await expect(page.locator("aside.detail .detail__id")).toHaveText(open[0]!.ref);
+  });
+
+  test("pans the map from a drag begun on a line, and a click on one still selects it (VIEW-79.3)", async ({ page }) => {
+    const edge = page.locator('.react-flow__edge[data-id="DATA-1->DATA-4"]');
+    // The middle of the line on screen, where nothing but the line is.
+    const at = await edge.locator("path.react-flow__edge-path").evaluate((element) => {
+      const path = element as SVGPathElement;
+      const point = path.getPointAtLength(path.getTotalLength() / 2);
+      const matrix = path.getScreenCTM()!;
+      return { x: point.x * matrix.a + matrix.e, y: point.y * matrix.d + matrix.f };
+    });
+    const viewport = () => page.locator(".react-flow__viewport").evaluate((element) => new DOMMatrix((element as HTMLElement).style.transform));
+    const before = await viewport();
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 80, at.y + 50, { steps: 8 });
+    await page.mouse.up();
+    const after = await viewport();
+    expect(Math.round(after.e - before.e)).toBe(80);
+    expect(Math.round(after.f - before.f)).toBe(50);
+    // The pan's own release selected nothing; a click where the line now is does.
+    await expect(edge).not.toHaveClass(/animated/);
+    await page.mouse.click(at.x + 80, at.y + 50);
+    await expect(edge).toHaveClass(/animated/);
+  });
+
+  test("captions an item's title with when it was created and modified (VIEW-79.4)", async ({ page }) => {
+    await page.locator(".item-node", { hasText: "DATA-1" }).first().click();
+    await expect(page.locator("aside.detail .detail__dates")).toHaveText(/^Created .+ · modified .+$/);
+  });
+
+  test("keeps an area's name on one line, however long (VIEW-79.2)", async ({ page }) => {
+    await page.route("**/api/store", async (route) => {
+      const json = await (await route.fetch()).json();
+      for (const p of json.store.projects)
+        if (p.key === "demo") p.areas = [{ key: "DATA", name: "A very long name for the storage area, ".repeat(4), sort_order: 0, id: "a1", created_at: "2026-01-01T00:00:00.000Z" }];
+      await route.fulfill({ json });
+    });
+    await page.reload();
+    const name = page.locator('.react-flow__node[data-id="area:DATA"] .area-box__name');
+    await expect(name).toBeVisible();
+    const box = (await name.boundingBox())!;
+    expect(box.height).toBeLessThan(30); // one 18px line
+    expect(await name.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true); // and cut short
   });
 
   test("docks the pane beside the graph, and remembers a width dragged by its edge (VIEW-50, VIEW-76)", async ({ page }) => {
@@ -529,7 +571,7 @@ test.describe("several projects in one store", () => {
 
     const board = page.getByRole("grid", { name: "Board" });
     // The corner holds the project switcher on a wide screen (VIEW-73), with no context sections here to sit beside it.
-    await expect(board.getByRole("columnheader")).toHaveText(["AI PM", /planning/i, /to-do/i, /in-progress/i, /review/i]);
+    await expect(board.getByRole("columnheader")).toHaveText(["AI PM", /planning/i, /to-do/i, /in-progress/i, /review/i, /done/i]);
     // The board has the agreed order as a lane, so neither the pane nor the sidebar's button repeats it there.
     await expect(page.locator('aside.detail[aria-label="Next"]')).toHaveCount(0);
     await expect(page.locator(".topbar .toolbtn", { hasText: "next" })).toHaveCount(0);
@@ -923,11 +965,12 @@ test.describe("the calendar", () => {
     });
     await page.goto("/#apm");
     await page.getByRole("tab", { name: "calendar" }).click();
+    // Finished work hidden, as these were written for, which also makes room: three items on one day at this window
+    // size put the third behind FullCalendar's "+1 more". The tests about done items show it again.
+    await settings(page, "done");
   });
 
   test("shows every project by default, and leaves undated items off", async ({ page }) => {
-    // Finished work is hidden by default, which also makes room: three items on one day at this window size put
-    // the third behind FullCalendar's "+1 more".
     await expect(page.locator(".cal__event", { hasText: "apm:CAL-3" }).first()).toBeVisible();
     await expect(page.locator(".cal__event", { hasText: "spanish:GRAM-1" })).toBeVisible();
     await expect(page.locator(".cal__event", { hasText: "MCP-1" })).toHaveCount(0);
@@ -1099,9 +1142,40 @@ test.describe("the map follows the filters (VIEW-23.1)", () => {
     expect(await transforms(page)).toEqual(before);
   });
 
+  /** Drag a card well away from where the layout put it, in move mode, and return where it settled. */
+  const dragAway = async (page: Page, id: string) => {
+    await page.getByRole("button", { name: "Move", exact: true }).click();
+    const card = page.locator(`.react-flow__node[data-id="${id}"]`);
+    const box = (await card.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 400, { steps: 10 });
+    await page.mouse.up();
+    await page.keyboard.press("Escape");
+    return (await transforms(page))[id];
+  };
+
+  test("leaves a dragged card where it was put when a filter comes and goes, with auto layout off (VIEW-79.5)", async ({ page }) => {
+    const id = items.find((item) => item.status !== "done")!.ref;
+    const dropped = await dragAway(page, id);
+    await settings(page, "done");
+    await settings(page, "done");
+    expect((await transforms(page))[id]).toBe(dropped);
+  });
+
+  test("lays the map out afresh when a filter changes, with auto layout on (VIEW-79.5)", async ({ page }) => {
+    const id = items.find((item) => item.status !== "done")!.ref;
+    const dropped = await dragAway(page, id);
+    await settings(page, "auto layout");
+    expect((await transforms(page))[id]).toBe(dropped); // switching it on is no change to what is shown
+    await settings(page, "done");
+    await settings(page, "done");
+    expect((await transforms(page))[id]).not.toBe(dropped);
+  });
+
   // Collapsing an area is the same move as a filter (VIEW-34), so it has to restore the map the same way.
   test("folds an area on a double-click, opens it on a click, and puts the map back exactly", async ({ page }) => {
-    // An area with open work, since finished work is hidden by default and an area of it would not be drawn.
+    // An area with open work, so it is drawn whichever statuses are shown.
     const area = areas.find((key) => items.some((item) => item.area === key && item.status !== "done"))!;
     await expect(page.locator(".area-box--collapsed")).toHaveCount(0); // open by default
     const before = await transforms(page);
@@ -1410,7 +1484,8 @@ test.describe("searching the plan (VIEW-25)", () => {
   });
 
   test("marks a hit the filters hide, and centres it when picked without zooming", async ({ page }) => {
-    // Finished work is hidden by default, and PLAT-1 is done.
+    // PLAT-1 is done, so hiding finished work hides it.
+    await settings(page, "done");
     await expect(page.locator('.react-flow__node[data-id="PLAT-1"]')).toHaveCount(0);
     const scale = () => page.locator(".react-flow__viewport").evaluate((viewport) => /scale\(([\d.]+)\)/.exec((viewport as HTMLElement).style.transform)?.[1]);
     await page.keyboard.press("ControlOrMeta+k");

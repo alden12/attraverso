@@ -1139,6 +1139,22 @@ a.toolbtn {
   color: var(--area);
   font-size: 18px;
 }
+/* One line, always (VIEW-79.2): the layout keeps one title bar's height for it, so a second line spilled over the
+   first row of cards. A long name ends in an ellipsis, and gives way before the key and the count do, since the
+   name is in full on hover and in the pane. */
+.area-box__title {
+  min-width: 0;
+}
+.area-box__name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.area-box__label,
+.area-box__count {
+  flex: none;
+}
 /* The key after the area's name, greyed: it is what refs carry, and the name is what you read the map by. */
 .area-box__label {
   color: var(--muted);
@@ -1435,6 +1451,11 @@ a.toolbtn {
 .detail__back {
   margin-right: 8px;
   padding: 0 6px 0 0;
+}
+.detail__dates {
+  padding: 0 16px 8px;
+  color: var(--muted);
+  font-size: 12px;
 }
 .detail__deps {
   padding: 8px 16px;
@@ -2708,4 +2729,10 @@ a.toolbtn {
 }
 .react-flow__node:hover > .area-box:not([data-foreign="true"]) {
   border-color: color-mix(in srgb, var(--area) 85%, var(--line));
+}
+
+/* A pan begun on a line (VIEW-79.3, PanFromEdges.tsx), with the cursor an ordinary pan has. */
+.react-flow.panning-from-edge,
+.react-flow.panning-from-edge * {
+  cursor: grabbing !important;
 }
