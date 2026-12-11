@@ -715,7 +715,7 @@ test.describe("a nested plan on its parent's graph", () => {
     await expect(page.locator('[data-nested="true"]')).toHaveCount(0);
 
     await page.locator(".project-fab").click();
-    const tick = page.locator(".project-menu__nested", { hasText: "The sub plan" }).getByRole("checkbox");
+    const tick = page.locator(".project-menu__row", { hasText: "The sub plan" }).getByRole("checkbox");
     await expect(tick).not.toBeChecked();
     await tick.check();
     await page.keyboard.press("Escape");
@@ -730,6 +730,40 @@ test.describe("a nested plan on its parent's graph", () => {
     await card.click();
     await expect(page).toHaveURL(/#sub\/SUB-1$/);
     await expect(page.locator("aside.detail .detail__id")).toHaveText("SUB-1");
+  });
+
+  test("lists every plan once, nested, with a checkbox only on the plans nested in the one shown, and all and none", async ({ page }) => {
+    await page.goto("/#apm");
+    await page.evaluate(() => window.localStorage.clear());
+    await page.reload();
+    await page.locator(".project-fab").click();
+    const rows = page.locator(".project-menu__row");
+    // One list: each plan once, the nested one indented under its parent.
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("AI PM");
+    await expect(rows.nth(1)).toContainText("The sub plan");
+    expect(await rows.nth(1).evaluate((row) => parseFloat(getComputedStyle(row).paddingLeft))).toBeGreaterThan(0);
+    // The plan shown has no checkbox; the one nested in it does.
+    await expect(rows.nth(0).getByRole("checkbox")).toHaveCount(0);
+    const tick = rows.nth(1).getByRole("checkbox");
+
+    const all = page.locator(".project-menu__bulk").getByRole("button", { name: "all" });
+    const none = page.locator(".project-menu__bulk").getByRole("button", { name: "none" });
+    await expect(none).toBeDisabled();
+    await all.click();
+    await expect(tick).toBeChecked();
+    await expect(all).toBeDisabled();
+    await expect(page.locator('[data-nested="true"]')).toHaveCount(1);
+    await none.click();
+    await expect(tick).not.toBeChecked();
+    await expect(page.locator('[data-nested="true"]')).toHaveCount(0);
+
+    // From the sub plan, its parent is a name to switch to, with no checkbox, and there is nothing to tick.
+    await rows.nth(1).getByRole("button", { name: "The sub plan" }).click();
+    await expect(page).toHaveURL(/#sub$/);
+    await page.locator(".project-fab").click();
+    await expect(page.locator(".project-menu__row").getByRole("checkbox")).toHaveCount(0);
+    await expect(page.locator(".project-menu__bulk")).toHaveCount(0);
   });
 
   test("draws a ticked plan as a satellite outside the root's areas, moving none of them and saving nothing (VIEW-63.2.1)", async ({ page }) => {
@@ -781,7 +815,7 @@ test.describe("a nested plan on its parent's graph", () => {
     const placeholders = await canvasBox("area:elsewhere:sub");
 
     await page.locator(".project-fab").click();
-    await page.locator(".project-menu__nested", { hasText: "The sub plan" }).getByRole("checkbox").check();
+    await page.locator(".project-menu__row", { hasText: "The sub plan" }).getByRole("checkbox").check();
     await page.keyboard.press("Escape");
     await expect(page.locator('[data-nested="true"]')).toHaveCount(1);
     await page.waitForTimeout(800);
@@ -802,7 +836,7 @@ test.describe("a nested plan on its parent's graph", () => {
     // Unticked, everything is back as it was: the root areas unmoved, the placeholders' box where its space was held,
     // and still nothing new saved.
     await page.locator(".project-fab").click();
-    await page.locator(".project-menu__nested", { hasText: "The sub plan" }).getByRole("checkbox").uncheck();
+    await page.locator(".project-menu__row", { hasText: "The sub plan" }).getByRole("checkbox").uncheck();
     await page.keyboard.press("Escape");
     await expect(page.locator('[data-nested="true"]')).toHaveCount(0);
     await page.waitForTimeout(800);

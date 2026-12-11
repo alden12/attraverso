@@ -568,10 +568,11 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     requestAnimationFrame(() => void instance.fitBounds(bounds, { duration: 400, padding: 0.1 }));
   }, [fitWith, nodes, flowReady]);
   const tickNested = useCallback(
-    (key: string, shown: boolean) => {
-      showNested(key, shown);
-      // Unticked, nothing is waiting to be brought into view any more.
-      setFitWith(shown ? key : null);
+    (keys: string[], shown: boolean) => {
+      showNested(keys, shown);
+      // Unticked, nothing is waiting to be brought into view any more. Ticked, waiting on one of them is enough, since
+      // the fit takes in everything drawn.
+      setFitWith(shown ? (keys[0] ?? null) : null);
     },
     [showNested],
   );
@@ -1246,7 +1247,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
       <ProjectMenu
         label={project?.name ?? "choose a project"}
         current={project?.key ?? null}
-        projects={plan.projects.map((candidate) => ({ key: candidate.key, name: candidate.name }))}
+        projects={plan.projects.map((candidate) => ({ key: candidate.key, name: candidate.name, nestedIn: candidate.nestedIn }))}
         nested={nestedBelow}
         drawn={nestedDrawn}
         shown={shownNested}

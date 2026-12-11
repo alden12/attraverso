@@ -2580,23 +2580,59 @@ a.toolbtn {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.project-menu__project,
-.project-menu__nested {
+/* The heading, with "all" and "none" for the nested plans' checkboxes at its right. */
+.project-menu__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-right: 10px;
+}
+.project-menu__bulk {
+  display: flex;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.project-menu__bulk button {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--accent, #4f9dff);
+  font: inherit;
+  cursor: pointer;
+}
+.project-menu__bulk button:disabled {
+  color: var(--muted);
+  opacity: 0.5;
+  cursor: default;
+}
+/* One plan: its checkbox, when it is nested in the plan shown, then its name, which switches to it. */
+.project-menu__row {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+.project-menu__row:hover {
+  background: #263243;
+}
+.project-menu__tick {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  width: 28px;
+}
+.project-menu__project {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 12px;
+  padding: 7px 12px 7px 0;
   border: 0;
-  border-radius: 6px;
   background: none;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
-}
-.project-menu__project:hover,
-.project-menu__nested:hover {
-  background: #263243;
 }
 .project-menu__project[aria-current="true"] {
   font-weight: 700;
@@ -2606,9 +2642,8 @@ a.toolbtn {
   margin-left: auto;
   color: var(--muted);
 }
-.project-menu__nested[data-disabled="true"] {
+.project-menu__row[data-disabled="true"] .project-menu__tick {
   opacity: 0.5;
-  cursor: default;
 }
 
 /* Anything in a nested plan's box opens that plan's own page (VIEW-63.2), so it says so on hover: a lighter veil and a

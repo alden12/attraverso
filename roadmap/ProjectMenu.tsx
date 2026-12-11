@@ -14,16 +14,19 @@ const CaretIcon = () => (
  * by default: every nested plan's cards are DOM nodes of their own, and three plans already made the graph sluggish
  * (`VIEW-78`), so a nested plan shows only when it's ticked in the project menu.
  */
-export function useShownNested(): [Set<string>, (key: string, shown: boolean) => void] {
+export function useShownNested(): [Set<string>, (keys: readonly string[], shown: boolean) => void] {
   const KEY = "attraverso:nested-shown";
   const [shown, setShown] = useState<Set<string>>(() => {
     return new Set(readStored(KEY, z.array(z.string()), []));
   });
-  const toggle = useCallback((key: string, on: boolean) => {
+  // Several keys at once for the menu's "all" and "none", so a whole list is one change, one save and one layout.
+  const toggle = useCallback((keys: readonly string[], on: boolean) => {
     setShown((current) => {
       const next = new Set(current);
-      if (on) next.add(key);
-      else next.delete(key);
+      for (const key of keys) {
+        if (on) next.add(key);
+        else next.delete(key);
+      }
       try {
         localStorage.setItem(KEY, JSON.stringify([...next]));
       } catch {
@@ -35,20 +38,39 @@ export function useShownNested(): [Set<string>, (key: string, shown: boolean) =>
   return [shown, toggle];
 }
 
+/** Every loaded plan in one list, each under the plan it is nested in, in the order they were loaded. A plan whose parent
+ *  is not loaded starts a tree of its own. */
+function planTree(projects: { key: string; name: string; nestedIn: string | null }[]): { key: string; name: string; depth: number }[] {
+  const loaded = new Set(projects.map((p) => p.key));
+  const out: { key: string; name: string; depth: number }[] = [];
+  const walk = (parent: string | null, depth: number, seen: Set<string>): void => {
+    for (const p of projects) {
+      const under = p.nestedIn !== null && loaded.has(p.nestedIn) ? p.nestedIn : null;
+      if (under !== parent || seen.has(p.key)) continue;
+      out.push({ key: p.key, name: p.name, depth });
+      walk(p.key, depth + 1, new Set([...seen, p.key]));
+    }
+  };
+  walk(null, 0, new Set());
+  return out;
+}
+
 /**
- * The wide screen's project menu (`VIEW-63.2`): switch project, and tick which nested plans the graph draws. Closes on
- * a pick, a click outside or Escape. A nested plan's checkbox is enabled only while its parent is drawn, since its box
- * sits inside the parent's.
+ * The wide screen's project menu (`VIEW-63.2`): one list of every loaded plan, nested as their folders are. A name
+ * switches to that plan; a checkbox, on the plans nested in the one shown, draws that plan on this graph, and "all" and
+ * "none" tick or clear every one of them. One list rather than a switcher above a list of checkboxes, which with many
+ * plans named most of them twice. A deeper plan's checkbox is enabled only while its parent is drawn, since its box sits
+ * inside the parent's. Closes on a switch, a click outside or Escape; ticking leaves it open, to tick another.
  */
 export function ProjectMenu(props: {
   label: string;
   current: string | null;
-  projects: { key: string; name: string }[];
+  projects: { key: string; name: string; nestedIn: string | null }[];
   nested: { key: string; name: string; depth: number; parent: string }[];
   drawn: Set<string>;
   shown: Set<string>;
   onSwitch: (key: string) => void;
-  onShow: (key: string, shown: boolean) => void;
+  onShow: (keys: string[], shown: boolean) => void;
 }) {
   const { label, current, projects, nested, drawn, shown, onSwitch, onShow } = props;
   const [open, setOpen] = useState(false);
@@ -69,6 +91,9 @@ export function ProjectMenu(props: {
     };
   }, [open]);
   const more = nested.filter((plan) => drawn.has(plan.key)).length;
+  const tree = planTree(projects);
+  const tickable = new Map(nested.map((plan) => [plan.key, plan]));
+  const keys = nested.map((plan) => plan.key);
   return (
     <div className="project-menu" ref={root}>
       <button type="button" className="next-fab project-fab" aria-haspopup="true" aria-expanded={open} title="Switch project, or show the plans nested in this one" onClick={() => setOpen(!open)}>
@@ -78,32 +103,51 @@ export function ProjectMenu(props: {
       </button>
       {open && (
         <div className="project-menu__panel">
-          <div className="project-menu__label">Projects</div>
-          {projects.map((candidate) => (
-            <button
-              type="button"
-              key={candidate.key}
-              className="project-menu__project"
-              aria-current={candidate.key === current}
-              onClick={() => {
-                setOpen(false);
-                if (candidate.key !== current) onSwitch(candidate.key);
-              }}
-            >
-              {candidate.name}
-            </button>
-          ))}
-          {nested.length > 0 && (
-            <>
-              <div className="project-menu__label">Show on this graph</div>
-              {nested.map((plan) => (
-                <label key={plan.key} className="project-menu__nested" style={{ paddingLeft: 12 + plan.depth * 16 }} data-disabled={plan.depth > 0 && !drawn.has(plan.parent)}>
-                  <input type="checkbox" checked={shown.has(plan.key)} disabled={plan.depth > 0 && !drawn.has(plan.parent)} onChange={(event) => onShow(plan.key, event.target.checked)} />
+          <div className="project-menu__head">
+            <span className="project-menu__label">Projects</span>
+            {nested.length > 0 && (
+              <span className="project-menu__bulk">
+                <button type="button" disabled={keys.every((key) => shown.has(key))} onClick={() => onShow(keys, true)} title="Draw every plan nested in this one on the graph">
+                  all
+                </button>
+                ·
+                <button type="button" disabled={!keys.some((key) => shown.has(key))} onClick={() => onShow(keys, false)} title="Draw none of the plans nested in this one">
+                  none
+                </button>
+              </span>
+            )}
+          </div>
+          {tree.map((plan) => {
+            const tick = tickable.get(plan.key);
+            const disabled = tick !== undefined && tick.depth > 0 && !drawn.has(tick.parent);
+            return (
+              <div key={plan.key} className="project-menu__row" style={{ paddingLeft: plan.depth * 16 }} data-disabled={disabled}>
+                {/* A box for every row, ticked or not, so the names line up down the list. */}
+                <span className="project-menu__tick">
+                  {tick !== undefined && (
+                    <input
+                      type="checkbox"
+                      aria-label={`Show ${plan.name} on this graph`}
+                      checked={shown.has(plan.key)}
+                      disabled={disabled}
+                      onChange={(event) => onShow([plan.key], event.target.checked)}
+                    />
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className="project-menu__project"
+                  aria-current={plan.key === current}
+                  onClick={() => {
+                    setOpen(false);
+                    if (plan.key !== current) onSwitch(plan.key);
+                  }}
+                >
                   {plan.name}
-                </label>
-              ))}
-            </>
-          )}
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
