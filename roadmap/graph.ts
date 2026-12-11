@@ -797,7 +797,7 @@ function nestedBox(plan: NestedPlan, colourMode: ColourMode): BuiltArea {
   // pass), so the box is sized to what is drawn rather than leaving holes where the hidden (done) work would sit.
   const visible = plan.hiddenIds.size === 0 ? plan.items : plan.items.filter((item) => !plan.hiddenIds.has(item.id));
   const order: Order = visible.length === plan.items.length ? "every-pair" : "neighbours";
-  const compact = buildGraph(visible, areasOf(visible), plan.colours, colourMode, null, new Set(), plan.memory, new Set(), order, plan.nested);
+  const compact = buildGraph(visible, areasOf(visible), plan.colours, colourMode, { memory: plan.memory, order, nested: plan.nested });
   // Data from a full pass when anything is hidden, by id, as App's compact pass takes it: only that pass knows which
   // links lead to filtered-out work (the handle hints) and counts an area's hidden items. Positions and sizes stay
   // the compact pass's.
@@ -805,7 +805,7 @@ function nestedBox(plan: NestedPlan, colourMode: ColourMode): BuiltArea {
     visible.length === plan.items.length
       ? null
       : new Map(
-          buildGraph(plan.items, areasOf(plan.items), plan.colours, colourMode, null, plan.hiddenIds, plan.memory, new Set(), "every-pair", plan.nested).map(
+          buildGraph(plan.items, areasOf(plan.items), plan.colours, colourMode, { hiddenIds: plan.hiddenIds, memory: plan.memory, nested: plan.nested }).map(
             (node) => [node.id, node],
           ),
         );
@@ -898,7 +898,7 @@ export function nestedEdges(nested: NestedPlan[], rootKey: string, colourMode: C
       if (!isElsewhere(id)) return `${prefix}${id}`;
       return drawn.has(id.split(":")[1] ?? "") ? id : null;
     };
-    const own = buildEdges(plan.items, plan.colours, colourMode, null, null, null, plan.hiddenIds, new Set(), showMentions).flatMap((edge) => {
+    const own = buildEdges(plan.items, plan.colours, colourMode, { hiddenIds: plan.hiddenIds, showMentions }).flatMap((edge) => {
       const [source, target] = [end(edge.source), end(edge.target)];
       return source === null || target === null ? [] : [{ ...edge, id: `${prefix}${edge.id}`, source, target }];
     });
@@ -958,17 +958,28 @@ function orderAreasByLinkage(built: BuiltArea[], items: RoadmapItem[]): BuiltAre
  * Edges are built separately (`buildEdges`) so hover/selection restyling updates only the edge layer and
  * never has to rebuild - and repaint - a single node.
  */
+/**
+ * What a graph is built with beyond its items, named so a call says what each is: several were positional of the
+ * same type (two `Set<string>`s side by side), which a swap would have passed through the type check unnoticed.
+ */
+export interface GraphOptions {
+  selectedId?: string | null;
+  /** Filtered out: drawn hidden, never re-flowed. */
+  hiddenIds?: Set<string>;
+  memory?: LayoutMemory;
+  /** Collapsed areas, by key (`VIEW-34`). */
+  collapsed?: Set<string>;
+  order?: Order;
+  /** Plans nested below this one, drawn as boxes (`VIEW-63.2`). */
+  nested?: NestedPlan[];
+}
+
 export function buildGraph(
   items: RoadmapItem[],
   areas: string[],
   colours: Record<string, string>,
   colourMode: ColourMode,
-  selectedId: string | null,
-  hiddenIds: Set<string>,
-  memory: LayoutMemory = {},
-  collapsed: Set<string> = new Set(),
-  order: Order = "every-pair",
-  nested: NestedPlan[] = [],
+  { selectedId = null, hiddenIds = new Set(), memory = {}, collapsed = new Set(), order = "every-pair", nested = [] }: GraphOptions = {},
 ): RoadmapNode[] {
   const visibleIds = new Set(items.map((item) => item.id));
   const depEdges = items.flatMap((item) =>
@@ -1229,6 +1240,16 @@ export function memoryOf(nodes: RoadmapNode[]): LayoutMemory {
 export const remembered = (parentId: string | undefined, position: { x: number; y: number }): { x: number; y: number } =>
   parentId ? { x: snap(position.x - PAD_X), y: snap(position.y - padTopOf(parentId)) } : { x: snap(position.x), y: snap(position.y) };
 
+/** What lines are drawn with beyond the items, named for the same reason as `GraphOptions`: three ids side by side. */
+export interface EdgeOptions {
+  selectedId?: string | null;
+  hoveredId?: string | null;
+  hoveredEdgeId?: string | null;
+  hiddenIds?: Set<string>;
+  collapsed?: Set<string>;
+  showMentions?: boolean;
+}
+
 /**
  * Build the dependency edges as a layer independent of the node layout, so hover and selection restyle them
  * (via `setEdges` alone) without rebuilding - or repainting - a single node.
@@ -1251,12 +1272,7 @@ export function buildEdges(
   items: RoadmapItem[],
   colours: Record<string, string>,
   colourMode: ColourMode,
-  selectedId: string | null,
-  hoveredId: string | null,
-  hoveredEdgeId: string | null,
-  hiddenIds: Set<string>,
-  collapsed: Set<string> = new Set(),
-  showMentions = false,
+  { selectedId = null, hoveredId = null, hoveredEdgeId = null, hiddenIds = new Set(), collapsed = new Set(), showMentions = false }: EdgeOptions = {},
 ): Edge[] {
   const visibleIds = new Set(items.map((item) => item.id));
   // Where an edge ends when its item's area is collapsed (`VIEW-34`): on the area's summary box instead.

@@ -11,7 +11,7 @@ describe("a selection marks itself and dims nothing (VIEW-76)", () => {
   // VIEW-1 frames VIEW-1.1 (no dependencies at all) and VIEW-1.2; VIEW-2.1 depends on VIEW-1.2.
   const items = [item("VIEW-1"), item("VIEW-1.1"), item("VIEW-1.2"), item("VIEW-2"), item("VIEW-2.1", ["VIEW-1.2"]), item("VIEW-3")];
   const nodes = (selected: string) =>
-    buildGraph(items, ["VIEW"], {}, "area", selected, new Set()).filter((node) => node.type === "item" || node.type === "ticket");
+    buildGraph(items, ["VIEW"], {}, "area", { selectedId: selected }).filter((node) => node.type === "item" || node.type === "ticket");
 
   it("marks only the selection as selected", () => {
     expect(nodes("VIEW-1.2").filter((node) => (node.data as { selected: boolean }).selected).map((node) => node.id)).toEqual(["VIEW-1.2"]);
@@ -32,11 +32,8 @@ describe("card height follows the title (VIEW-43)", () => {
   });
 
   it("makes the card tall enough for the lines it estimated", () => {
-    const short = buildGraph([item("VIEW-1")], ["VIEW"], {}, "area", null, new Set()).find((node) => node.id === "VIEW-1")!;
-    const long = buildGraph(
-      [{ ...item("VIEW-1"), title: "Selecting an item greys out the box it sits in, and the items inside with it" }],
-      ["VIEW"], {}, "area", null, new Set(),
-    ).find((node) => node.id === "VIEW-1")!;
+    const short = buildGraph([item("VIEW-1")], ["VIEW"], {}, "area").find((node) => node.id === "VIEW-1")!;
+    const long = buildGraph([{ ...item("VIEW-1"), title: "Selecting an item greys out the box it sits in, and the items inside with it" }], ["VIEW"], {}, "area").find((node) => node.id === "VIEW-1")!;
     expect(Number(long.style!.height)).toBeGreaterThan(Number(short.style!.height));
   });
 });
@@ -121,7 +118,7 @@ describe("a filtered view closes up around far boxes", () => {
     ...Object.fromEntries(["WIDE-1", "WIDE-2", "WIDE-3", "WIDE-4", "WIDE-5"].map((id, index) => [id, { x: index * 300, y: 0 }])),
   };
   const xOf = (order: "every-pair" | "neighbours") => {
-    const at = memoryOf(buildGraph(items, areas, {}, "area", null, new Set(), memory, new Set(), order));
+    const at = memoryOf(buildGraph(items, areas, {}, "area", { memory, order }));
     return { tall: at["area:TALL"]!.x, side: at["area:SIDE"]!.x, top: at["area:TOP"]!.x };
   };
 
@@ -142,7 +139,7 @@ describe("mention edges (CTX-18.1)", () => {
   // which runs B to A as the dependency does.
   const items = [mentioning("A-1", ["B-1", "B-2"], ["B-2"]), mentioning("A-2", ["B-1"]), mentioning("B-1", ["A-2"]), item("B-2")];
   const edges = (options: { selected?: string; collapsed?: string[]; show?: boolean } = {}) =>
-    buildEdges(items, {}, "area", options.selected ?? null, null, null, new Set(), new Set(options.collapsed ?? []), options.show ?? false);
+    buildEdges(items, {}, "area", { selectedId: options.selected ?? null, collapsed: new Set(options.collapsed ?? []), showMentions: options.show ?? false });
   const shown = (list: ReturnType<typeof edges>) => list.filter((edge) => !edge.hidden).map((edge) => edge.id).sort();
 
   it("draws one from the item to what it names, hidden until asked for", () => {
@@ -159,26 +156,26 @@ describe("mention edges (CTX-18.1)", () => {
   it("draws none where a dependency already joins the pair", () => {
     expect(edges({ show: true }).map((edge) => edge.id)).not.toContain("A-1~>B-2");
     // Either way round: G-1 names F-1, which depends on G-1, so the mention runs with the dependency's direction.
-    const reverse = buildEdges([item("F-1", ["G-1"]), mentioning("G-1", ["F-1"])], {}, "area", null, null, null, new Set(), new Set(), true);
+    const reverse = buildEdges([item("F-1", ["G-1"]), mentioning("G-1", ["F-1"])], {}, "area", { showMentions: true });
     expect(reverse.map((edge) => edge.id)).toEqual(["G-1->F-1"]);
     // And a mention with no dependency between the pair is still drawn, so the filter is not dropping every one.
-    const loose = buildEdges([item("F-1"), mentioning("G-1", ["F-1"])], {}, "area", null, null, null, new Set(), new Set(), true);
+    const loose = buildEdges([item("F-1"), mentioning("G-1", ["F-1"])], {}, "area", { showMentions: true });
     expect(loose.map((edge) => edge.id)).toEqual(["G-1~>F-1"]);
   });
 
   it("keeps a mention where the dependency joining the pair is hidden as satisfied, until lighting it shows that instead", () => {
     // G-1 names F-1, which depends on a done G-1 across areas: that dependency is hidden at rest, so the mention draws.
     const satisfied = (selected: string | null) =>
-      buildEdges([item("F-1", ["G-1"]), { ...mentioning("G-1", ["F-1"]), status: "done" as const }], {}, "area", selected, null, null, new Set(), new Set(), true);
+      buildEdges([item("F-1", ["G-1"]), { ...mentioning("G-1", ["F-1"]), status: "done" as const }], {}, "area", { selectedId: selected, showMentions: true });
     expect(shown(satisfied(null))).toEqual(["G-1~>F-1"]);
     // Either end lit shows the dependency, and the mention on the same path gives way to it.
     expect(shown(satisfied("F-1"))).toEqual(["G-1->F-1"]);
     expect(shown(satisfied("G-1"))).toEqual(["G-1->F-1"]);
     // The mention running against the dependency's direction (F-1 names G-1) is kept the same way.
-    const against = buildEdges([mentioning("F-1", ["G-1"], ["G-1"]), { ...item("G-1"), status: "done" as const }], {}, "area", null, null, null, new Set(), new Set(), true);
+    const against = buildEdges([mentioning("F-1", ["G-1"], ["G-1"]), { ...item("G-1"), status: "done" as const }], {}, "area", { showMentions: true });
     expect(shown(against)).toEqual(["F-1~>G-1"]);
     // Within one area a done dependency is drawn, so it still takes the mention.
-    const sameArea = buildEdges([item("F-1", ["F-2"]), { ...mentioning("F-2", ["F-1"]), status: "done" as const }], {}, "area", null, null, null, new Set(), new Set(), true);
+    const sameArea = buildEdges([item("F-1", ["F-2"]), { ...mentioning("F-2", ["F-1"]), status: "done" as const }], {}, "area", { showMentions: true });
     expect(shown(sameArea)).toEqual(["F-2->F-1"]);
   });
 
@@ -196,7 +193,7 @@ describe("mention edges (CTX-18.1)", () => {
 
   it("merges mentions between collapsed boxes no dependency joins, counted and hidden until asked for", () => {
     const loose = [mentioning("C-1", ["D-1", "D-2"]), item("D-1"), item("D-2")];
-    const merged = (show: boolean) => buildEdges(loose, {}, "area", null, null, null, new Set(), new Set(["C", "D"]), show);
+    const merged = (show: boolean) => buildEdges(loose, {}, "area", { collapsed: new Set(["C", "D"]), showMentions: show });
     const line = merged(false).find((edge) => edge.id === "area:C~>area:D")!;
     expect([line.hidden, line.label]).toEqual([true, "2"]);
     expect(merged(true).find((edge) => edge.id === "area:C~>area:D")?.hidden).toBe(false);
@@ -204,7 +201,7 @@ describe("mention edges (CTX-18.1)", () => {
 
   it("keeps a mention where the dependency joining the boxes is hidden as satisfied", () => {
     const satisfied = [mentioning("C-1", ["D-1"], ["D-2"]), { ...item("D-2"), status: "done" as const }, item("D-1")];
-    const lines = buildEdges(satisfied, {}, "area", null, null, null, new Set(), new Set(["C", "D"]), true);
+    const lines = buildEdges(satisfied, {}, "area", { collapsed: new Set(["C", "D"]), showMentions: true });
     expect(lines.find((edge) => edge.id === "area:D->area:C")?.hidden).toBe(true);
     expect(lines.find((edge) => edge.id === "area:C~>area:D")?.hidden).toBe(false);
   });
@@ -223,7 +220,7 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     hiddenIds: new Set(),
     nested: [],
   };
-  const nodes = buildGraph(shown, ["MCP"], {}, "area", null, new Set(), {}, new Set(), "every-pair", [sub]);
+  const nodes = buildGraph(shown, ["MCP"], {}, "area", { nested: [sub] });
 
   it("draws the nested plan's cards under its namespace, inside one box named for it", () => {
     const box = nodes.find((node) => node.id === "area:elsewhere:sub")!;
@@ -246,7 +243,7 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
   });
 
   it("joins the nested plan's links to the real cards on both sides, and drops one to a project not loaded", () => {
-    const outer = buildEdges(shown, {}, "area", null, null, null, new Set()).map((edge) => [edge.source, edge.target]);
+    const outer = buildEdges(shown, {}, "area").map((edge) => [edge.source, edge.target]);
     expect(outer).toContainEqual(["elsewhere:sub:SUB-2", "MCP-1"]);
     const inner = nestedEdges([sub], "apm", "area", false).map((edge) => [edge.source, edge.target]);
     expect(inner).toEqual(expect.arrayContaining([["elsewhere:sub:SUB-1", "elsewhere:sub:SUB-2"], ["MCP-2", "elsewhere:sub:SUB-2"]]));
@@ -254,22 +251,22 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
   });
   it("hides a line to a nested card the filters hide, as it would one of this plan's own", () => {
     const hidden: NestedPlan = { ...sub, hiddenIds: new Set(["SUB-2"]) };
-    const edges = endOnBoxes([...buildEdges(shown, {}, "area", null, null, null, new Set()), ...nestedEdges([hidden], "apm", "area", false)], [hidden], new Set());
+    const edges = endOnBoxes([...buildEdges(shown, {}, "area"), ...nestedEdges([hidden], "apm", "area", false)], [hidden], new Set());
     for (const edge of edges.filter((edge) => edge.source === "elsewhere:sub:SUB-2" || edge.target === "elsewhere:sub:SUB-2")) expect(edge.hidden).toBe(true);
   });
 
   it("sizes the box to the cards it draws, so hidden work leaves no holes in it", () => {
-    const sizeOf = (plan: NestedPlan) => buildGraph(shown, ["MCP"], {}, "area", null, new Set(), {}, new Set(), "every-pair", [plan]).find((node) => node.id === "area:elsewhere:sub")!.style;
+    const sizeOf = (plan: NestedPlan) => buildGraph(shown, ["MCP"], {}, "area", { nested: [plan] }).find((node) => node.id === "area:elsewhere:sub")!.style;
     const many: NestedPlan = { ...sub, items: [...sub.items, ...["SUB-3", "SUB-4", "SUB-5", "SUB-6", "SUB-7", "SUB-8"].map((id) => item(id))] };
     const done = new Set(["SUB-3", "SUB-4", "SUB-5", "SUB-6", "SUB-7", "SUB-8"]);
     expect(sizeOf({ ...many, hiddenIds: done })).toEqual(sizeOf(sub));
-    const drawn = buildGraph(shown, ["MCP"], {}, "area", null, new Set(), {}, new Set(), "every-pair", [{ ...many, hiddenIds: done }]).map((node) => node.id);
+    const drawn = buildGraph(shown, ["MCP"], {}, "area", { nested: [{ ...many, hiddenIds: done }] }).map((node) => node.id);
     expect(drawn.some((id) => id === "elsewhere:sub:SUB-3")).toBe(false);
   });
 
   it("keeps the hint on a nested card that links to hidden work, with or without its own filter", () => {
     const data = (plan: NestedPlan, id: string) =>
-      buildGraph(shown, ["MCP"], {}, "area", null, new Set(), {}, new Set(), "every-pair", [plan]).find((node) => node.id === `elsewhere:sub:${id}`)?.data as
+      buildGraph(shown, ["MCP"], {}, "area", { nested: [plan] }).find((node) => node.id === `elsewhere:sub:${id}`)?.data as
         | { hiddenLinkIn: boolean; hiddenLinkOut: boolean }
         | undefined;
     const linked: NestedPlan = { ...sub, items: [item("SUB-1"), item("SUB-2", ["SUB-1"]), item("SUB-3", ["SUB-2"]), item("SUB-4")], hiddenIds: new Set(["SUB-1"]) };
@@ -286,7 +283,7 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     const outer: NestedPlan = { ...sub, nested: [subsub] };
     // The shown plan links straight to the grandchild, and to a card it doesn't have.
     const linked = [...shown, item("MCP-3", ["subsub:DEEP-1"]), item("MCP-4", ["subsub:DEEP-9"])];
-    const deep = buildGraph(linked, ["MCP"], {}, "area", null, new Set(), {}, new Set(), "every-pair", [outer]);
+    const deep = buildGraph(linked, ["MCP"], {}, "area", { nested: [outer] });
 
     it("gives every node its own id, with no placeholder for the grandchild", () => {
       const ids = deep.map((node) => node.id);
@@ -304,16 +301,16 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
 
     it("ends a line to the grandchild on its card, and a stale one on its box", () => {
       const ids = new Set(deep.map((node) => node.id));
-      const edges = endOnBoxes(buildEdges(linked, {}, "area", null, null, null, new Set()), [outer], new Set());
+      const edges = endOnBoxes(buildEdges(linked, {}, "area"), [outer], new Set());
       expect(edges.map((edge) => [edge.source, edge.target])).toEqual(expect.arrayContaining([["elsewhere:subsub:DEEP-1", "MCP-3"], ["area:elsewhere:subsub", "MCP-4"]]));
       for (const edge of edges) expect([ids.has(edge.source), ids.has(edge.target)]).toEqual([true, true]);
     });
   });
 
   it("ends a line on the box when the plan has no such card, or when zoomed far out, but never joins a box to its own card", () => {
-    const stale = buildEdges([item("MCP-3", ["sub:SUB-9"])], {}, "area", null, null, null, new Set());
+    const stale = buildEdges([item("MCP-3", ["sub:SUB-9"])], {}, "area");
     expect(endOnBoxes(stale, [sub], new Set()).map((edge) => [edge.source, edge.target, edge.hidden])).toContainEqual(["area:elsewhere:sub", "MCP-3", false]);
-    const far = endOnBoxes([...buildEdges(shown, {}, "area", null, null, null, new Set()), ...nestedEdges([sub], "apm", "area", false)], [sub], new Set(), true).map((edge) => [edge.source, edge.target]);
+    const far = endOnBoxes([...buildEdges(shown, {}, "area"), ...nestedEdges([sub], "apm", "area", false)], [sub], new Set(), true).map((edge) => [edge.source, edge.target]);
     expect(far).toContainEqual(["area:elsewhere:sub", "MCP-1"]);
     expect(far).toContainEqual(["MCP-2", "area:elsewhere:sub"]);
     expect(far.some(([source, target]) => source === target || (source!.startsWith("elsewhere:sub:") && target === "area:elsewhere:sub"))).toBe(false);

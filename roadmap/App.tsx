@@ -649,7 +649,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     // Lay out the full item set (so filtering only toggles `hidden`, never re-flows), from the memory, and
     // remember the result. Nodes deliberately do NOT depend on `hoveredId` - hover restyles edges only (see the
     // edge effect below), so it never rebuilds and repaints the node layer.
-    const nodes = buildGraph(items, areas, colours, colourMode, selectedId, hiddenIds, memory.current, new Set(), "every-pair", nestedPlans);
+    const nodes = buildGraph(items, areas, colours, colourMode, { selectedId, hiddenIds, memory: memory.current, nested: nestedPlans });
     parents.current = new Map(nodes.map((node) => [node.id, node.parentId]));
     // What is remembered is the plan laid out without nested plans (#206's review): ticking one is a view choice kept
     // in this browser, so its box, and the root areas it pushes aside, must never reach the committed layout. With one
@@ -657,7 +657,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     // map exactly, as a filter does. Laying nested plans out beside the root instead is VIEW-63.2.1. Built again only
     // while one is ticked; nested plans are off by default.
     const next = memoryOf(
-      nestedPlans.length === 0 ? nodes : buildGraph(items, areas, colours, colourMode, selectedId, hiddenIds, memory.current, new Set(), "every-pair", []),
+      nestedPlans.length === 0 ? nodes : buildGraph(items, areas, colours, colourMode, { selectedId, hiddenIds, memory: memory.current }),
     );
     if (unsaved.current || !sameLayout(next, memory.current)) {
       unsaved.current = false;
@@ -676,7 +676,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     // it and opens back out exactly when it is opened.
     if (shown.length < items.length || collapsedAreas.size > 0) {
       const full = new Map(nodes.map((node) => [node.id, node]));
-      const compact = buildGraph(shown, areasOf(shown), colours, colourMode, selectedId, new Set(), next, collapsedAreas, "neighbours", nestedPlans);
+      const compact = buildGraph(shown, areasOf(shown), colours, colourMode, { selectedId, memory: next, collapsed: collapsedAreas, order: "neighbours", nested: nestedPlans });
       const compactIds = new Set(compact.map((node) => node.id));
       // An overview's area is in its id (`overview:KEY`); a card's is its ref's prefix.
       const inCollapsed = (node: RoadmapNode) =>
@@ -720,7 +720,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   useEffect(() => {
     const edges = endOnBoxes(
       [
-        ...buildEdges(items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsedAreas, showMentions),
+        ...buildEdges(items, colours, colourMode, { selectedId, hoveredId, hoveredEdgeId, hiddenIds, collapsed: collapsedAreas, showMentions }),
         ...(project === null ? [] : nestedEdges(nestedPlans, project.key, colourMode, showMentions)),
       ],
       nestedPlans,

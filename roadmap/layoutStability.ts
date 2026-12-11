@@ -103,12 +103,12 @@ export const frameOf = (nodes: RoadmapNode[]): Frame => ({ rects: absoluteRects(
 
 /** The layout with nothing remembered: a pure function of the items, as a first open or a reset shows it. */
 export const freshLayout = (items: RoadmapItem[]): Frame =>
-  frameOf(buildGraph(items, areasOf(items), {}, "area", null, new Set()));
+  frameOf(buildGraph(items, areasOf(items), {}, "area"));
 
 /** The layout carrying its memory forward (`VIEW-23.1`), as the viewer runs it: lay out from what was
  *  remembered, then remember the result for next time. */
 export function rememberedLayout(items: RoadmapItem[], memory: LayoutMemory): { frame: Frame; memory: LayoutMemory } {
-  const nodes = buildGraph(items, areasOf(items), {}, "area", null, new Set(), memory);
+  const nodes = buildGraph(items, areasOf(items), {}, "area", { memory });
   return { frame: frameOf(nodes), memory: memoryOf(nodes) };
 }
 

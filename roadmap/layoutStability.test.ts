@@ -125,7 +125,7 @@ describe("the layout with a memory (VIEW-23.1)", () => {
   it("never overlaps two siblings", () => {
     let memory: LayoutMemory = {};
     for (const items of versions) {
-      const nodes = buildGraph(items, areasOf(items), {}, "area", null, new Set(), memory);
+      const nodes = buildGraph(items, areasOf(items), {}, "area", { memory });
       memory = memoryOf(nodes);
       const byParent = new Map<string, RoadmapNode[]>();
       // An area's overview lies over its cards on purpose (VIEW-52): it is a layer, not a sibling with a place.
