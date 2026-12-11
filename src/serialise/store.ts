@@ -19,7 +19,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { isStoreFile, layoutPathFor, LEGACY_STORE_SUFFIX, referencesPathFor, STORE_FILE } from "./paths";
-import { findStoresDown, walkRootFor } from "./discover";
+import { findStoresDown, walkRootFor, type Discovery } from "./discover";
 import type { Database } from "../db/client";
 import { ensureUser, LOCAL_IDENTITY } from "../domain/users";
 import { appendMeasurements, loadMeasurements, measurementsDirFor, readMeasurements, type MeasurementRecord } from "./measurements";
@@ -32,6 +32,7 @@ import {
   parseReferencesReporting,
   parseStore,
   parseStoreReporting,
+  PlanFormatError,
   replaceStore,
   splitLayout,
   splitReferences,
@@ -106,16 +107,37 @@ export function resolveStorePaths(explicit?: string[]): [string, ...string[]] {
 export function resolveStores(explicit?: string[]): ResolvedStores {
   const listed = pathList(explicit) ?? pathList([process.env.APM_STORE_PATH]);
   if (listed !== undefined) return { paths: listed, found: [], capped: false, unlisted: [], skipped: [] };
+  const { kept, down } = storesHere();
+  const { extra, skipped } = keepDistinct(kept, down.paths.filter((path) => !kept.includes(path)));
+  const [first, ...rest] = [...kept, ...extra] as [string, ...string[]];
+  return { paths: [first, ...rest], found: extra, capped: down.capped, unlisted: down.unlisted, skipped };
+}
+
+/**
+ * Every plan file `resolveStores` would consider from the working directory, before `keepDistinct` rules any out:
+ * `kept` (the primary, then the rest of the nearest up, which always load) and `down` (every plan found below).
+ */
+function storesHere(): { kept: [string, ...string[]]; down: Discovery } {
   const cwd = process.cwd();
   const repo = repoRootAbove(cwd);
   const up = findStoreUp(cwd, repo);
   const root = up[0] === undefined ? undefined : walkRootFor(dirname(up[0]), homedir());
   const down = root === undefined ? { paths: [], capped: false, unlisted: [] } : findStoresDown(root);
   const primary = up[0] ?? (repo !== undefined ? join(repo, STORE_FILE) : homeStorePath());
-  const kept = [...new Set([primary, ...up])];
-  const { extra, skipped } = keepDistinct(kept, down.paths.filter((path) => !kept.includes(path)));
-  const [first, ...rest] = [...kept, ...extra] as [string, ...string[]];
-  return { paths: [first, ...rest], found: extra, capped: down.capped, unlisted: down.unlisted, skipped };
+  return { kept: [...new Set([primary, ...up])] as [string, ...string[]], down };
+}
+
+/**
+ * Every plan file on disk that the server would look at from here (`--store` and `APM_STORE_PATH` as ever), **none
+ * left out for failing to parse or for a clash**: what `npx attraverso upgrade` converts (`DIST-17`). `resolveStores`
+ * skips a found plan that won't load, and a 0.x one is exactly that, so upgrading what it returns would pass over
+ * every nested old plan, the ones the command exists for.
+ */
+export function storePathsOnDisk(): string[] {
+  const listed = pathList([process.env.APM_STORE_PATH]);
+  if (listed !== undefined) return listed.filter((path) => existsSync(path));
+  const { kept, down } = storesHere();
+  return [...new Set([...kept, ...down.paths])].filter((path) => existsSync(path));
 }
 
 /** A found plan left out, and why: `parse` for a file that does not parse, `clash` for one holding a project already loaded. */
@@ -182,8 +204,10 @@ function keepDistinct(kept: string[], found: string[]): { extra: string[]; skipp
     let handles: ProjectHandle[];
     try {
       handles = handlesOf(path);
-    } catch {
-      skipped.push({ path, kind: "parse", reason: "does not parse" });
+    } catch (error) {
+      // A 0.x plan's refusal names the command that converts it, which is worth more on the startup line than "does
+      // not parse"; any other failure keeps the short form, since a zod dump would bury the line.
+      skipped.push({ path, kind: "parse", reason: error instanceof PlanFormatError ? error.problem : "does not parse" });
       continue;
     }
     // Every plan this one clashes with, not just the first: it can hold one project another plan has and a second

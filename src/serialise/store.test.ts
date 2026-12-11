@@ -74,27 +74,26 @@ describe("YAML store", () => {
     // it once and the loader names that command instead.
     const { db, ownerId, close } = await freshDb();
     const text = [
-
-        "projects:",
-        "  - key: apm",
-        "    name: AI PM",
-        "    type: software",
-        "    status: active",
-        "    id: p1",
-        "    created_at: t",
-        "    updated_at: t",
-        "    areas: []",
-        "    items:",
-        "      - ref: MCP-1",
-        "        area: MCP",
-        "        title: server",
-        "        status: to-do",
-        "        sort_path: '000001'",
-        "        priority: 7",
-        "        id: i1",
-        "        created_at: t",
-        "        updated_at: t",
-      ].join("\n");
+      "projects:",
+      "  - key: apm",
+      "    name: AI PM",
+      "    type: software",
+      "    status: active",
+      "    id: p1",
+      "    created_at: t",
+      "    updated_at: t",
+      "    areas: []",
+      "    items:",
+      "      - ref: MCP-1",
+      "        area: MCP",
+      "        title: server",
+      "        status: to-do",
+      "        sort_path: '000001'",
+      "        priority: 7",
+      "        id: i1",
+      "        created_at: t",
+      "        updated_at: t",
+    ].join("\n");
     expect(() => parseStore(text)).toThrow(/0\.x and still holds an item's `priority`; run `npx attraverso upgrade`/);
     await importStore(db, parseStore(text, { upgrading: true }));
     const out = await exportStore(db, ownerId);

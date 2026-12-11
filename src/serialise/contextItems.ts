@@ -2,9 +2,9 @@
  * Context sections become context items (`CTX-19.2`).
  *
  * A plan file written before the change keeps its sections under `context:` (a heading -> prose map) and their
- * source references under `context_references:`. Neither is written any more, and both are read indefinitely, as
- * `notes:` is (`CTX-2`): a plan file is committed history, so an older checkout must keep loading. This turns them
- * into items as the plan is loaded, and the first save writes them out as the items they now are.
+ * source references under `context_references:`. Neither is written any more, and since 1.0 neither is read on load
+ * (`DIST-17`): the loader refuses a file still holding them, as it does `notes:`, and `npx attraverso upgrade` reads
+ * it the old way, where this turns them into items, and writes them out as the items they now are.
  *
  * **Pure, and on the parsed plan rather than in the database**, so every way a plan comes in (a file, a cloud
  * import, an adopted export) converts the same way, before anything is inserted, and the rule can be tested with no

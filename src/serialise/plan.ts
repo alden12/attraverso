@@ -150,8 +150,8 @@ const projectSchema = z.object({
   // The ref of the item holding the project's protocol (`CTX-19.2`), which `get_project` puts first.
   protocol: z.string().optional(),
   // Context sections, from before they became context items (`CTX-19.2`): a heading -> prose map, and their
-  // source references keyed by heading. Read indefinitely and never written, as `notes:` is, because a plan
-  // file is committed history; `contextAsItems` turns them into items as the plan loads.
+  // source references keyed by heading. Never written, and since 1.0 read only by `npx attraverso upgrade`
+  // (`DIST-17`, the loader refuses them through `formatProblem`), where `contextAsItems` turns them into items.
   context: z.record(z.string(), z.string()).optional(),
   context_references: z.record(z.string(), referencesSchema).optional(),
   areas: z.array(areaSchema),
@@ -179,10 +179,9 @@ const projectSchema = z.object({
 /**
  * Comments under either key, because they were `notes:` until 2026-09-01 (`CTX-2`).
  *
- * **Both are accepted indefinitely, and only `comments:` is written.** A plan file is committed history: a
- * checkout of an older branch, or a colleague's pull, has to keep loading, and there is no migration step to
- * hang a conversion off - the YAML *is* the database. The first export after a load quietly retires the old
- * key, so a file converts itself the first time anything writes to it.
+ * **Only `comments:` is written, and since 1.0 `notes:` is read only by `npx attraverso upgrade`** (`DIST-17`): the
+ * loader refuses a file still holding it (`formatProblem`) and names that command, which reads it here and writes it
+ * back as `comments:`. Through 0.x both were accepted on every load, retired by the first export.
  *
  * Both present would mean a hand-merged file or a half-finished edit. Concatenating is the safe reading:
  * ids are preserved on import, so a row appearing under both keys would collide on the primary key and fail
@@ -949,8 +948,11 @@ export function formatProblem(raw: unknown): { newer: boolean; problem: string }
 
 /** A plan file this code won't load (`formatProblem`), named by `source` when the caller knows where it came from. */
 export class PlanFormatError extends Error {
+  /** The problem without the source, for a caller that names the file itself (a skipped plan's startup line). */
+  readonly problem: string;
   constructor(problem: string, source = "this plan") {
     super(`${source}: ${problem}`);
+    this.problem = problem;
     this.name = "PlanFormatError";
   }
 }

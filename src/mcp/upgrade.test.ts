@@ -3,15 +3,17 @@
  * loader then reads it; a plan that is already current is left alone; anything that would need a person's judgement
  * (merging two plans, a newer format) is left untouched and named.
  */
-import { describe, expect, it } from "vitest";
-import { existsSync } from "node:fs";
+import { describe, expect, it, vi } from "vitest";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { PROTOCOL_TITLE } from "../serialise/contextItems";
 import { parseStore, PLAN_FORMAT } from "../serialise/plan";
-import { upgradePlan } from "./upgrade";
+import { resolveStores } from "../serialise/store";
+import { plansToUpgrade, runUpgrade, upgradePlan } from "./upgrade";
 
 const AT = "2026-11-30T12:00:00.000Z";
 
@@ -51,6 +53,37 @@ const OLD = `projects:
 `;
 
 const folder = () => mkdtemp(join(tmpdir(), "apm-upgrade-"));
+
+/** `body` run as if started in `cwd`, with no `APM_STORE_PATH` to name the files instead, and what it wrote to stderr. */
+async function from<T>(cwd: string, body: () => T | Promise<T>): Promise<{ value: T; stderr: string }> {
+  const cwdSpy = vi.spyOn(process, "cwd").mockReturnValue(cwd);
+  const stderrSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  const stored = process.env.APM_STORE_PATH;
+  const exitCode = process.exitCode;
+  delete process.env.APM_STORE_PATH;
+  try {
+    const value = await body();
+    return { value, stderr: stderrSpy.mock.calls.map(([chunk]) => String(chunk)).join("") };
+  } finally {
+    cwdSpy.mockRestore();
+    stderrSpy.mockRestore();
+    if (stored !== undefined) process.env.APM_STORE_PATH = stored;
+    process.exitCode = exitCode;
+  }
+}
+
+/** A git repo holding a current plan at its root and a 0.x one nested below it, the shape the server would skip. */
+async function repoWithNestedOldPlan(): Promise<{ repo: string; root: string; nested: string }> {
+  const repo = realpathSync(await folder());
+  const init = spawnSync("git", ["init", "-q", repo]);
+  if (init.status !== 0) throw new Error(`git init failed: ${init.stderr}`);
+  const root = join(repo, "attraverso.yaml");
+  await writeFile(root, `format: ${PLAN_FORMAT}\nprojects: []\n`);
+  await mkdir(join(repo, "apps", "x"), { recursive: true });
+  const nested = join(repo, "apps", "x", "roadmap.apm.yaml");
+  await writeFile(nested, OLD);
+  return { repo, root, nested };
+}
 
 describe("attraverso upgrade", () => {
   it("converts a 0.x plan in place, renames it and its data folder, and the loader then reads it", async () => {
@@ -117,6 +150,26 @@ describe("attraverso upgrade", () => {
     await writeFile(join(beside, "a.apm.yaml"), OLD);
     await writeFile(join(beside, "attraverso.yaml"), "projects: []\n");
     expect(await upgradePlan(join(beside, "a.apm.yaml"))).toMatchObject({ outcome: "skipped", reason: expect.stringMatching(/already beside it/) });
+  });
+
+  it("finds, with nothing named, the nested 0.x plans the server skips, and says on its startup line to upgrade them", async () => {
+    const { repo, root, nested } = await repoWithNestedOldPlan();
+    const { value: resolved } = await from(repo, () => resolveStores());
+    expect(resolved.paths).toEqual([root]);
+    expect(resolved.skipped).toEqual([{ path: nested, kind: "parse", reason: expect.stringMatching(/^it was written by attraverso 0\.x .*npx attraverso upgrade/) }]);
+    expect((await from(repo, () => plansToUpgrade([]))).value).toEqual([root, nested]);
+    // From inside the nested folder the old plan is the nearest up, and the walk down from it finds itself only once.
+    expect((await from(join(repo, "apps", "x"), () => plansToUpgrade([]))).value).toEqual([nested]);
+  });
+
+  it("upgrades them through the command, and says there is a diff only when it wrote one", async () => {
+    const { repo, nested } = await repoWithNestedOldPlan();
+    const first = await from(repo, () => runUpgrade([]));
+    expect(first.stderr).toMatch(/^attraverso\.yaml: already current\napps\/x\/roadmap\.apm\.yaml: upgraded, now apps\/x\/attraverso\.yaml\nLook the changes over/);
+    expect(existsSync(nested)).toBe(false);
+    expect(() => parseStore(readFileSync(join(repo, "apps", "x", "attraverso.yaml"), "utf8"))).not.toThrow();
+    const again = await from(repo, () => runUpgrade([]));
+    expect(again.stderr).toBe("attraverso.yaml: already current\napps/x/attraverso.yaml: already current\nNothing was changed.\n");
   });
 
   it("refuses a plan in a newer format, whether loading or upgrading, and touches nothing", async () => {

@@ -20,7 +20,7 @@ import { createInMemoryDb } from "../db/memory";
 import { findStoresDown } from "../serialise/discover";
 import { formatProblem, importStore, parseStore, PLAN_FORMAT } from "../serialise/plan";
 import { dataDirFor, isLegacyStore, LEGACY_STORE_SUFFIX, STORE_FILE } from "../serialise/paths";
-import { resolveStorePaths, saveStore, withSides } from "../serialise/store";
+import { saveStore, storePathsOnDisk, withSides } from "../serialise/store";
 import { parse } from "yaml";
 
 /** What happened to one plan file. */
@@ -74,11 +74,12 @@ export async function upgradePlan(path: string): Promise<Upgraded> {
 }
 
 /**
- * The plans to upgrade: each named file, every plan below each named folder, or with nothing named the plans the
- * server would load from here (the nearest up and every one below it).
+ * The plans to upgrade: each named file, every plan below each named folder, or with nothing named every plan the
+ * server would look at from here (the nearest up and every one below it), **including the ones it would skip**
+ * (`storePathsOnDisk`): the server leaves out a found plan that won't load, and a 0.x one is exactly that.
  */
 export function plansToUpgrade(args: string[]): string[] {
-  if (args.length === 0) return resolveStorePaths().filter((path) => existsSync(path));
+  if (args.length === 0) return storePathsOnDisk();
   return args.flatMap((arg) => {
     const path = resolve(arg);
     if (!existsSync(path)) throw new Error(`${arg} does not exist`);
@@ -94,16 +95,19 @@ export async function runUpgrade(args: string[]): Promise<void> {
   }
   const shown = (path: string): string => relative(process.cwd(), path) || path;
   let skipped = false;
+  let changed = false;
   for (const path of paths) {
     const result = await upgradePlan(path);
     if (result.outcome === "current") process.stderr.write(`${shown(path)}: already current\n`);
-    else if (result.outcome === "upgraded")
+    else if (result.outcome === "upgraded") {
+      changed = true;
       process.stderr.write(`${shown(path)}: upgraded${result.renamedTo === undefined ? "" : `, now ${shown(result.renamedTo)}`}\n`);
-    else {
+    } else {
       skipped = true;
       process.stderr.write(`${shown(path)}: not upgraded: ${result.reason}\n`);
     }
   }
-  process.stderr.write("Look the changes over with git diff, then commit them.\n");
+  // Only a run that wrote something has a diff to look over.
+  process.stderr.write(changed ? "Look the changes over with git diff, then commit them.\n" : "Nothing was changed.\n");
   if (skipped) process.exitCode = 1;
 }
