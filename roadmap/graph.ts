@@ -1,6 +1,7 @@
 import dagre from "@dagrejs/dagre";
 import type { Edge, Node } from "@xyflow/react";
 import { areasOf, STATUSES, type RoadmapItem, type Status, splitScope } from "../scripts/tickets";
+import type { Picture } from "./picture";
 
 export type ColourMode = "status" | "area";
 
@@ -49,6 +50,8 @@ export interface AreaNodeData extends Record<string, unknown> {
   /** What the plan calls it and says it holds (`PROJ-3`), where somebody has said. Laid on by the viewer. */
   name?: string;
   description?: string;
+  /** Zoomed far out, its cards drawn as one picture in place of the cards themselves (`VIEW-78`). Laid on by the viewer. */
+  picture?: Picture;
 }
 export type AreaNode = Node<AreaNodeData, "area">;
 
@@ -199,7 +202,7 @@ const ITEM_HEIGHT = 62; // the shortest card: one line of title
  */
 const TITLE_MAX_LINES = 3;
 const TITLE_SIZE = 13; // px, `.item-node__title`
-const TITLE_LINE = 17; // px, 13px at line-height 1.3
+export const TITLE_LINE = 17; // px, 13px at line-height 1.3; `picture.ts` spaces its title bars by it too
 const TITLE_WIDTH = ITEM_WIDTH - 2 - 4 - 22; // border, rail, padding
 const CARD_CHROME = 42; // border, padding, the ref/status row and the gap below it
 const glyph = (char: string): number =>

@@ -332,6 +332,66 @@ test.describe("the served store", () => {
     await expect(page.locator('aside[aria-label="Area DATA"]')).toBeVisible();
   });
 
+  test("further out, each area draws a picture of its cards, and the cards come back a little further in than they left (VIEW-78)", async ({ page }) => {
+    const canvas = page.locator(".react-flow");
+    const scale = () => page.locator(".react-flow__viewport").evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).a);
+    const hidden = () => page.locator(".react-flow__node-item").first().evaluate((element) => getComputedStyle(element).contentVisibility === "hidden");
+    // Small wheel steps, a few percent of zoom each, so a zoom can be landed between the two lines rather than leapt
+    // over as a controls button's 20% step would.
+    const pane = (await canvas.boundingBox())!;
+    await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2);
+    const zoomUntil = async (done: (zoom: number) => boolean, delta: number) => {
+      for (let step = 0; step < 200 && !done(await scale()); step++) await page.mouse.wheel(0, delta);
+    };
+
+    // Below 0.26 the cards hide and each open area draws its picture.
+    await zoomUntil((zoom) => zoom < 0.255, 20);
+    await expect(canvas).toHaveClass(/graph--far/);
+    await expect(page.locator(".area-picture").first()).toBeVisible();
+    expect(await hidden()).toBe(true);
+
+    // Back in past 0.26 but short of 0.3 it holds, so a zoom resting on the line doesn't swap back and forth.
+    await zoomUntil((zoom) => zoom > 0.27, -20);
+    expect(await scale()).toBeLessThan(0.3);
+    await expect(canvas).toHaveClass(/graph--far/);
+
+    // Past 0.3 the cards are back.
+    await zoomUntil((zoom) => zoom > 0.31, -20);
+    await expect(canvas).not.toHaveClass(/graph--far/);
+    await expect(page.locator(".area-picture")).toHaveCount(0);
+    expect(await hidden()).toBe(false);
+
+    // Far out again, then away to the board and back: the graph opens fitted at a readable zoom, so the cards show,
+    // though nothing on the way back zoomed across either line.
+    await zoomUntil((zoom) => zoom < 0.255, 20);
+    await expect(canvas).toHaveClass(/graph--far/);
+    await page.getByRole("tab", { name: "board" }).click();
+    await page.getByRole("tab", { name: "graph" }).click();
+    await expect(page.locator(".react-flow__node-item").first()).toBeVisible();
+    await expect.poll(scale).toBeGreaterThan(0.3);
+    await expect(canvas).not.toHaveClass(/graph--far/);
+    expect(await hidden()).toBe(false);
+  });
+
+  test("far out, the selected item's lines stay drawn and every other line is hidden (VIEW-78)", async ({ page }) => {
+    await page.locator('.react-flow__node[data-id="DATA-4"]').click();
+    const selected = page.locator('.react-flow__edge[data-id="DATA-1->DATA-4"]');
+    const other = page.locator(".react-flow__edge:not(.animated)").first();
+    await expect(selected).toHaveClass(/animated/);
+    await expect(other).toBeVisible();
+
+    const pane = (await page.locator(".react-flow").boundingBox())!;
+    await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2);
+    const far = () => page.evaluate(() => document.querySelector<HTMLElement>(".react-flow")?.dataset.far);
+    for (let step = 0; step < 200 && (await far()) !== "true"; step++) await page.mouse.wheel(0, 20);
+    await expect(page.locator(".react-flow")).toHaveClass(/graph--far/);
+
+    await expect(selected).toBeVisible();
+    await expect(other).toBeHidden();
+    // A fixed width on screen, so it's no hairline at a fifth of the size.
+    expect(await selected.locator("path").first().evaluate((path) => getComputedStyle(path).vectorEffect)).toBe("non-scaling-stroke");
+  });
+
   test("shows an area's name and description wherever the area is (PROJ-3)", async ({ page }) => {
     // Named in the served plan, as set_area would have left it.
     await page.route("**/api/store", async (route) => {
@@ -805,6 +865,26 @@ test.describe("the calendar", () => {
     await expect(page.locator(".cal__event", { hasText: "apm:CAL-3" }).first()).toBeVisible();
   });
 
+  test("keeps the calendar when an item is picked, opening it in the pane, dated or not", async ({ page }) => {
+    // The search answered from the fixture, as the server answers it: the hit for the ref typed.
+    await page.route("**/api/search?*", (route) => {
+      const query = (new URL(route.request().url()).searchParams.get("q") ?? "").toUpperCase();
+      const item = DATED.store.projects[0]!.items.find((candidate) => candidate.ref === query);
+      const hits = item === undefined ? [] : [{ source: "item", ref: item.ref, id: item.ref, title: item.title, snippet: item.title, audience: null }];
+      return route.fulfill({ json: { hits, relaxed: false } });
+    });
+    for (const ref of ["CAL-3", "MCP-1"]) {
+      await page.keyboard.press("/");
+      await page.locator(".search__input").fill(ref.toLowerCase());
+      await expect(page.locator(".search__hit").first()).toContainText(ref);
+      await page.locator(".search__input").press("Enter");
+      await expect(page.locator("aside.detail .detail__id")).toHaveText(ref);
+      // Still the calendar: the pane is what a pick is for, and switching views is the item menu's.
+      await expect(page.getByRole("tab", { name: "calendar" })).toHaveAttribute("aria-selected", "true");
+      await expect(page.locator(".react-flow")).toHaveCount(0);
+    }
+  });
+
   test("keys each project by colour under the calendar, and hides one from its chip", async ({ page }) => {
     const key = page.getByRole("group", { name: "Projects" });
     await expect(key.getByRole("button")).toHaveText(["AI PM", "Spanish"]);
@@ -1024,7 +1104,7 @@ test.describe("an optional package's tab", () => {
     expect(Math.abs(pane.height - frame.height)).toBeLessThanOrEqual(1);
   };
 
-  test("keeps a Next list open over its page, and a row leaves the page for the item", async ({ page }) => {
+  test("keeps a Next list open over its page, and a row opens its item beside the page rather than leaving it", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await withNext(page);
     await page.goto("/#apm");
@@ -1036,12 +1116,12 @@ test.describe("an optional package's tab", () => {
     await expectDockedBeside(page);
 
     await nextPane(page).locator(".next__item").first().click();
-    await expect(page.locator("iframe.page-frame")).toBeHidden();
-    await expect(page.getByRole("tab", { name: "graph" })).toHaveAttribute("aria-selected", "true");
     await expect(page.locator(".detail__id")).toHaveText("MCP-2");
+    await expect(page.locator("iframe.page-frame")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "graph" })).toHaveAttribute("aria-selected", "false");
   });
 
-  test("does not bring a Next list the board was hiding over its page, and a row from one opened there goes to the board", async ({ page }) => {
+  test("does not bring a Next list the board was hiding over its page, and a row from one opened there stays on the page", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await withNext(page);
     await page.goto("/#apm");
@@ -1059,13 +1139,12 @@ test.describe("an optional package's tab", () => {
     await page.getByRole("tab", { name: "Reviews" }).click();
     await expect(nextPane(page)).toHaveCount(0);
 
-    // Asked for over the page, it opens there, and its row leaves the page for the board under it.
+    // Asked for over the page, it opens there, and its row opens the item beside the page.
     await page.getByTitle("The order agreed with set_next").click();
     await expectDockedBeside(page);
     await nextPane(page).locator(".next__item").first().click();
-    await expect(page.locator("iframe.page-frame")).toBeHidden();
-    await expect(page.getByRole("grid", { name: "Board" })).toBeVisible();
     await expect(page.locator(".detail__id")).toHaveText("MCP-2");
+    await expect(page.locator("iframe.page-frame")).toBeVisible();
   });
 
   test("is a tab in the bottom bar on a phone, showing its page the same way", async ({ page }) => {
@@ -1229,15 +1308,22 @@ test.describe("searching the plan (VIEW-25)", () => {
     await expect(hits(page).first()).toContainText("VIEW-1.2");
   });
 
-  test("marks a hit the filters hide, and shows it when picked", async ({ page }) => {
+  test("marks a hit the filters hide, and centres it when picked without zooming", async ({ page }) => {
     // Finished work is hidden by default, and PLAT-1 is done.
     await expect(page.locator('.react-flow__node[data-id="PLAT-1"]')).toHaveCount(0);
+    const scale = () => page.locator(".react-flow__viewport").evaluate((viewport) => /scale\(([\d.]+)\)/.exec((viewport as HTMLElement).style.transform)?.[1]);
     await page.keyboard.press("ControlOrMeta+k");
     await box(page).fill("scaffold");
     await expect(hits(page).first().locator(".search__hidden")).toHaveText("hidden");
+    const before = await scale();
     await hits(page).first().click();
-    await expect(page.locator('.react-flow__node[data-id="PLAT-1"]')).toBeVisible();
+    // Mid-flight too, since a pan that zoomed out and back would end at the same zoom.
+    await page.waitForTimeout(150);
+    expect(await scale()).toBe(before);
     await expect(page.locator("aside.detail .detail__title")).toHaveText("Scaffold the repo");
+    // Brought to the middle at the zoom it was at, not zoomed to.
+    await expect(page.locator('.react-flow__node[data-id="PLAT-1"]')).toBeInViewport();
+    expect(await scale()).toBe(before);
   });
 
   test("opens a context item from a hit in it", async ({ page }) => {

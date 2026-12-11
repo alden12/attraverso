@@ -1,5 +1,8 @@
+import { useMemo } from "react";
 import { Handle, NodeResizer, Position, type NodeProps } from "@xyflow/react";
 import type { AreaNode, OverviewNode } from "./graph";
+import { pictureSvg, type Picture } from "./picture";
+import { useZoomLabel } from "./ZoomFade";
 import { STATUSES } from "../scripts/tickets";
 
 /** The container box for one area (epic): a tinted, titled frame the area's item cards sit inside. Selecting
@@ -52,6 +55,7 @@ export function AreaGroupNode({ data, selected }: NodeProps<AreaNode>) {
       {/* A nested plan's box takes the lines to its cards that aren't drawn (`VIEW-63.2`). */}
       {data.nested !== undefined && <Handle type="target" position={Position.Left} />}
       {data.nested !== undefined && <Handle type="source" position={Position.Right} />}
+      {data.picture !== undefined && <AreaPicture picture={data.picture} />}
       <div className="area-box__title">
         {/* The name leads, in the area's colour, with the key it goes by on refs after it; the key alone where the
             plan gives it no name. */}
@@ -63,6 +67,17 @@ export function AreaGroupNode({ data, selected }: NodeProps<AreaNode>) {
   );
 }
 
+/**
+ * An area's cards as one picture, for when they are too small to read (`VIEW-78`, see `picturesOf`): an image of an SVG
+ * rather than SVG elements, so a few hundred cards are one element on the page, with nothing for React to render or the
+ * browser to restyle as the fade changes, and faded as the cards are. Never takes a click: a click far out lands on the
+ * area, as it did on the faded cards.
+ */
+function AreaPicture({ picture }: { picture: Picture }) {
+  const src = useMemo(() => `data:image/svg+xml,${encodeURIComponent(pictureSvg(picture))}`, [picture]);
+  return <img className="area-picture" src={src} width={picture.width} height={picture.height} alt="" draggable={false} />;
+}
+
 /** Whether the plan gives the area a name of its own, rather than the key it would otherwise be called. */
 const named = (data: AreaNode["data"]): data is AreaNode["data"] & { name: string } => data.name !== undefined && data.name !== data.area;
 
@@ -72,6 +87,7 @@ const named = (data: AreaNode["data"]): data is AreaNode["data"] & { name: strin
  * `--overview`, which the graph sets from the zoom; always mounted, so the fade is a style and never a re-render.
  */
 export function AreaOverviewNode({ data }: NodeProps<OverviewNode>) {
+  const zoomLabel = useZoomLabel();
   // A nested plan's name (`VIEW-63.2`), as a layer over its box so its own areas never cover it, holding its size on
   // screen as the graph zooms out (scaled by the zoom `ZoomFade` writes), so the box still says whose plan it is.
   if (data.nested !== undefined) {
@@ -80,7 +96,7 @@ export function AreaOverviewNode({ data }: NodeProps<OverviewNode>) {
     const length = name.length + String(data.count).length + 2;
     return (
       <div className="area-box__project-frame">
-        <div className="area-box__project" style={{ "--length": length } as React.CSSProperties}>
+        <div className="area-box__project" ref={zoomLabel} style={{ "--length": length } as React.CSSProperties}>
           <span className="area-box__name">{name}</span>
           <span className="area-box__count">{data.count}</span>
         </div>

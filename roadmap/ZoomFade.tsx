@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { useStore } from "@xyflow/react";
+import { useCallback, useEffect, useRef } from "react";
+import { useStore, useStoreApi } from "@xyflow/react";
 
 /**
  * The fade from an area's cards to its overview as the graph zooms out (`VIEW-52`), as two CSS variables on the
@@ -35,20 +35,54 @@ export const CARDS_FLOOR = 0.3;
 const ramp = (zoom: number, from: number, to: number): number =>
   from === to ? (zoom <= to ? 1 : 0) : Math.min(Math.max((from - zoom) / (from - to), 0), 1);
 
-export function ZoomFade() {
+/**
+ * Where the cards give way to each area's picture of them (`VIEW-78`), and back. Two zooms rather than one, so a zoom
+ * resting on the line doesn't swap back and forth. Both inside the cards' fade, where their text is three or four
+ * pixels high and the picture's bars read the same, and high enough in it that few cards are on screen to mount on the
+ * way back in.
+ */
+export const PICTURE_BELOW = 0.26;
+export const CARDS_ABOVE = 0.3;
+
+/**
+ * The CSS variables, written only when they change: a custom property set on the canvas is inherited by every element
+ * in every card, so each write restyles the whole graph (~35ms a zoom step at 344 nodes on a slowed CPU, measured
+ * 2026-12-05), and outside the fade bands the values don't change at all. `--zoom` goes only to the nested plans'
+ * names that use it (`zoomLabel`) for the same reason, since it changes on every step.
+ *
+ * `onFar` hears when the picture should replace the cards, and only when that changes, so the graph rebuilds its nodes
+ * at the swap rather than on every zoom. It hears `false` when this unmounts, since its `far` starts false on every
+ * mount while the owner's outlives the graph: back from the board at a readable zoom, nothing would otherwise change to
+ * tell the owner the cards should show.
+ */
+export function ZoomFade({ onFar }: { onFar?: (far: boolean) => void }) {
   const zoom = useStore((state) => state.transform[2]);
   const canvas = useStore((state) => state.domNode);
+  const far = useRef(false);
 
   useEffect(() => {
     if (canvas === null) return;
+    const set = (name: string, value: string) => canvas.style.getPropertyValue(name) !== value && canvas.style.setProperty(name, value);
     const cards = 1 - (1 - CARDS_FLOOR) * ramp(zoom, FADE_BANDS.cardsFrom, FADE_BANDS.cardsTo);
-    canvas.style.setProperty("--cards", cards.toFixed(3));
-    canvas.style.setProperty("--overview", ramp(zoom, FADE_BANDS.overviewFrom, FADE_BANDS.overviewTo).toFixed(3));
-    // The zoom itself, for a label that keeps its size on screen (a nested plan's name, `VIEW-63.2`).
-    canvas.style.setProperty("--zoom", zoom.toFixed(3));
+    set("--cards", cards.toFixed(3));
+    set("--overview", ramp(zoom, FADE_BANDS.overviewFrom, FADE_BANDS.overviewTo).toFixed(3));
+    canvas.querySelectorAll<HTMLElement>(".area-box__project").forEach((label) => label.style.setProperty("--zoom", zoom.toFixed(3)));
     // Far once the cards are mostly faded, measured on the ramp now that they never reach 0.
-    canvas.dataset.far = String(ramp(zoom, FADE_BANDS.cardsFrom, FADE_BANDS.cardsTo) > 0.5);
-  }, [zoom, canvas]);
+    const clickThrough = String(ramp(zoom, FADE_BANDS.cardsFrom, FADE_BANDS.cardsTo) > 0.5);
+    if (canvas.dataset.far !== clickThrough) canvas.dataset.far = clickThrough;
+    const picture = far.current ? zoom < CARDS_ABOVE : zoom < PICTURE_BELOW;
+    if (picture !== far.current) {
+      far.current = picture;
+      onFar?.(picture);
+    }
+  }, [zoom, canvas, onFar]);
+  useEffect(() => () => onFar?.(false), [onFar]);
 
   return null;
+}
+
+/** A nested plan's name takes the zoom when it mounts, which culling does mid-pan, as well as on every zoom after. */
+export function useZoomLabel(): (label: HTMLElement | null) => void {
+  const store = useStoreApi();
+  return useCallback((label: HTMLElement | null) => label?.style.setProperty("--zoom", store.getState().transform[2].toFixed(3)), [store]);
 }

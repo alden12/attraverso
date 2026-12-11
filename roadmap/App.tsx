@@ -44,6 +44,7 @@ import { ReferencedBody } from "./References";
 import { Comments } from "./Comments";
 import { AreaPane } from "./AreaPane";
 import { ZoomFade } from "./ZoomFade";
+import { picturesOf, sizeOf } from "./picture";
 import { Board } from "./Board";
 
 const nodeTypes = { item: ItemNodeView, area: AreaGroupNode, ticket: TicketGroupNode, ghost: GhostNodeView, overview: AreaOverviewNode };
@@ -253,6 +254,9 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // same re-layout from memory a filter uses. Open by default, so the map is the whole plan until you fold
   // something away.
   const [collapsedAreas, setCollapsedAreas] = useState<Set<string>>(new Set());
+  // Zoomed far enough out that each area draws a picture of its cards in place of the cards (`VIEW-78`), set by
+  // `ZoomFade` only when it changes.
+  const [far, setFar] = useState(false);
   const expandArea = useCallback((area: string) => {
     setCollapsedAreas((collapsed) => {
       if (!collapsed.has(area)) return collapsed;
@@ -496,6 +500,9 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // unhide or expand it, so the pan waits until its node has been drawn (the effect below).
   const flow = useRef<ReactFlowInstance<RoadmapNode, Edge> | null>(null);
   const [panTo, setPanTo] = useState<string | null>(null);
+  // An item picked from a list, to bring to the middle of the canvas at the zoom it is already at: found without the
+  // canvas zooming away from what was being looked at. Waits for its node as `panTo` does.
+  const [centreOn, setCentreOn] = useState<string | null>(null);
   // The open item's own menu: where else to see it (graph, calendar, board).
   const [itemMenu, setItemMenu] = useState(false);
   // The day the calendar should open on, when an item is shown there from its menu.
@@ -521,6 +528,25 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     );
     setPanTo(null);
   }, [panTo, nodes, flowReady]);
+  useEffect(() => {
+    if (centreOn === null || flow.current === null || !flowReady) return;
+    const node = nodes.find((candidate) => candidate.id === centreOn);
+    if (node === undefined || node.hidden === true) return;
+    const instance = flow.current;
+    // A frame later, so a card just brought back by a filter has been placed. Its size is the laid-out one when it
+    // has never been measured, which culling makes the usual case for a card off screen.
+    requestAnimationFrame(() => {
+      const placed = instance.getInternalNode(centreOn);
+      if (placed === undefined) return;
+      const { x, y } = placed.internals.positionAbsolute;
+      const laid = sizeOf(node);
+      const width = placed.measured.width ?? laid.width;
+      const height = placed.measured.height ?? laid.height;
+      // Linear: the default "smooth" path zooms out mid-flight on a long pan, which is the zooming this avoids.
+      void instance.setCenter(x + width / 2, y + height / 2, { zoom: instance.getZoom(), duration: 400, interpolate: "linear" });
+    });
+    setCentreOn(null);
+  }, [centreOn, nodes, flowReady]);
   // Zoom to an area's frame from the view menu: the whole frame, open or folded, rather than one card, so a big
   // plan is a menu of places to go. Asking to go to a hidden area shows it first, since that is plainly what was
   // meant, and the pan waits for its frame to be drawn. A narrow screen closes the menu on the way, since it covers
@@ -731,6 +757,24 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     );
   }, [items, colours, colourMode, selectedId, hoveredId, hoveredEdgeId, selectedEdgeId, hiddenIds, collapsedAreas, showMentions, setEdges, nestedPlans, project]);
 
+  // What is drawn: the nodes as laid out, with each open area carrying its picture of its cards when far out
+  // (`VIEW-78`). The cards themselves stay mounted and are hidden by CSS (`graph--far`): unmounting ~350 of them took a
+  // quarter of a second on a slowed CPU, and mounting them back as long, where hidden by `content-visibility` they cost
+  // the browser next to nothing and come back without React doing anything. Derived rather than written into `nodes`,
+  // so the layout, the layout memory and every patch to `nodes` never see it.
+  const pictures = useMemo(() => (far ? picturesOf(nodes) : undefined), [far, nodes]);
+  const drawnNodes = useMemo(
+    () =>
+      pictures === undefined
+        ? nodes
+        : nodes.map((node): RoadmapNode => {
+            if (node.type !== "area" || node.data.collapsed !== undefined) return node;
+            const picture = pictures.get(node.id);
+            return picture === undefined ? node : { ...node, data: { ...node.data, picture } };
+          }),
+    [nodes, pictures],
+  );
+
   // Ghost preview: while a ticket with filtered-out links is hovered, un-hide those neighbours as translucent
   // ghosts (and restore them on leave). A targeted patch of just those nodes - not a rebuild - so the rest of
   // the graph never repaints. Their edges are revealed by `buildEdges` (see `ghostRevealed`).
@@ -858,9 +902,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
 
   /**
    * A search hit, picked (VIEW-25). An item - or a comment, which picks the item it is about - is selected where
-   * it sits and panned to, so its dependencies and its box stay in view: the graph's value is the structure
-   * around a node. A hit the filters hide brings back its status and its area rather than doing nothing, since
-   * someone who picked it wants to see it.
+   * it sits (see `goToItem`). A hit the filters hide brings back its status and its area rather than doing nothing,
+   * since someone who picked it wants to see it.
    */
   const pickHit = (hit: SearchHit) => {
     const item = hit.ref === null ? undefined : items.find((candidate) => candidate.id === hit.ref);
@@ -868,8 +911,6 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     goToItem(item);
     setCameFrom("search");
   };
-  /** Select an item and pan to it, bringing it back first if the filters hide it. A search hit and a row in the
-   *  area pane both land here. */
   /** Show an item in a given view, from its pane's menu: panned to on the graph, its month on the calendar, its
    *  card on the board. Brought back first if the filters hide it, as a search hit is. */
   const showIn = (item: RoadmapItem, target: View) => {
@@ -889,17 +930,15 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
       setHiddenStatuses((set) => (set.has(item.status) ? toggle(set, item.status) : set));
       setHiddenAreas((set) => (set.has(item.area) ? toggle(set, item.area) : set));
     }
-    // The board shows every visible item already, so it stays; the calendar shows only dated ones, so it gives way.
-    // A page over either is left for the view, so a jump list jumps to the item in the plan wherever it was opened:
-    // the view under a page is out of sight, so staying on the page for one and leaving it for another would be a
-    // difference the reader cannot see the reason for.
-    if (view !== "board") {
-      setView("graph");
-      setPanTo(item.id);
-    } else {
-      if (pageShown !== null) setView("board");
-      setReveal({ ref: item.id, nonce: Date.now() });
-    }
+    // Found without losing your place: on the graph it is brought to the middle at the zoom you were at, rather than
+    // zoomed to, and a page (a review) isn't left for it, since the pane beside the page shows the item. "Show in the
+    // graph" in its menu still zooms to it. The board scrolls its card into view. The calendar stays the calendar
+    // (Alden, #208's review): the pane is what a pick is for, so a dated item's month is shown and an undated one moves
+    // nothing; switching views is the item menu's "Show in", a choice of its own.
+    if (pageShown === null && view === "graph") setCentreOn(item.id);
+    if (pageShown === null && view === "board") setReveal({ ref: item.id, nonce: Date.now() });
+    const span = spanBy(item, calendarDates);
+    if (pageShown === null && view === "calendar" && span !== null) setCalendarFocus({ date: span.start, nonce: Date.now() });
     setSelectedId(item.id);
   };
 
@@ -1522,7 +1561,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 // Only what's on screen is mounted (off by default in React Flow): a graph of several plans holds
                 // hundreds of cards, and zoomed in most are off screen (`VIEW-78`).
                 onlyRenderVisibleElements
-                nodes={nodes}
+                nodes={drawnNodes}
                 edges={edges}
                 nodeTypes={nodeTypes}
                 onNodesChange={handleNodesChange}
@@ -1545,7 +1584,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 onEdgeClick={(_event, edge) => setSelectedEdgeId((current) => (current === edge.id ? null : edge.id))}
                 nodesDraggable={moving}
                 // Resize handles show only in move mode too (styles.css), since a resize is a move of one edge.
-                className={moving ? "is-moving" : undefined}
+                // Far out, the cards give way to their areas' pictures (`VIEW-78`).
+                className={[moving ? "is-moving" : "", far ? "graph--far" : ""].filter(Boolean).join(" ") || undefined}
                 // Nothing here creates a dependency from a drag, so a handle that starts one only invites a
                 // gesture that goes nowhere, and on a touch screen catches pans meant for the canvas.
                 nodesConnectable={false}
@@ -1559,7 +1599,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 proOptions={{ hideAttribution: true }}
               >
                 <Background gap={GRID} color="#232a33" />
-                <ZoomFade />
+                <ZoomFade onFar={setFar} />
                 {minimap === "shown" && (
                 <MiniMap
                   pannable
