@@ -841,27 +841,29 @@ function nestedBox(plan: NestedPlan, colourMode: ColourMode): BuiltArea {
           ),
         );
   const built = full === null ? compact : compact.map((node) => ({ ...node, data: full.get(node.id)?.data ?? node.data }) as RoadmapNode);
-  const kept = built.filter((node) => node.type !== "ghost" && !(node.type === "area" && node.data.foreign === true && node.data.nested === undefined));
+  // Not its placeholders, nor its own border round its areas: the box it is drawn in is that border here.
+  const kept = built.filter(
+    (node) => node.type !== "ghost" && node.type !== "frame" && !(node.type === "area" && node.data.foreign === true && node.data.nested === undefined),
+  );
   const prefix = ghostIdFor(plan.key, "");
   // A deeper nested plan's box and name label (`area:elsewhere:key`, `overview:elsewhere:key`) are namespaced already,
   // and keep their ids, which `endOnBoxes` ends lines on and a click reads the plan's key from.
   const namespaced = (id: string): boolean => [ELSEWHERE, areaIdFor(ELSEWHERE), overviewIdFor(ELSEWHERE)].some((prefix) => id.startsWith(prefix));
   const scoped = (id: string): string => (namespaced(id) ? id : `${prefix}${id}`);
   const boxId = foreignBoxIdFor(plan.key);
-  let width = 0;
-  let height = 0;
-  for (const node of kept) {
-    if (node.parentId !== undefined) continue;
-    width = Math.max(width, node.position.x + Number(node.style?.width ?? 0));
-    height = Math.max(height, node.position.y + Number(node.style?.height ?? 0));
-  }
+  // What is drawn, moved up and left to the box's edge: the placeholder box left out above held space in its own
+  // plan's layout, often down the left side, and the box was an empty column wide there.
+  const placed = boundsOf(
+    kept.filter((node) => node.parentId === undefined).map((node) => ({ x: node.position.x, y: node.position.y, width: Number(node.style?.width ?? 0), height: Number(node.style?.height ?? 0) })),
+  );
+  const { width, height } = placed;
   const nodes = kept.map(
     (node) =>
       ({
         ...node,
         id: scoped(node.id),
         parentId: node.parentId === undefined ? boxId : scoped(node.parentId),
-        position: node.parentId === undefined ? { x: PAD_X + node.position.x, y: AREA_PAD_TOP + node.position.y } : node.position,
+        position: node.parentId === undefined ? { x: PAD_X + node.position.x - placed.x, y: AREA_PAD_TOP + node.position.y - placed.y } : node.position,
         // Its layout is its own plan's, saved from its own page: a drag here would have nowhere to go.
         draggable: false,
       }) as RoadmapNode,

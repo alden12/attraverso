@@ -231,6 +231,17 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     expect(nodes.find((node) => node.id === "elsewhere:sub:SUB-2.1")!.parentId).toBe("elsewhere:sub:SUB-2");
   });
 
+  it("closes up the space the nested plan's own placeholders held in its layout, so its box has no empty column", () => {
+    // In its own plan, the boxes of placeholders for its links out sit down the left, and its area to their right.
+    const memory = { "area:elsewhere:apm": { x: 0, y: 0 }, "area:elsewhere:gone": { x: 0, y: 200 }, "area:SUB": { x: 400, y: 0 } };
+    const drawn = buildGraph(shown, ["MCP"], {}, "area", { nested: [{ ...sub, memory }] });
+    // At the box's padding (18 across, 52 down for its name), as if the placeholders had never been there.
+    expect(drawn.find((node) => node.id === "elsewhere:sub:area:SUB")!.position).toEqual({ x: 18, y: 52 });
+    const box = drawn.find((node) => node.id === "area:elsewhere:sub")!;
+    const area = drawn.find((node) => node.id === "elsewhere:sub:area:SUB")!;
+    expect(Number(box.style!.width)).toBe(Number(area.style!.width) + 36);
+  });
+
   it("draws no placeholder for it, nor the nested plan's own placeholders", () => {
     expect(nodes.filter((node) => node.type === "ghost")).toEqual([]);
     expect(nodes.some((node) => node.id.includes("gone"))).toBe(false);
