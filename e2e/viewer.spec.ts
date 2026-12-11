@@ -118,7 +118,7 @@ test.describe("the served store", () => {
     // Which plan file this is lives at the top of the view dialog, with the project's name.
     await page.locator(SETTINGS).click();
     // Relative to the repo root (VIEW-48), which is `packages/core/...` here and `e2e/...` in the public repo.
-    await expect(page.locator(".settings__head")).toHaveText(new RegExp(`^${project.name} - (.+/)?e2e/fixture/demo\\.apm\\.yaml$`));
+    await expect(page.locator(".settings__head")).toHaveText(new RegExp(`^${project.name} - (.+/)?e2e/fixture/demo\\.yaml$`));
     await closeSettings(page);
     // Two projects are served, so the switcher is present and offers both (VIEW-4).
     await expect(page.locator(".project-fab")).toBeVisible();
