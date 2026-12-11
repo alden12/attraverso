@@ -9,7 +9,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parse } from "yaml";
+import { parse, stringify } from "yaml";
 import { PROTOCOL_TITLE } from "../serialise/contextItems";
 import { parseStore, PLAN_FORMAT } from "../serialise/plan";
 import { resolveStores } from "../serialise/store";
@@ -184,5 +184,36 @@ describe("attraverso upgrade", () => {
     await writeFile(path, newer);
     expect(await upgradePlan(path)).toMatchObject({ outcome: "skipped", reason: expect.stringMatching(/newer attraverso/) });
     expect(await readFile(path, "utf8")).toBe(newer);
+    // One whose project has moved a field the 0.x shapes require is still told to update, not shown a schema error.
+    const moved = `format: ${PLAN_FORMAT + 1}\nprojects:\n  - key: apm\n    areas: []\n    items: []\n`;
+    await writeFile(path, moved);
+    expect(await upgradePlan(path)).toMatchObject({ outcome: "skipped", reason: expect.stringMatching(/newer attraverso/) });
+    expect(await readFile(path, "utf8")).toBe(moved);
+  });
+
+  it("moves a section's sources from the old folder's references file onto its item, in the renamed folder", async () => {
+    const dir = await folder();
+    const old = join(dir, "roadmap.apm.yaml");
+    await writeFile(old, OLD.replace("Goal: Durable memory.", "Goal: Durable memory [ref k1]."));
+    await mkdir(join(dir, ".apm"));
+    const source = { source: "user", detail: "the words", text: "Durable memory", id: "r1", at: AT, actor: "test" };
+    await writeFile(join(dir, ".apm", "references.yaml"), stringify({ apm: { context: { Goal: { k1: [source] } } } }));
+
+    expect(await upgradePlan(old)).toMatchObject({ outcome: "upgraded" });
+    const [project] = parseStore(await readFile(join(dir, "attraverso.yaml"), "utf8")).projects;
+    const goal = project?.items.find((item) => item.title === "Goal");
+    expect(goal?.ref).toBe("ABOUT-2");
+    const filed = parse(await readFile(join(dir, ".attraverso", "references.yaml"), "utf8")) as Record<string, Record<string, unknown>>;
+    expect(filed.apm).toEqual({ items: { "ABOUT-2": { k1: [expect.objectContaining({ id: "r1", detail: "the words" })] } } });
+  });
+
+  it("names the references file when it is the one that won't parse, and touches nothing", async () => {
+    const dir = await folder();
+    const old = join(dir, "roadmap.apm.yaml");
+    await writeFile(old, OLD);
+    await mkdir(join(dir, ".apm"));
+    await writeFile(join(dir, ".apm", "references.yaml"), "apm: [unclosed\n");
+    expect(await upgradePlan(old)).toMatchObject({ outcome: "skipped", reason: expect.stringMatching(/\.apm\/references\.yaml is not a references file/) });
+    expect(await readFile(old, "utf8")).toBe(OLD);
   });
 });

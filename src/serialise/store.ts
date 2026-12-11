@@ -577,13 +577,16 @@ function splitSides(store: Store): { plan: Store; sides: Map<SideKind, Record<st
 async function readSideFile(
   kind: SideKind,
   path: string,
+  given?: string,
 ): Promise<{ side: Record<string, unknown>; dropped: string[]; hash: string; stamp: string | null } | null> {
   let text: string;
-  try {
-    text = await readFile(path, "utf8");
-  } catch {
-    return null;
-  }
+  if (given !== undefined) text = given;
+  else
+    try {
+      text = await readFile(path, "utf8");
+    } catch {
+      return null;
+    }
   try {
     return { ...kind.parse(text), hash: hashOf(text), stamp: await stampOf(path) };
   } catch (cause) {
@@ -591,11 +594,18 @@ async function readSideFile(
   }
 }
 
-/** A plan file's text with its side files laid over it, as `openStore` and `apm:check` load one. */
-export async function withSides(path: string, store: Store): Promise<Store> {
+/**
+ * A plan file's text with its side files laid over it, as `openStore` and `apm:check` load one.
+ *
+ * `given` is a side file's text by kind name, read in place of the file's own: the upgrade's, which converts the old
+ * references file before it is read. Taken here rather than the upgrade reading that file itself, so every kind still
+ * comes through `SIDE_KINDS` (a kind added later is read by the upgrade too, not dropped by its save) and a failure
+ * still names the file it belongs to.
+ */
+export async function withSides(path: string, store: Store, given: Readonly<Record<string, string>> = {}): Promise<Store> {
   let out = store;
   for (const kind of SIDE_KINDS) {
-    const read = await readSideFile(kind, kind.pathFor(path));
+    const read = await readSideFile(kind, kind.pathFor(path), given[kind.name]);
     if (read !== null) out = kind.merge(out, read.side);
   }
   return out;

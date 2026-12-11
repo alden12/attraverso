@@ -861,9 +861,12 @@ export const readReferences = (raw: unknown): ReferencesFile => referencesFileSc
  * though 0.x files had them before their side files: the library's single document (`openPlan`, `toYaml`) still
  * carries both inline, since it has no folder, so the loader keeps reading them, and the upgrade's save moves a plan
  * file's out to `.attraverso/` as any save does.
+ *
+ * Exported for `upgradeShapes.test.ts`, which converts a plan holding every key listed here and checks nothing is
+ * left to refuse: a key refused but not converted would make the upgrade fail on exactly the files it is for.
  */
-const OLD_PROJECT_KEYS = ["notes", "sessions", "context", "context_references"];
-const OLD_ITEM_KEYS = ["notes", "priority"];
+export const OLD_PROJECT_KEYS = ["notes", "sessions", "context", "context_references"];
+export const OLD_ITEM_KEYS = ["notes", "priority"];
 
 /** Why this code won't load a raw plan file, or null when it will: a newer format, a 0.x shape still in it, or no
  *  format number at all. */

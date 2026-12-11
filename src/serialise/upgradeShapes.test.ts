@@ -9,7 +9,7 @@ import { freshDb } from "../db/testing";
 import { createItem } from "../domain/items";
 import { createProject } from "../domain/projects";
 import { CONTEXT_AREA, PROTOCOL_TITLE } from "./contextItems";
-import { exportStore, importStore, readStore, stringifyStore } from "./plan";
+import { exportStore, formatProblem, importStore, OLD_ITEM_KEYS, OLD_PROJECT_KEYS, readStore, stringifyStore } from "./plan";
 import { upgradeShapes } from "./upgradeShapes";
 
 const AT = "2026-11-30T12:00:00.000Z";
@@ -99,7 +99,28 @@ describe("upgradeShapes", () => {
     const { project } = upgraded(old);
     expect(project.comments?.map((c) => c.body)).toEqual(["new", "old"]);
     expect(project.items[0]?.comments?.map((c) => c.body)).toEqual(["on the item"]);
-    expect(JSON.stringify(out.plan)).not.toMatch(/"(notes|sessions|priority|context)"/);
+    expect(formatProblem(out.plan)).toBeNull();
+  });
+
+  it("converts every key the loader refuses, so the refusal and the upgrade cannot drift apart", () => {
+    // A value of each listed key's 0.x shape; a key added to the refusal with no sample here fails the lookup.
+    const samples: Record<string, unknown> = {
+      notes: [comment("old")],
+      sessions: [{ summary: "built the schema" }],
+      context: { Goal: "Durable memory." },
+      context_references: {},
+      priority: 3,
+    };
+    const sample = (key: string): unknown => {
+      expect(samples, `no 0.x sample for \`${key}\``).toHaveProperty(key);
+      return samples[key];
+    };
+    const project = oldProject({
+      ...Object.fromEntries(OLD_PROJECT_KEYS.map((key) => [key, sample(key)])),
+      items: [item("MCP-1", Object.fromEntries(OLD_ITEM_KEYS.map((key) => [key, sample(key)])))],
+    });
+    expect(formatProblem({ projects: [project] })).not.toBeNull();
+    expect(formatProblem(upgradeShapes({ projects: [project] }, {}).plan)).toBeNull();
   });
 
   it("leaves a project with nothing old as it was", () => {

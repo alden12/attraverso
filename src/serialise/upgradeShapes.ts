@@ -1,7 +1,7 @@
 /**
  * The 0.x shapes a plan file can hold, converted to the current ones (`DIST-17`): `npx attraverso upgrade`'s alone.
- * The loader reads none of them and refuses a file that still has any (`formatProblem`), so this is the one place
- * they are known about.
+ * The loader reads none of them and refuses a file that still has any (`formatProblem`, whose `OLD_PROJECT_KEYS` and
+ * `OLD_ITEM_KEYS` list them), so this is the one place they are converted; the test holds the two lists together.
  *
  * **On the raw file, before the schema sees it**, so the schema describes only the current shape. Each conversion
  * is what the loader used to do on every load through 0.x:

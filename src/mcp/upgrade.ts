@@ -18,11 +18,12 @@ import { existsSync, readdirSync, readFileSync, renameSync, statSync } from "nod
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { createInMemoryDb } from "../db/memory";
 import { findStoresDown } from "../serialise/discover";
-import { formatProblem, importStore, mergeLayout, mergeReferences, parseLayout, PLAN_FORMAT, readReferences, readStore, type Store } from "../serialise/plan";
-import { dataDirFor, isLegacyStore, layoutPathFor, LEGACY_STORE_SUFFIX, referencesPathFor, STORE_FILE } from "../serialise/paths";
-import { saveStore, storePathsOnDisk } from "../serialise/store";
+import { formatProblem, importStore, PLAN_FORMAT, PlanFormatError, readStore, type Store } from "../serialise/plan";
+import { dataDirFor, isLegacyStore, LEGACY_STORE_SUFFIX, referencesPathFor, STORE_FILE } from "../serialise/paths";
+import { saveStore, storePathsOnDisk, withSides } from "../serialise/store";
 import { upgradeShapes } from "../serialise/upgradeShapes";
-import { parse } from "yaml";
+import { parse, stringify } from "yaml";
+import { ZodError } from "zod";
 
 /** What happened to one plan file. */
 export type Upgraded =
@@ -42,15 +43,34 @@ function renameTarget(path: string): { to: string } | { reason: string } {
   return { to };
 }
 
-/** A side file's parsed YAML, or `{}` when there is none. */
-const readSide = (path: string): unknown => (existsSync(path) ? (parse(readFileSync(path, "utf8")) ?? {}) : {});
+/** The old references file's parsed YAML, or `{}` when there is none, a failure naming the file as the loader's do. */
+function readOldReferences(path: string): unknown {
+  if (!existsSync(path)) return {};
+  try {
+    return parse(readFileSync(path, "utf8")) ?? {};
+  } catch (cause) {
+    throw new Error(`${path} is not a references file: ${cause instanceof Error ? cause.message : String(cause)}`);
+  }
+}
 
 /** A 0.x plan in the current shape, its side files laid over it as the loader lays them. Throws when it won't load. */
-function readPlan(path: string, raw: unknown): Store {
-  const { plan, references } = upgradeShapes(raw, readSide(referencesPathFor(path)));
-  const store = mergeReferences(readStore(plan, { source: path }).store, readReferences(references));
-  const layouts = existsSync(layoutPathFor(path)) ? parseLayout(readFileSync(layoutPathFor(path), "utf8")) : {};
-  return mergeLayout(store, layouts);
+async function readPlan(path: string, raw: unknown): Promise<Store> {
+  // Before converting: a newer plan may have moved a field the old shapes require, and should be told to update
+  // attraverso rather than shown the schema error that would make.
+  const newer = formatProblem(raw);
+  if (newer?.newer === true) throw new PlanFormatError(newer.problem, path);
+  const referencesPath = referencesPathFor(path);
+  let converted;
+  try {
+    converted = upgradeShapes(raw, readOldReferences(referencesPath));
+  } catch (cause) {
+    // Its zod error says which key; only the plan or its references file can be the one at fault, so name both.
+    if (cause instanceof ZodError) throw new Error(`${path} or ${referencesPath} is not shaped like a 0.x plan: ${cause.message}`);
+    throw cause;
+  }
+  const { plan, references } = converted;
+  // The converted references go through the loader's side-file reading, as text, for its schema and its errors.
+  return withSides(path, readStore(plan, { source: path }).store, { references: stringify(references) });
 }
 
 /** Upgrade one plan file in place. */
@@ -63,7 +83,7 @@ export async function upgradePlan(path: string): Promise<Upgraded> {
   // Read before anything moves, so a file that won't parse (or is a newer format) is reported with nothing renamed.
   let store;
   try {
-    store = readPlan(path, raw);
+    store = await readPlan(path, raw);
   } catch (error) {
     return { path, outcome: "skipped", reason: error instanceof Error ? error.message : String(error) };
   }
