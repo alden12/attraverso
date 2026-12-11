@@ -257,32 +257,48 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     expect(memoryOf(ticked, { nested, previous: memory })).toEqual(memory);
   });
 
-  it("rings the nested plans round the plan, in key order from the right, touching neither it nor each other (VIEW-63.2.1)", () => {
-    const keys = ["zeta", "alpha", "mid", "beta", "omega"];
-    const ring = buildGraph([...shown, item("DATA-1"), item("VIEW-1")], ["MCP", "DATA", "VIEW"], {}, "area", {
+  // The plan's own boxes and the satellites round it, as drawn.
+  type Rect = { x: number; y: number; width: number; height: number };
+  const rect = (node: RoadmapNode): Rect => ({ x: node.position.x, y: node.position.y, width: Number(node.style!.width), height: Number(node.style!.height) });
+  const apart = (a: Rect, b: Rect) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+  const centreOf = (box: Rect) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  const satellitesRound = (keys: string[]) => {
+    const drawn = buildGraph([...shown, item("DATA-1"), item("VIEW-1")], ["MCP", "DATA", "VIEW"], {}, "area", {
       nested: keys.map((key) => ({ ...sub, key, name: key })),
     });
-    const rect = (node: RoadmapNode) => ({ x: node.position.x, y: node.position.y, width: Number(node.style!.width), height: Number(node.style!.height) });
-    const boxes = ring.filter((node) => node.type === "area" && node.parentId === undefined);
+    const boxes = drawn.filter((node) => node.type === "area" && node.parentId === undefined);
     const own = boxes.filter((node) => node.data.nested === undefined).map(rect);
-    const root = {
-      x: Math.min(...own.map((box) => box.x)),
-      y: Math.min(...own.map((box) => box.y)),
-      right: Math.max(...own.map((box) => box.x + box.width)),
-      bottom: Math.max(...own.map((box) => box.y + box.height)),
-    };
     const satellites = boxes.filter((node) => node.data.nested !== undefined);
-    // Each clear of the root's whole bounds, and of every other satellite.
-    const apart = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
-      a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
-    const rootRect = { x: root.x, y: root.y, width: root.right - root.x, height: root.bottom - root.y };
-    satellites.forEach((one, index) => {
-      expect(apart(rect(one), rootRect)).toBe(true);
-      satellites.slice(index + 1).forEach((other) => expect(apart(rect(one), rect(other))).toBe(true));
+    return { own, satellites, rects: satellites.map(rect) };
+  };
+  const touchesNothing = ({ own, rects }: { own: Rect[]; rects: Rect[] }) =>
+    rects.forEach((one, index) => {
+      own.forEach((box) => expect(apart(one, box)).toBe(true));
+      rects.slice(index + 1).forEach((other) => expect(apart(one, other)).toBe(true));
     });
-    // In key order, the first straight out to the right of the root.
-    expect(satellites.map((node) => node.data.area)).toEqual([...keys].sort());
-    expect(rect(satellites[0]!).x).toBeGreaterThan(root.right);
+
+  it("spirals the nested plans from below the plan, anticlockwise, in key order, touching neither it nor each other (VIEW-63.2.1)", () => {
+    const keys = ["zeta", "alpha", "mid", "beta"];
+    const round = satellitesRound(keys);
+    touchesNothing(round);
+    expect(round.satellites.map((node) => node.data.area)).toEqual([...keys].sort());
+    const bottom = Math.max(...round.own.map((box) => box.y + box.height));
+    const middle = (Math.min(...round.own.map((box) => box.x)) + Math.max(...round.own.map((box) => box.x + box.width))) / 2;
+    // The first straight below, centred under the plan; the next round to its right, anticlockwise on screen.
+    const [first, second] = round.rects.map(centreOf);
+    expect(round.rects[0]!.y).toBeGreaterThanOrEqual(bottom);
+    expect(Math.abs(first!.x - middle)).toBeLessThan(2);
+    expect(second!.x).toBeGreaterThan(first!.x);
+  });
+
+  it("starts a layer further out once a full turn has no room, still touching nothing (VIEW-63.2.1)", () => {
+    const keys = Array.from({ length: 16 }, (_, index) => `p${String(index).padStart(2, "0")}`);
+    const round = satellitesRound(keys);
+    touchesNothing(round);
+    // Sixteen boxes the size of the plan don't fit round it once: the last is further out than the first.
+    const plan = round.own.reduce((all, box) => ({ x: Math.min(all.x, box.x), y: Math.min(all.y, box.y) }), { x: Infinity, y: Infinity });
+    const away = (box: Rect) => Math.hypot(centreOf(box).x - plan.x, centreOf(box).y - plan.y);
+    expect(away(round.rects.at(-1)!)).toBeGreaterThan(away(round.rects[0]!));
   });
 
   it("joins the nested plan's links to the real cards on both sides, and drops one to a project not loaded", () => {

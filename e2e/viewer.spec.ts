@@ -784,14 +784,12 @@ test.describe("a nested plan on its parent's graph", () => {
     await expect(page.locator('[data-nested="true"]')).toHaveCount(1);
     await page.waitForTimeout(800);
 
-    // No root area moved, and the satellite is clear of all of them.
+    // No root area moved, and the satellite is clear of every one of them.
     expect(await placed()).toEqual(untickedPlaces);
     const satellite = await canvasBox("area:elsewhere:sub");
-    const right = Math.max(...untickedPlaces.map((box) => box.x + box.width));
-    const bottom = Math.max(...untickedPlaces.map((box) => box.y + box.height));
-    const left = Math.min(...untickedPlaces.map((box) => box.x));
-    const top = Math.min(...untickedPlaces.map((box) => box.y));
-    expect(satellite.x >= right || satellite.x + satellite.width <= left || satellite.y >= bottom || satellite.y + satellite.height <= top).toBe(true);
+    for (const box of untickedPlaces) {
+      expect(satellite.x >= box.x + box.width || satellite.x + satellite.width <= box.x || satellite.y >= box.y + box.height || satellite.y + satellite.height <= box.y).toBe(true);
+    }
 
     // Nothing of it saved: whatever is written after the tick is the layout from before it, the placeholder box for
     // MCP-1's link (`area:elsewhere:sub` before the tick) kept where it was. Compared as sorted entries, since the

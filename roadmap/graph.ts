@@ -844,61 +844,131 @@ function nestedBox(plan: NestedPlan, colourMode: ColourMode): BuiltArea {
   return { area: foreignArea(plan.key), foreign: plan.key, nestedName: plan.name, inner: { nodes, box: size }, size };
 }
 
-/** The box around every placed box, or a point at the origin when there are none. */
-function boundsOf(boxes: { id: string }[], placements: Map<string, Placement>): { left: number; top: number; right: number; bottom: number } {
-  const placed = boxes.flatMap((box) => {
+interface Point {
+  x: number;
+  y: number;
+}
+const cornersOfBox = (box: Placement): Point[] => [
+  { x: box.x, y: box.y },
+  { x: box.x + box.width, y: box.y },
+  { x: box.x + box.width, y: box.y + box.height },
+  { x: box.x, y: box.y + box.height },
+];
+
+/** The corners of every placed box, which the plan's hull is drawn round. */
+function cornersOf(boxes: { id: string }[], placements: Map<string, Placement>): Point[] {
+  return boxes.flatMap((box) => {
     const at = placements.get(box.id);
-    return at === undefined ? [] : [at];
+    return at === undefined ? [] : cornersOfBox(at);
   });
-  if (placed.length === 0) return { left: 0, top: 0, right: 0, bottom: 0 };
-  return {
-    left: Math.min(...placed.map((at) => at.x)),
-    top: Math.min(...placed.map((at) => at.y)),
-    right: Math.max(...placed.map((at) => at.x + at.width)),
-    bottom: Math.max(...placed.map((at) => at.y + at.height)),
-  };
 }
 
-/** How far the ring grows each time something on it still touches, and how many times before it settles anyway. */
-const RING_STEP = 0.05;
-const RING_TRIES = 200;
+/** The convex hull of some points (Andrew's monotone chain): the tightest convex shape holding them all. */
+function hullOf(points: Point[]): Point[] {
+  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+  if (sorted.length < 3) return sorted;
+  const turn = (o: Point, a: Point, b: Point) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const chain = (list: Point[]): Point[] => {
+    const out: Point[] = [];
+    for (const point of list) {
+      while (out.length >= 2 && turn(out[out.length - 2]!, out[out.length - 1]!, point) <= 0) out.pop();
+      out.push(point);
+    }
+    return out.slice(0, -1);
+  };
+  return [...chain(sorted), ...chain([...sorted].reverse())];
+}
+
+/** Whether a box comes within `gap` of a convex shape: the box grown by the gap, tested against the shape on the
+ *  separating axes (the box's two and each of the shape's edge normals). Merely touching counts as clear. */
+function intrudes(box: Placement, hull: Point[], gap: Gap): boolean {
+  if (hull.length === 0) return false;
+  const grown = cornersOfBox({ x: box.x - gap.x, y: box.y - gap.y, width: box.width + 2 * gap.x, height: box.height + 2 * gap.y });
+  const normals = hull.map((point, index) => {
+    const next = hull[(index + 1) % hull.length]!;
+    return { x: next.y - point.y, y: point.x - next.x };
+  });
+  return [{ x: 1, y: 0 }, { x: 0, y: 1 }, ...normals]
+    .filter((axis) => axis.x !== 0 || axis.y !== 0)
+    .every((axis) => {
+      const along = (points: Point[]) => points.map((point) => point.x * axis.x + point.y * axis.y);
+      const [a, b] = [along(grown), along(hull)];
+      return Math.min(...a) < Math.max(...b) && Math.min(...b) < Math.max(...a);
+    });
+}
+
+/** Where the spiral starts, straight below the plan (y grows downward), and how far it turns per try. */
+const SPIRAL_START = Math.PI / 2;
+const SPIRAL_STEP = Math.PI / 180;
 
 /**
  * Where nested plans' boxes go (`VIEW-63.2.1`): satellites around the plan shown, never packed among its areas, so
  * ticking one never moves a root area and nothing about it is remembered. Their places are derived from the root's
- * bounds every time, so a box goes wherever the root's edge has moved to.
+ * areas every time, so a box goes wherever the root's edge has moved to.
  *
- * **A ring, as an ellipse** rather than a circle, since a plan is usually wide and flat and a circle around its corners
- * would leave a wide empty band above and below. The ellipse passes through the root's corners (semi-axes √2 times its
- * half-extents, the smallest of its shape that holds the whole root) plus `AREA_GAP`, and each box sits just outside
- * it, pushed out by its own half-extent along its direction. The boxes are evenly spaced round it from the right, in
- * the order given (by project key, so the ring reads the same on every load).
+ * **As close as they can be without entering the plan's convex hull** (Alden, 2026-12-11): each box is slid out from
+ * the hull's centre along its direction until it is `AREA_GAP` clear of the hull, so it hugs a flat edge and sits
+ * further out off a corner, following the plan's shape rather than a fixed curve.
  *
- * **Nothing overlaps, by checking rather than by proof:** a large box at an angle can still reach back over the root,
- * and neighbours can meet on a small ring, so while any box is within `AREA_GAP` of the root or of another, the whole
- * ring grows a little and is tried again (a bounded loop; past it the last try is used).
+ * **A spiral from the bottom, anticlockwise.** The first box goes straight below the plan; each next one starts at
+ * the angle the last one took and turns anticlockwise on screen (below, then right, above, left) a degree at a time
+ * until it is clear of the boxes already round this layer. When a full turn finds no room, it would meet the first
+ * from the other side, so the layer is closed: the hull becomes the plan's and that whole layer's, and the next box
+ * starts again from the bottom, one layer out. Boxes go in the order given (by project key, so it reads the same on
+ * every load). Bounded: each box tries at most one turn per layer, and an empty layer always takes the first try.
  */
-export function satellitePlaces(root: { left: number; top: number; right: number; bottom: number }, boxes: { area: string; size: Size }[]): Map<string, Placement> {
-  const centre = { x: (root.left + root.right) / 2, y: (root.top + root.bottom) / 2 };
-  const radius = { x: ((root.right - root.left) / 2) * Math.SQRT2 + AREA_GAP.x, y: ((root.bottom - root.top) / 2) * Math.SQRT2 + AREA_GAP.y };
-  const ringAt = (grow: number): Placement[] =>
-    boxes.map(({ size }, index) => {
-      const angle = (2 * Math.PI * index) / boxes.length;
-      const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-      const x = centre.x + grow * radius.x * cos + (cos * size.width) / 2 - size.width / 2;
-      const y = centre.y + grow * radius.y * sin + (sin * size.height) / 2 - size.height / 2;
-      return { x: Math.round(x), y: Math.round(y), ...size };
-    });
+export function satellitePlaces(rootCorners: Point[], boxes: { area: string; size: Size }[]): Map<string, Placement> {
   const near = (a: Placement, b: Placement): boolean =>
     a.x < b.x + b.width + AREA_GAP.x && b.x < a.x + a.width + AREA_GAP.x && a.y < b.y + b.height + AREA_GAP.y && b.y < a.y + a.height + AREA_GAP.y;
-  const rootBox: Placement = { x: root.left, y: root.top, width: root.right - root.left, height: root.bottom - root.top };
-  let ring = ringAt(1);
-  for (let tries = 1; tries <= RING_TRIES; tries++) {
-    const touching = ring.some((box, index) => near(box, rootBox) || ring.slice(index + 1).some((other) => near(box, other)));
-    if (!touching) break;
-    ring = ringAt(1 + tries * RING_STEP);
+  let hull = hullOf(rootCorners);
+  // A point inside the hull to slide out from: its bounds' centre, which a convex shape always holds.
+  const centreOf = (points: Point[]): Point =>
+    points.length === 0
+      ? { x: 0, y: 0 }
+      : { x: (Math.min(...points.map((p) => p.x)) + Math.max(...points.map((p) => p.x))) / 2, y: (Math.min(...points.map((p) => p.y)) + Math.max(...points.map((p) => p.y))) / 2 };
+  let centre = centreOf(hull);
+  // Slid out along the angle until clear of the hull: doubled until clear, then halved back to the nearest clear
+  // distance. A ray from inside a convex shape leaves it once, so clear stays clear further out.
+  const outward = (size: Size, angle: number): Placement => {
+    const at = (distance: number): Placement => ({
+      x: Math.round(centre.x + distance * Math.cos(angle) - size.width / 2),
+      y: Math.round(centre.y + distance * Math.sin(angle) - size.height / 2),
+      ...size,
+    });
+    let [inside, clear] = [0, 1];
+    while (intrudes(at(clear), hull, AREA_GAP)) [inside, clear] = [clear, clear * 2];
+    while (clear - inside > 1) {
+      const middle = (inside + clear) / 2;
+      if (intrudes(at(middle), hull, AREA_GAP)) inside = middle;
+      else clear = middle;
+    }
+    return at(clear);
+  };
+
+  const places = new Map<string, Placement>();
+  let layer: Placement[] = [];
+  let angle = SPIRAL_START;
+  for (const { area, size } of boxes) {
+    let spot: Placement | undefined;
+    while (spot === undefined) {
+      for (; SPIRAL_START - angle < 2 * Math.PI; angle -= SPIRAL_STEP) {
+        const candidate = outward(size, angle);
+        if (!layer.some((other) => near(candidate, other))) {
+          spot = candidate;
+          break;
+        }
+      }
+      if (spot !== undefined) break;
+      // No room left on this layer: close it, and start the next one out from the bottom.
+      hull = hullOf([...hull, ...layer.flatMap(cornersOfBox)]);
+      centre = centreOf(hull);
+      layer = [];
+      angle = SPIRAL_START;
+    }
+    layer.push(spot);
+    places.set(area, spot);
   }
-  return new Map(boxes.map(({ area }, index) => [area, ring[index]!]));
+  return places;
 }
 
 /**
@@ -1190,9 +1260,12 @@ export function buildGraph(
     "best-fit",
     order,
   );
-  const satellites = [...nested].sort((a, b) => a.key.localeCompare(b.key)).map((plan) => nestedBox(plan, colourMode));
-  for (const [area, position] of satellitePlaces(boundsOf(areaBoxes, placements), satellites)) placements.set(area, position);
   const drawnAreas = packedAreas.filter((entry) => entry.foreign === undefined || !nestedKeys.has(entry.foreign));
+  // The satellites go round what is drawn: a held, undrawn placeholder box would stretch the hull out to an empty
+  // corner (it can sit anywhere on the plan's edge), and one landing over that gap covers nothing.
+  const drawnBoxes = drawnAreas.map((entry) => ({ id: entry.area }));
+  const satellites = [...nested].sort((a, b) => a.key.localeCompare(b.key)).map((plan) => nestedBox(plan, colourMode));
+  for (const [area, position] of satellitePlaces(cornersOf(drawnBoxes, placements), satellites)) placements.set(area, position);
   const ordered = [...drawnAreas, ...satellites];
 
   const nodes: RoadmapNode[] = ordered.flatMap((entry) => {
