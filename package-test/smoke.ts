@@ -47,7 +47,7 @@ export async function scenario() {
   const world = await plan.project("world");
   const item = await world.createItem({ area: "NPC", title: "The ferryman", body: "Takes coins." });
   await world.addComment(item.ref, "Met at the river.");
-  await world.setSection("Story so far", "It began at the river.");
+  await world.createItem({ area: "ABOUT", title: "Story so far", body: "It began at the river.", status: "context" });
   const hits = (await world.search("ferryman")).hits.map((h) => h.ref);
   await plan.close();
 
@@ -168,7 +168,7 @@ async function main(): Promise<void> {
  */
 async function viewerCommand(project: string): Promise<void> {
   const plan = join(project, "attraverso.yaml");
-  await copyFile(join(coreRoot, "e2e", "fixture", "demo.apm.yaml"), plan);
+  await copyFile(join(coreRoot, "e2e", "fixture", "demo.yaml"), plan);
   const child = spawn("node", [join(project, "node_modules", "attraverso", "server.js"), "viewer", "--store", plan], { cwd: project });
   try {
     const url = await new Promise<string>((resolve, reject) => {

@@ -62,7 +62,7 @@ yarn build:standalone
 # loads a fresh store and exits. Anything on stdout would corrupt the protocol stream for every user.
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-node standalone/server.js --store "$scratch/smoke.apm.yaml" </dev/null >"$scratch/stdout" 2>"$scratch/stderr" ||
+node standalone/server.js --store "$scratch/attraverso.yaml" </dev/null >"$scratch/stdout" 2>"$scratch/stderr" ||
   { cat "$scratch/stderr" >&2; fail "the built server did not start"; }
 grep -q "ready on stdio" "$scratch/stderr" || { cat "$scratch/stderr" >&2; fail "the built server never said it was ready"; }
 [ ! -s "$scratch/stdout" ] || { head -5 "$scratch/stdout" >&2; fail "the built server wrote to stdout"; }
