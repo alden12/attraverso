@@ -1011,6 +1011,17 @@ a.toolbtn {
 .react-flow__node-overview {
   pointer-events: none !important;
 }
+/* The border round the plan shown while a nested plan is ticked (FrameNode in graph.ts): an edge and nothing else,
+   so it never takes a click and a drag on it pans the map. */
+.react-flow__node-frame {
+  pointer-events: none !important;
+}
+.plan-frame {
+  width: 100%;
+  height: 100%;
+  border: 1.5px dashed color-mix(in srgb, var(--muted) 45%, var(--line));
+  border-radius: 18px;
+}
 .area-overview {
   position: relative;
   width: 100%;

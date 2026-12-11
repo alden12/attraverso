@@ -30,6 +30,7 @@ import { ItemNodeView } from "./ItemNode";
 import { AreaGroupNode, AreaOverviewNode } from "./AreaGroupNode";
 import { TicketGroupNode } from "./TicketGroupNode";
 import { GhostNodeView } from "./GhostNode";
+import { PlanFrameView } from "./PlanFrame";
 import { loadMemory, saveMemory, loadSizes, saveSizes, clearLayout, type BoxSize } from "./positions";
 import { StatusPicker } from "./StatusPicker";
 import type { RoadmapItem } from "../scripts/tickets";
@@ -48,7 +49,7 @@ import { PanFromEdges } from "./PanFromEdges";
 import { picturesOf, sizeOf } from "./picture";
 import { Board } from "./Board";
 
-const nodeTypes = { item: ItemNodeView, area: AreaGroupNode, ticket: TicketGroupNode, ghost: GhostNodeView, overview: AreaOverviewNode };
+const nodeTypes = { item: ItemNodeView, area: AreaGroupNode, ticket: TicketGroupNode, ghost: GhostNodeView, overview: AreaOverviewNode, frame: PlanFrameView };
 const STATUS_KEYS = Object.keys(STATUSES) as Status[];
 const COLOUR_MODES: ColourMode[] = ["status", "area"];
 const GRID = 20; // drag/resize snap grid, aligned to the background dots
@@ -1667,7 +1668,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                   pannable
                   zoomable
                   // An overview sits exactly over its area, so drawing it too would only paint the same box twice.
-                  nodeColor={(node) => (node.type === "overview" ? "transparent" : ((node.data as { colour?: string }).colour ?? "#2b3644"))}
+                  nodeColor={(node) => (node.type === "overview" || node.type === "frame" ? "transparent" : ((node.data as { colour?: string }).colour ?? "#2b3644"))}
                   nodeStrokeColor="#0b0f14"
                   nodeBorderRadius={4}
                   maskColor="rgba(11,15,20,0.6)"

@@ -81,6 +81,13 @@ export type GhostNode = Node<GhostNodeData, "ghost">;
 export type OverviewNode = Node<AreaNodeData, "overview">;
 
 /**
+ * A border round the plan shown, drawn only while a nested plan is ticked (Alden, 2026-12-11): the satellites are
+ * packed round the plan and never into its free space, which read as odd until the plan had an edge of its own to
+ * stay outside. Behind everything, and never selected, dragged, clicked or remembered.
+ */
+export type FrameNode = Node<Record<string, never>, "frame">;
+
+/**
  * The node-id namespaces. A bare ref is one of this plan's cards; the rest are prefixed, so no id of one kind can
  * collide with another's: an area's frame (`area:KEY`), its zoomed-out overview (`overview:KEY`), and anything from
  * another project (`elsewhere:key:REF`: a placeholder card, or since `VIEW-63.2` a nested plan's own nodes, its box
@@ -90,6 +97,8 @@ export type OverviewNode = Node<AreaNodeData, "overview">;
 const AREA = "area:";
 const OVERVIEW = "overview:";
 const ELSEWHERE = "elsewhere:";
+/** The border round the plan shown, the one node of its kind. */
+export const PLAN_FRAME_ID = "frame:plan";
 /** An area's frame, by area key (a foreign box's key being `elsewhere:key`). */
 export const areaIdFor = (area: string): string => `${AREA}${area}`;
 export const isAreaId = (id: string): boolean => id.startsWith(AREA);
@@ -98,7 +107,7 @@ export const areaOfId = (id: string): string => id.slice(AREA.length);
 export const overviewIdFor = (area: string): string => `${OVERVIEW}${area}`;
 /** Whether a node is another project's: a placeholder, or a nested plan's own node. */
 export const isElsewhere = (id: string): boolean => id.startsWith(ELSEWHERE);
-export type RoadmapNode = AreaNode | TicketNode | ItemNode | GhostNode | OverviewNode;
+export type RoadmapNode = AreaNode | TicketNode | ItemNode | GhostNode | OverviewNode | FrameNode;
 
 /** A line's muted resting grey, and the brighter grey it lights to when it has no hue of its own. Named because App
  *  tells a resting line apart by its stroke when it lights the hovered or clicked one. */
@@ -261,7 +270,9 @@ const AREA_PAD_TOP = 52;
 /** The title bar above a container's children: an area frame's (`area:KEY`) or a parent item's box. */
 const padTopOf = (containerId: string | undefined): number => (containerId !== undefined && isAreaId(containerId) ? AREA_PAD_TOP : PAD_TOP);
 const PAD_BOTTOM = 20;
-const AREA_GAP: Gap = { x: 68, y: 68 }; // between area boxes - a wide gutter so cross-area links have room to run
+const AREA_GAP: Gap = { x: 68, y: 68 };
+/** How far the plan's border (`FrameNode`) sits outside its areas: about half the gutter, so it reads as round them. */
+const FRAME_PAD = 28; // between area boxes - a wide gutter so cross-area links have room to run
 // The width slack the area boxes are packed to, and the satellites round them (`VIEW-63.2.1`) to match. Skyline
 // packing backfills the gaps shelf packing left, so it needs far less than shelf packing did: ~1.6 lands the densest,
 // roughly-landscape block (empirically ~88% filled).
@@ -1184,6 +1195,10 @@ export function buildGraph(
   // The satellites go round what is drawn: a held, undrawn placeholder box would stretch the plan's block out to an
   // empty corner (it can sit anywhere on the plan's edge), and one landing over that gap covers nothing.
   const drawnBoxes = drawnAreas.flatMap((entry) => placements.get(entry.area) ?? []);
+  // With a nested plan ticked, the plan gets a border (`FrameNode`) a little outside its areas, and the satellites
+  // are packed round the border rather than the areas, so the usual gap is kept between it and them.
+  const bounds = boundsOf(drawnBoxes);
+  const frame = { x: bounds.x - FRAME_PAD, y: bounds.y - FRAME_PAD, width: bounds.width + FRAME_PAD * 2, height: bounds.height + FRAME_PAD * 2 };
   const satellites = [...nested].sort((a, b) => a.key.localeCompare(b.key)).map((plan) => nestedBox(plan, colourMode));
   // Where each held placeholder box was packed, handed to `memoryOf` on the satellite drawn for its plan (or for the
   // plan that plan is nested in), since no node of its own carries it. Read off before the satellites are placed: a
@@ -1198,7 +1213,7 @@ export function buildGraph(
       return [foreignArea(plan.key), Object.fromEntries(boxes)] as const;
     }),
   );
-  for (const [area, position] of satellitePlaces(boundsOf(drawnBoxes), satellites)) placements.set(area, position);
+  for (const [area, position] of satellitePlaces(frame, satellites)) placements.set(area, position);
   const ordered = [...drawnAreas, ...satellites];
 
   const nodes: RoadmapNode[] = ordered.flatMap((entry) => {
@@ -1292,7 +1307,19 @@ export function buildGraph(
     return [areaBox, ...entry.inner.nodes, overview];
   });
 
-  return nodes;
+  if (satellites.length === 0 || drawnBoxes.length === 0) return nodes;
+  const planFrame: FrameNode = {
+    id: PLAN_FRAME_ID,
+    type: "frame",
+    position: { x: frame.x, y: frame.y },
+    data: {},
+    style: { width: frame.width, height: frame.height },
+    selectable: false,
+    draggable: false,
+    focusable: false,
+    zIndex: -1,
+  };
+  return [planFrame, ...nodes];
 }
 
 /**
@@ -1306,11 +1333,12 @@ export function buildGraph(
  */
 export function memoryOf(nodes: RoadmapNode[]): LayoutMemory {
   const memory: LayoutMemory = {};
-  // Not placeholders, which are a fixed list, nor overviews, which sit wherever their area does.
+  // Not placeholders, which are a fixed list, nor overviews, which sit wherever their area does, nor the plan's border,
+  // drawn round its areas each time.
   // Nor a nested plan's cards (`VIEW-63.2`), whose layout is their own plan's, nor its box, a satellite placed around
   // this plan every time (`VIEW-63.2.1`): ticking one is a view choice kept in this browser, never the committed layout.
   for (const node of nodes) {
-    if (node.type === "ghost" || node.type === "overview" || isElsewhere(node.id)) continue;
+    if (node.type === "ghost" || node.type === "overview" || node.type === "frame" || isElsewhere(node.id)) continue;
     if (node.type === "area" && node.data.nested !== undefined) {
       for (const [id, at] of Object.entries(node.data.held ?? {})) memory[id] = remembered(undefined, at);
       continue;

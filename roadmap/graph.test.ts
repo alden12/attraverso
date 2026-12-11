@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoadmapItem } from "../scripts/tickets";
-import { areaColours, boundsOf, buildEdges, buildGraph, endOnBoxes, filteredOut, memoryOf, nestedEdges, titleLines, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
+import { areaColours, boundsOf, buildEdges, buildGraph, endOnBoxes, filteredOut, memoryOf, nestedEdges, PLAN_FRAME_ID, titleLines, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 
 const item = (id: string, deps: string[] = []): RoadmapItem => {
   const parent = id.includes(".") ? id.slice(0, id.lastIndexOf(".")) : null;
@@ -299,7 +299,8 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     const boxes = drawn.filter((node) => node.type === "area" && node.parentId === undefined);
     const own = boxes.filter((node) => node.data.nested === undefined).map(rect);
     const satellites = boxes.filter((node) => node.data.nested !== undefined);
-    return { own, satellites, rects: satellites.map(rect) };
+    const frame = drawn.find((node) => node.id === PLAN_FRAME_ID);
+    return { own, satellites, rects: satellites.map(rect), frame: frame === undefined ? undefined : rect(frame) };
   };
   const touchesNothing = ({ own, rects }: { own: Rect[]; rects: Rect[] }) =>
     rects.forEach((one, index) => {
@@ -311,12 +312,26 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     const keys = Array.from({ length: 16 }, (_, index) => `p${String(index).padStart(2, "0")}`);
     const round = satellitesRound(keys);
     touchesNothing(round);
-    // Never above the plan or left of it: the plan is pinned top left and the rest packed round it.
-    const { x: left, y: top } = boundsOf(round.own);
+    // Never above the plan or left of it: the plan (its border) is pinned top left and the rest packed round it.
+    const { x: left, y: top } = round.frame!;
     round.rects.forEach((box) => {
       expect(box.x).toBeGreaterThanOrEqual(left);
       expect(box.y).toBeGreaterThanOrEqual(top);
     });
+  });
+
+  it("draws a border round the plan's own areas while a plan is ticked, with every satellite outside it, and none without", () => {
+    const round = satellitesRound(["p0", "p1", "p2"]);
+    const frame = round.frame!;
+    round.own.forEach((box) => {
+      expect(box.x).toBeGreaterThan(frame.x);
+      expect(box.y).toBeGreaterThan(frame.y);
+      expect(box.x + box.width).toBeLessThan(frame.x + frame.width);
+      expect(box.y + box.height).toBeLessThan(frame.y + frame.height);
+    });
+    round.rects.forEach((box) => expect(apart(box, frame)).toBe(true));
+    expect(memoryOf(buildGraph(shown, ["MCP"], {}, "area", { nested: [sub] }))).not.toHaveProperty([PLAN_FRAME_ID]);
+    expect(satellitesRound([]).frame).toBeUndefined();
   });
 
   it("keeps a plan with satellites roughly landscape, as the packer keeps the map (VIEW-63.2.1)", () => {

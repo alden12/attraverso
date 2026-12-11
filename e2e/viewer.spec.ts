@@ -929,6 +929,12 @@ test.describe("a nested plan on its parent's graph", () => {
     for (const box of untickedPlaces) {
       expect(satellite.x >= box.x + box.width || satellite.x + satellite.width <= box.x || satellite.y >= box.y + box.height || satellite.y + satellite.height <= box.y).toBe(true);
     }
+    // The root plan has a border round its areas while a plan is ticked, and the satellite is outside that too.
+    const frame = await canvasBox("frame:plan");
+    for (const box of untickedPlaces) {
+      expect(box.x > frame.x && box.y > frame.y && box.x + box.width < frame.x + frame.width && box.y + box.height < frame.y + frame.height).toBe(true);
+    }
+    expect(satellite.x >= frame.x + frame.width || satellite.y >= frame.y + frame.height).toBe(true);
 
     // Nothing of it saved: whatever is written after the tick is the layout from before it, the placeholder box for
     // MCP-1's link (`area:elsewhere:sub` before the tick) kept where it was. Compared as sorted entries, since the
@@ -945,6 +951,7 @@ test.describe("a nested plan on its parent's graph", () => {
     await page.waitForTimeout(800);
     expect(await placed()).toEqual(untickedPlaces);
     expect(await canvasBox("area:elsewhere:sub")).toEqual(placeholders);
+    await expect(page.locator('.react-flow__node[data-id="frame:plan"]')).toHaveCount(0);
     expect(saves.slice(savedBefore).every((layout) => sorted(layout) === sorted(before))).toBe(true);
   });
 });
