@@ -915,8 +915,9 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     [calendarEntries, calendarDates],
   );
 
-  // Another project's item switches project through the URL, which remounts with that item open.
-  const selectFromCalendar = (key: string, ref: string) => {
+  // An item in another project (a calendar entry, a `key:REF` dependency) switches project through the URL, which
+  // remounts with that item open.
+  const selectInProject = (key: string, ref: string) => {
     if (key === project?.key) setSelectedId(ref);
     else window.location.hash = `${encodeURIComponent(key)}/${encodeURIComponent(ref)}`;
   };
@@ -1614,7 +1615,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                   : { count: next.length, open: listPane === "next", toggle: () => (listPane === "next" ? setListShown(null) : openList("next")) }
               }
               selected={project && selectedId ? { project: project.key, ref: selectedId } : null}
-              onSelect={selectFromCalendar}
+              onSelect={selectInProject}
             />
           ) : (
               <ReactFlow
@@ -1836,15 +1837,24 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               <div className="detail__deps">
                 depends on:{" "}
                 {selected.deps.map((dep, index) => {
-                  // A dependency naming another project (`PROJ-11`) has nothing to select: the item may not
-                  // even be loaded. Shown as plain text rather than a button that would do nothing when
-                  // clicked - the ref itself is the answer to "where does this go".
+                  // A dependency naming another project (`key:REF`) opens that project on the item when this viewer
+                  // has it loaded, as a calendar entry from another project does (a push's work often lives in a
+                  // nested plan, PROJ-16). One that isn't loaded has nowhere to go, so it stays plain text rather
+                  // than a button that would do nothing - the ref itself is the answer to "where does this go".
                   const scope = splitScope(dep);
                   return (
                     <span key={dep}>
                       {index > 0 && ", "}
                       {scope === null ? (
                         <button className="detail__dep" onClick={() => setSelectedId(dep)}>
+                          {dep}
+                        </button>
+                      ) : loadedKeys.has(scope.project) ? (
+                        <button
+                          className="detail__dep"
+                          title={`Open ${scope.ref} in the ${scope.project} project`}
+                          onClick={() => selectInProject(scope.project, scope.ref)}
+                        >
                           {dep}
                         </button>
                       ) : (

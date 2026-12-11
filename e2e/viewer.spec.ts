@@ -149,6 +149,32 @@ test.describe("the served store", () => {
     await expect(page).toHaveURL(/#other\/OTH-1$/);
   });
 
+  test("a dependency in another project loaded here opens it on that item, and one in a project not loaded stays text", async ({ page }) => {
+    await page.route("**/api/store", (route) =>
+      route.fulfill({
+        json: {
+          path: "/tmp/two.yaml",
+          store: {
+            projects: [
+              { key: "apm", name: "AI PM", items: [{ ref: "MCP-1", area: "MCP", title: "the server", status: "to-do", deps: ["other:OTH-1", "gone:GONE-1"] }] },
+              { key: "other", name: "Other", items: [{ ref: "OTH-1", area: "OTH", title: "a thing elsewhere", status: "to-do" }] },
+            ],
+          },
+        },
+      }),
+    );
+    await page.goto("/#apm/MCP-1");
+    await page.reload();
+    const deps = page.locator(".detail__deps", { hasText: "depends on" });
+    // Not loaded here: plain text, with nothing to click.
+    await expect(deps.locator(".detail__dep--elsewhere", { hasText: "gone:GONE-1" })).toBeVisible();
+    await expect(deps.getByRole("button", { name: "gone:GONE-1" })).toHaveCount(0);
+    // Loaded: a link that switches project with the item open.
+    await deps.getByRole("button", { name: "other:OTH-1" }).click();
+    await expect(page).toHaveURL(/#other\/OTH-1$/);
+    await expect(page.locator(".detail .detail__id")).toHaveText("OTH-1");
+  });
+
   test("opens the detail pane with the ticket's own prose", async ({ page }) => {
     await page.locator(".item-node", { hasText: "DATA-1" }).first().click();
 
