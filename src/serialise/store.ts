@@ -505,6 +505,10 @@ async function stampOf(path: string): Promise<string | null> {
   }
 }
 
+/** The side files' names, spelled once: `withSides`' `given` is keyed by them, so a misspelt key is a type error
+ *  rather than a lookup that misses and quietly reads the file on disk instead. */
+export type SideName = "references" | "layout";
+
 /**
  * A file beside the plan in its data folder, holding one part of it so that part stays out of the plan's diffs:
  * the layout (`VIEW-23.2`) and the source references (`CTX-13`). In memory each is part of the plan as ever, so the
@@ -516,7 +520,7 @@ async function stampOf(path: string): Promise<string | null> {
  * over a position.
  */
 interface SideKind {
-  name: string;
+  name: SideName;
   pathFor: (storePath: string) => string;
   guarded: boolean;
   /** The file's part, and the keys its schema dropped (`IMP-22`; see `droppedKeys`). */
@@ -590,8 +594,14 @@ async function readSideFile(
   try {
     return { ...kind.parse(text), hash: hashOf(text), stamp: await stampOf(path) };
   } catch (cause) {
-    throw new Error(`${path} is not a ${kind.name} file: ${cause instanceof Error ? cause.message : String(cause)}`);
+    throw sideFileError(kind.name, path, cause);
   }
+}
+
+/** A side file that would not parse, named as every reader of one names it (the loader's, and the upgrade's own read
+ *  of the old references file). */
+export function sideFileError(name: SideName, path: string, cause: unknown): Error {
+  return new Error(`${path} is not a ${name} file: ${cause instanceof Error ? cause.message : String(cause)}`);
 }
 
 /**
@@ -602,7 +612,7 @@ async function readSideFile(
  * comes through `SIDE_KINDS` (a kind added later is read by the upgrade too, not dropped by its save) and a failure
  * still names the file it belongs to.
  */
-export async function withSides(path: string, store: Store, given: Readonly<Record<string, string>> = {}): Promise<Store> {
+export async function withSides(path: string, store: Store, given: Readonly<Partial<Record<SideName, string>>> = {}): Promise<Store> {
   let out = store;
   for (const kind of SIDE_KINDS) {
     const read = await readSideFile(kind, kind.pathFor(path), given[kind.name]);

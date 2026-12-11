@@ -20,7 +20,7 @@ import { createInMemoryDb } from "../db/memory";
 import { findStoresDown } from "../serialise/discover";
 import { formatProblem, importStore, PLAN_FORMAT, PlanFormatError, readStore, type Store } from "../serialise/plan";
 import { dataDirFor, isLegacyStore, LEGACY_STORE_SUFFIX, referencesPathFor, STORE_FILE } from "../serialise/paths";
-import { saveStore, storePathsOnDisk, withSides } from "../serialise/store";
+import { saveStore, sideFileError, storePathsOnDisk, withSides } from "../serialise/store";
 import { upgradeShapes } from "../serialise/upgradeShapes";
 import { parse, stringify } from "yaml";
 import { ZodError } from "zod";
@@ -49,7 +49,7 @@ function readOldReferences(path: string): unknown {
   try {
     return parse(readFileSync(path, "utf8")) ?? {};
   } catch (cause) {
-    throw new Error(`${path} is not a references file: ${cause instanceof Error ? cause.message : String(cause)}`);
+    throw sideFileError("references", path, cause);
   }
 }
 
