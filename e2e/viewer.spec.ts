@@ -732,7 +732,7 @@ test.describe("a nested plan on its parent's graph", () => {
     await expect(page.locator("aside.detail .detail__id")).toHaveText("SUB-1");
   });
 
-  test("lists every plan once, nested, with a checkbox only on the plans nested in the one shown, and all and none", async ({ page }) => {
+  test("lists every plan once, nested: a nested plan's row ticks it and its open mark switches to it, with all and none", async ({ page }) => {
     await page.goto("/#apm");
     await page.evaluate(() => window.localStorage.clear());
     await page.reload();
@@ -758,8 +758,17 @@ test.describe("a nested plan on its parent's graph", () => {
     await expect(tick).not.toBeChecked();
     await expect(page.locator('[data-nested="true"]')).toHaveCount(0);
 
-    // From the sub plan, its parent is a name to switch to, with no checkbox, and there is nothing to tick.
-    await rows.nth(1).getByRole("button", { name: "The sub plan" }).click();
+    // A click on a nested plan's name ticks it, as the checkbox does, and leaves the menu open on the same plan.
+    await rows.nth(1).getByText("The sub plan").click();
+    await expect(tick).toBeChecked();
+    await expect(page).toHaveURL(/#apm$/);
+    await rows.nth(1).getByText("The sub plan").click();
+    await expect(tick).not.toBeChecked();
+
+    // Its open mark, shown on hover, switches to it. From there its parent is a name to switch to, with no checkbox,
+    // and there is nothing to tick.
+    await rows.nth(1).hover();
+    await rows.nth(1).getByRole("button", { name: "Open The sub plan" }).click();
     await expect(page).toHaveURL(/#sub$/);
     await page.locator(".project-fab").click();
     await expect(page.locator(".project-menu__row").getByRole("checkbox")).toHaveCount(0);

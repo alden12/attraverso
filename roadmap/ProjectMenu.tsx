@@ -9,6 +9,16 @@ const CaretIcon = () => (
   </svg>
 );
 
+/** Open another plan: the link-out mark a nested plan's box shows on hover (styles.css, `opens-project`), so the two
+ *  read as the same action. */
+const OpenIcon = () => (
+  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M14 4h6v6" />
+    <path d="M20 4l-9 9" />
+    <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+  </svg>
+);
+
 /**
  * Which nested plans are drawn on the graph (`VIEW-63.2`), by key, kept per browser like the other preferences. None
  * by default: every nested plan's cards are DOM nodes of their own, and three plans already made the graph sluggish
@@ -56,9 +66,10 @@ function planTree(projects: { key: string; name: string; nestedIn: string | null
 }
 
 /**
- * The wide screen's project menu (`VIEW-63.2`): one list of every loaded plan, nested as their folders are. A name
- * switches to that plan; a checkbox, on the plans nested in the one shown, draws that plan on this graph, and "all" and
- * "none" tick or clear every one of them. One list rather than a switcher above a list of checkboxes, which with many
+ * The wide screen's project menu (`VIEW-63.2`): one list of every loaded plan, nested as their folders are. A plan
+ * nested in the one shown is a checkbox row: a click anywhere on it draws that plan on this graph or takes it off, as
+ * the menu always did, and its open mark, on hover, switches to it. Any other plan's name switches to it. "All" and
+ * "none" tick or clear every nested plan. One list rather than a switcher above a list of checkboxes, which with many
  * plans named most of them twice. A deeper plan's checkbox is enabled only while its parent is drawn, since its box sits
  * inside the parent's. Closes on a switch, a click outside or Escape; ticking leaves it open, to tick another.
  */
@@ -122,29 +133,42 @@ export function ProjectMenu(props: {
             const disabled = tick !== undefined && tick.depth > 0 && !drawn.has(tick.parent);
             return (
               <div key={plan.key} className="project-menu__row" style={{ paddingLeft: plan.depth * 16 }} data-disabled={disabled}>
-                {/* A box for every row, ticked or not, so the names line up down the list. */}
-                <span className="project-menu__tick">
-                  {tick !== undefined && (
-                    <input
-                      type="checkbox"
-                      aria-label={`Show ${plan.name} on this graph`}
-                      checked={shown.has(plan.key)}
-                      disabled={disabled}
-                      onChange={(event) => onShow([plan.key], event.target.checked)}
-                    />
-                  )}
-                </span>
-                <button
-                  type="button"
-                  className="project-menu__project"
-                  aria-current={plan.key === current}
-                  onClick={() => {
-                    setOpen(false);
-                    if (plan.key !== current) onSwitch(plan.key);
-                  }}
-                >
-                  {plan.name}
-                </button>
+                {tick !== undefined ? (
+                  <>
+                    <label className="project-menu__project project-menu__nested">
+                      <span className="project-menu__tick">
+                        <input type="checkbox" checked={shown.has(plan.key)} disabled={disabled} onChange={(event) => onShow([plan.key], event.target.checked)} />
+                      </span>
+                      {plan.name}
+                    </label>
+                    <button
+                      type="button"
+                      className="project-menu__open"
+                      aria-label={`Open ${plan.name}`}
+                      title={`Open ${plan.name}`}
+                      onClick={() => {
+                        setOpen(false);
+                        onSwitch(plan.key);
+                      }}
+                    >
+                      <OpenIcon />
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="project-menu__project"
+                    aria-current={plan.key === current}
+                    onClick={() => {
+                      setOpen(false);
+                      if (plan.key !== current) onSwitch(plan.key);
+                    }}
+                  >
+                    {/* An empty box's width, so the names line up down the list. */}
+                    <span className="project-menu__tick" />
+                    {plan.name}
+                  </button>
+                )}
               </div>
             );
           })}
