@@ -157,11 +157,11 @@ describe("openPlan (DIST-6)", () => {
 });
 
 describe("the plan-file and ref rules (DIST-6)", () => {
-  it("names a plan file as the server finds one, under either naming", () => {
+  it("names a plan file as 1.0 loads one, the 0.x naming not included", () => {
     expect(PLAN_FILE).toBe("attraverso.yaml");
     expect(["attraverso.yaml", "roadmap.apm.yaml", "config.yaml", "attraverso.yml"].map(isPlanFile)).toEqual([
       true,
-      true,
+      false,
       false,
       false,
     ]);

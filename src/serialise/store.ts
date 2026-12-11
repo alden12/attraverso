@@ -18,7 +18,7 @@ import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
-import { isStoreFile, layoutPathFor, LEGACY_STORE_SUFFIX, referencesPathFor, STORE_FILE } from "./paths";
+import { dataDirFor, isLegacyStore, isStoreFile, layoutPathFor, LEGACY_STORE_SUFFIX, referencesPathFor, STORE_FILE } from "./paths";
 import { findStoresDown, walkRootFor, type Discovery } from "./discover";
 import type { Database } from "../db/client";
 import { ensureUser, LOCAL_IDENTITY } from "../domain/users";
@@ -30,7 +30,6 @@ import {
   mergeReferences,
   parseLayout,
   parseReferencesReporting,
-  parseStore,
   parseStoreReporting,
   PlanFormatError,
   replaceStore,
@@ -52,7 +51,7 @@ export * from "./plan";
  * Where the project's YAML lives (IMP-5, repo file mode). In precedence:
  *   1. `explicit` (the server's `--store` CLI arg) or `APM_STORE_PATH` - a file path, absolute or relative to
  *      the working directory. This names the file, so a project can be `spanish.yaml`, anywhere.
- *   2. the nearest `attraverso.yaml` (or legacy `*.apm.yaml`, `IMP-20`) found by walking up from the working
+ *   2. the nearest `attraverso.yaml` (or a 0.x `*.apm.yaml`, to be refused, `IMP-20`) found by walking up from the working
  *      directory - a repo-embedded project, committed at the repo root. Auto-discovery like tsconfig/yarn.lock,
  *      so there is usually nothing to specify. Inside a git repo the walk stops at the repo's root.
  *   3. inside a git repo with no plan yet, `attraverso.yaml` at the repo's root, created on first run - the main
@@ -169,7 +168,7 @@ export interface ResolvedStores {
  */
 function keepDistinct(kept: string[], found: string[]): { extra: string[]; skipped: SkippedStore[] } {
   const owner = new Map<string, string>();
-  const handlesOf = (path: string): ProjectHandle[] => (existsSync(path) ? projectHandles(parseStore(readFileSync(path, "utf8"), { source: path })) : []);
+  const handlesOf = (path: string): ProjectHandle[] => (existsSync(path) ? projectHandles(readPlanFile(readFileSync(path, "utf8"), path).store) : []);
   for (const path of kept) {
     try {
       for (const { handle } of handlesOf(path)) owner.set(handle, path);
@@ -297,7 +296,7 @@ export function displayPath(path: string): string {
 
 /**
  * The home store: `attraverso.yaml`, unless only the pre-rename `project.apm.yaml` is there (`IMP-20`), which is
- * then the one in use - a personal plan must not seem to vanish because the default name changed.
+ * then the one found, so it is refused naming the upgrade rather than a new, empty plan made beside it.
  */
 function homeStorePath(): string {
   // The directory keeps its pre-rename name for now: moving it is a migration of its own. Read on each call
@@ -351,8 +350,8 @@ function usable(path: string | undefined): string | undefined {
 }
 
 /**
- * Walk up from `start` for the nearest directory holding plan files - `attraverso.yaml`, or legacy `*.apm.yaml`
- * (`IMP-20`) - and return **all** of them. Empty if none exists up to the filesystem root.
+ * Walk up from `start` for the nearest directory holding plan files - `attraverso.yaml`, or a 0.x `*.apm.yaml`
+ * (`IMP-20`), found so it is refused naming the upgrade - and return **all** of them. Empty if none exists up to the filesystem root.
  *
  * All of them, not the first alphabetically, because a split plan is two files side by side in one repo
  * (`DIST-3`) and picking one of them would silently serve half a plan - which is what happened the moment
@@ -605,17 +604,52 @@ export function sideFileError(name: SideName, path: string, cause: unknown): Err
 }
 
 /**
+ * A plan file's text, read as the loader reads it: `parseStoreReporting`, and **refused under the name 0.x plans had**
+ * (`<name>.apm.yaml`), naming the upgrade, which renames it and its `.apm/` folder (`DIST-17`). Discovery still finds
+ * that name for exactly this, so an old plan is refused out loud rather than passed over for a new, empty
+ * `attraverso.yaml` beside it, and so `npx attraverso upgrade` finds it.
+ */
+export function readPlanFile(text: string, path: string): { store: Store; dropped: string[] } {
+  if (isLegacyStore(path))
+    throw new PlanFormatError(`it has the name 0.x plans had; run \`npx attraverso upgrade\` in its folder once to rename it to ${STORE_FILE}`, path);
+  return parseStoreReporting(text, { source: path });
+}
+
+/**
+ * Refuse to create a plan under the name 0.x plans had. Only an explicit `--store` (or `APM_STORE_PATH`) can ask for
+ * one, since discovery never creates a file it did not find; without this the server would write it, and its next
+ * load would refuse it through `readPlanFile`, so the refusal is moved to the moment the name is chosen.
+ */
+export function refuseNewLegacyPlan(path: string): void {
+  if (isLegacyStore(path))
+    throw new PlanFormatError(`a new plan cannot take the name 0.x plans had, which 1.0 refuses to load; name it ${STORE_FILE}`, path);
+}
+
+/** Where a side file of the plan at `path` is when its data folder is `dataDir` rather than the plan's own: the same
+ *  place relative to the folder (not only the same file name, so a kind kept in a subfolder of it keeps that
+ *  subfolder), and its usual path without one. The one spelling of that remap, so the file `withSides` reads and
+ *  the one the upgrade names in an error are always the same file. */
+function sidePathIn(kind: SideKind, path: string, dataDir?: string): string {
+  return dataDir === undefined ? kind.pathFor(path) : join(dataDir, relative(dataDirFor(path), kind.pathFor(path)));
+}
+
+/** `sidePathIn` by kind name, for the upgrade, which reads its 0.x references file itself before converting it. */
+export const sidePathFor = (name: SideName, path: string, dataDir?: string): string =>
+  sidePathIn(SIDE_KINDS.find((kind) => kind.name === name)!, path, dataDir);
+
+/**
  * A plan file's text with its side files laid over it, as `openStore` and `apm:check` load one.
  *
  * `given` is a side file's text by kind name, read in place of the file's own: the upgrade's, which converts the old
  * references file before it is read. Taken here rather than the upgrade reading that file itself, so every kind still
  * comes through `SIDE_KINDS` (a kind added later is read by the upgrade too, not dropped by its save) and a failure
- * still names the file it belongs to.
+ * still names the file it belongs to. `dataDir` reads the side files from another folder than the plan's own: the
+ * upgrade's again, since a 0.x `<name>.apm.yaml` keeps them in `.apm/`, which 1.0's `dataDirFor` no longer names.
  */
-export async function withSides(path: string, store: Store, given: Readonly<Partial<Record<SideName, string>>> = {}): Promise<Store> {
+export async function withSides(path: string, store: Store, { given = {}, dataDir }: { given?: Readonly<Partial<Record<SideName, string>>>; dataDir?: string } = {}): Promise<Store> {
   let out = store;
   for (const kind of SIDE_KINDS) {
-    const read = await readSideFile(kind, kind.pathFor(path), given[kind.name]);
+    const read = await readSideFile(kind, sidePathIn(kind, path, dataDir), given[kind.name]);
     if (read !== null) out = kind.merge(out, read.side);
   }
   return out;
@@ -634,9 +668,10 @@ export async function withSides(path: string, store: Store, given: Readonly<Part
 export async function openStore(db: Database, path: string): Promise<{ created: boolean; hash: string }> {
   if (existsSync(path)) {
     const text = await readFile(path, "utf8");
-    await importStore(db, await withSides(path, parseStore(text, { source: path })));
+    await importStore(db, await withSides(path, readPlanFile(text, path).store));
     return { created: false, hash: hashOf(text) };
   }
+  refuseNewLegacyPlan(path);
   // an empty database serialises to `projects: []`, which loads back cleanly
   return { created: true, hash: await saveStore(db, path) };
 }
@@ -819,7 +854,7 @@ export function createStoreFile(where: string | string[], optional: readonly str
   /**
    * The side files (the layout, `VIEW-23.2`; the references, `CTX-13`), one of each kind per data folder, with the
    * version this process last read or wrote. Keyed by path rather than hung off each plan file, because two plan
-   * files can share a data folder (legacy `*.apm.yaml` side by side share `.apm/`) and so share one of each.
+   * files can share a data folder (two named with `--store` in one folder share its `.attraverso/`) and so share one of each.
    */
   const sideFiles = new Map<string, SideEntry>();
   for (const kind of SIDE_KINDS) {
@@ -853,8 +888,8 @@ export function createStoreFile(where: string | string[], optional: readonly str
     return out;
   };
 
-  /** Measurements for every store, read once per directory: two plan files committed side by side in one repo
-   *  share a `.apm/measurements`, and reading it twice would double every reading it holds. */
+  /** Measurements for every store, read once per directory: two plan files side by side in one folder
+   *  share a `.attraverso/measurements`, and reading it twice would double every reading it holds. */
   const loadAllMeasurements = async (db: Database, of: readonly Tracked[] = files): Promise<void> => {
     const dirs = [...new Set(of.map((file) => measurementsDirFor(file.path)))];
     const records: MeasurementRecord[] = [];
@@ -974,11 +1009,12 @@ export function createStoreFile(where: string | string[], optional: readonly str
       const loaded: { file: Tracked; store: Store }[] = [];
       for (const file of required) {
         if (!existsSync(file.path)) {
+          refuseNewLegacyPlan(file.path);
           loaded.push({ file, store: { projects: [] } });
           continue;
         }
         const text = await readFile(file.path, "utf8");
-        const { store, dropped } = parseStoreReporting(text, { source: file.path });
+        const { store, dropped } = readPlanFile(text, file.path);
         loaded.push({ file, store });
         file.settings = store.settings;
         file.known = hashOf(text);
@@ -1009,7 +1045,7 @@ export function createStoreFile(where: string | string[], optional: readonly str
       for (const file of optionals) {
         try {
           const text = await readFile(file.path, "utf8");
-          const { store, dropped } = parseStoreReporting(text, { source: file.path });
+          const { store, dropped } = readPlanFile(text, file.path);
           assertDistinctProjects([...loaded, { file, store }].map((one) => ({ path: one.file.path, store: one.store })));
           const [overlaid] = await overlaySides([{ file, store }]);
           const dir = measurementsDirFor(file.path);
@@ -1072,7 +1108,7 @@ export function createStoreFile(where: string | string[], optional: readonly str
         // half-written or badly-merged file must leave the loaded plan intact, and must keep failing on every
         // call rather than once. A server serving a plan it can no longer re-read should say so every time it
         // is asked.
-        fresh.set(file, { ...parseStoreReporting(text, { source: file.path }), hash, stamp: current });
+        fresh.set(file, { ...readPlanFile(text, file.path), hash, stamp: current });
       }
       // The side files by the same test, so a pull that moved only the map, or only a source, still reloads it.
       // A layout-only change reloads without saying so (`IMP-22`): nothing an agent reads is drawn from it, and the

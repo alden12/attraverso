@@ -19,8 +19,8 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { createInMemoryDb } from "../db/memory";
 import { findStoresDown } from "../serialise/discover";
 import { formatProblem, importStore, PLAN_FORMAT, PlanFormatError, readStore, type Store } from "../serialise/plan";
-import { dataDirFor, isLegacyStore, LEGACY_STORE_SUFFIX, referencesPathFor, STORE_FILE } from "../serialise/paths";
-import { saveStore, sideFileError, storePathsOnDisk, withSides } from "../serialise/store";
+import { dataDirFor, isLegacyStore, LEGACY_STORE_SUFFIX, STORE_FILE } from "../serialise/paths";
+import { saveStore, sideFileError, sidePathFor, storePathsOnDisk, withSides } from "../serialise/store";
 import { upgradeShapes } from "../serialise/upgradeShapes";
 import { parse, stringify } from "yaml";
 import { ZodError } from "zod";
@@ -31,6 +31,10 @@ export type Upgraded =
   | { path: string; outcome: "upgraded"; renamedTo?: string }
   | { path: string; outcome: "skipped"; reason: string };
 
+/** The data folder a plan has before its upgrade: `.apm/` beside a `<name>.apm.yaml`, which 1.0 no longer reads, and
+ *  otherwise `dataDirFor`'s, so the current folder's name is spelled in one place. */
+const oldDataDir = (path: string): string => (isLegacyStore(path) ? join(dirname(path), ".apm") : dataDirFor(path));
+
 /** Where an old-named plan goes, or why it can't go there without a merge only a person should do. */
 function renameTarget(path: string): { to: string } | { reason: string } {
   const dir = dirname(path);
@@ -39,7 +43,7 @@ function renameTarget(path: string): { to: string } | { reason: string } {
   const others = readdirSync(dir).filter((name) => name.endsWith(LEGACY_STORE_SUFFIX) && name !== basename(path));
   if (others.length > 0) return { reason: `${others.join(", ")} share its folder, so merge them into one ${STORE_FILE} by hand, then run this again` };
   const data = dataDirFor(to);
-  if (existsSync(dataDirFor(path)) && existsSync(data)) return { reason: `${basename(data)}/ is already beside its ${basename(dataDirFor(path))}/, so merge the two by hand` };
+  if (existsSync(oldDataDir(path)) && existsSync(data)) return { reason: `${basename(data)}/ is already beside its ${basename(oldDataDir(path))}/, so merge the two by hand` };
   return { to };
 }
 
@@ -59,7 +63,7 @@ async function readPlan(path: string, raw: unknown): Promise<Store> {
   // attraverso rather than shown the schema error that would make.
   const newer = formatProblem(raw);
   if (newer?.newer === true) throw new PlanFormatError(newer.problem, path);
-  const referencesPath = referencesPathFor(path);
+  const referencesPath = sidePathFor("references", path, oldDataDir(path));
   let converted;
   try {
     converted = upgradeShapes(raw, readOldReferences(referencesPath));
@@ -70,7 +74,7 @@ async function readPlan(path: string, raw: unknown): Promise<Store> {
   }
   const { plan, references } = converted;
   // The converted references go through the loader's side-file reading, as text, for its schema and its errors.
-  return withSides(path, readStore(plan, { source: path }).store, { references: stringify(references) });
+  return withSides(path, readStore(plan, { source: path }).store, { given: { references: stringify(references) }, dataDir: oldDataDir(path) });
 }
 
 /** Upgrade one plan file in place. */
@@ -95,7 +99,7 @@ export async function upgradePlan(path: string): Promise<Upgraded> {
     await importStore(db, store);
     if (old) {
       // The data folder first: the side files are written into the new one by the save below.
-      if (existsSync(dataDirFor(path))) renameSync(dataDirFor(path), dataDirFor(target.to));
+      if (existsSync(oldDataDir(path))) renameSync(oldDataDir(path), dataDirFor(target.to));
       renameSync(path, target.to);
     }
     await saveStore(db, target.to, undefined, store.settings);

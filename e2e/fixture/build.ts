@@ -1,5 +1,5 @@
 /**
- * Builds the store the end-to-end suite renders (`DIST-2`): `demo.apm.yaml` and `other.apm.yaml`.
+ * Builds the store the end-to-end suite renders (`DIST-2`): `demo.yaml` and `other.yaml`.
  *
  * The suite used to render this repo's own plan, which kept its numbers honest as the backlog grew. That plan is
  * private and stays outside the package (`DIST-3`), so the open core needs a store of its own. It is generated
@@ -101,7 +101,7 @@ await setSection(
 );
 await setSection(db, { projectId: demo.id, heading: "protocol", content: "Read the next list first." }, ACTOR);
 
-await saveStore(db, here("demo.apm.yaml"), new Set([demo.id]));
-await saveStore(db, here("other.apm.yaml"), new Set([other.id]));
+await saveStore(db, here("demo.yaml"), new Set([demo.id]));
+await saveStore(db, here("other.yaml"), new Set([other.id]));
 await close();
-console.log("wrote e2e/fixture/demo.apm.yaml and e2e/fixture/other.apm.yaml");
+console.log("wrote e2e/fixture/demo.yaml and e2e/fixture/other.yaml");

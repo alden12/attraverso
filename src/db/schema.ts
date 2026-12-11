@@ -76,7 +76,7 @@ const searchVector = (...parts: [column: string, weight: "A" | "B"][]) =>
  * "which provider was this from" is precisely the question a provider switch asks.
  *
  * **Deliberately not serialised to YAML.** Identity belongs to a deployment, not to a plan: a committed
- * `roadmap.apm.yaml` that recorded its owner would have a clone import the committer's account. File mode
+ * `attraverso.yaml` that recorded its owner would have a clone import the committer's account. File mode
  * synthesises one local user instead (`issuer: "local"`), so the domain layer never has to ask whether a
  * caller exists.
  */
@@ -313,10 +313,10 @@ export const scopedDependencies = pgTable(
  * hand-rolling exactly this as ~750-character daily comments, which is what brought the work forward.
  *
  * **These rows do not live in the plan file.** Every other table here is low-volatility, and the whole of
- * `roadmap.apm.yaml` is rewritten on each change - affordable at tens of kilobytes. Measurements break both
+ * `attraverso.yaml` is rewritten on each change - affordable at tens of kilobytes. Measurements break both
  * properties: append-heavy by nature (a daily weigh-in, a meal, every set of every lift) and larger in a year
  * than the plan they hang off. They follow `IMP-7`'s split-by-volatility rule to
- * `.apm/measurements/YYYY-MM.yaml`, appended rather than rewritten (`METRIC-2` implements that; `IMP-8`'s
+ * `.attraverso/measurements/YYYY-MM.yaml`, appended rather than rewritten (`METRIC-2` implements that; `IMP-8`'s
  * coverage manifest already records where they go).
  *
  * **Placement resolves at the root.** A root row carries its subject - `item_id` for a reading about an item
@@ -546,7 +546,7 @@ export const comments = pgTable(
 // Images attached to a ticket (MEDIA-1): a plant photographed monthly, a meal, a calorie label. Only the
 // *reference* lives here and in the YAML - never the bytes, which would destroy the deterministic one-line
 // diff the plan file depends on and could not survive a rebuild from a file they had bloated. The bytes sit
-// beside the store under `.apm/media/`, behind the MediaStore seam, so the cloud swaps the implementation and
+// beside the store under `.attraverso/media/`, behind the MediaStore seam, so the cloud swaps the implementation and
 // nothing else (OPS-11).
 //
 // `hash` is the whole identity: content-addressed, so identical images stored twice are one blob, a blob is

@@ -17,7 +17,8 @@
 import { execFileSync } from "node:child_process";
 import { parse } from "yaml";
 import { describe, replay } from "../roadmap/layoutStability";
-import { asPlan, type Store } from "../src/serialise/plan";
+import { asPlan, readStore, type Store } from "../src/serialise/plan";
+import { upgradeShapes } from "../src/serialise/upgradeShapes";
 import { areasOf, type RoadmapItem, type Status } from "./tickets";
 
 const git = (...args: string[]): string => execFileSync("git", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
@@ -64,7 +65,15 @@ function main(): void {
       } catch {
         continue; // not at this path in this commit
       }
-      const items = itemsOf(parse(text) as Store, project);
+      // Through the upgrade's conversion, since most of history is 0.x files the loader refuses; one that won't
+      // read even so is skipped, as a commit without the file is.
+      let store: Store;
+      try {
+        store = readStore(upgradeShapes(parse(text), {}).plan).store;
+      } catch {
+        continue;
+      }
+      const items = itemsOf(store, project);
       if (items && items.length > 0) versions.push(items);
       break;
     }

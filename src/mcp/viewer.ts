@@ -151,7 +151,7 @@ export interface ViewerHost {
  * Where the host gets the things it cannot derive from the database.
  *
  * `media` is injected rather than built from a path, because the blob store is the one part of this host that
- * genuinely changes in the cloud: locally files under `.apm/media/`, at `OPS-11` an object store, and nothing
+ * genuinely changes in the cloud: locally files under `.attraverso/media/`, at `OPS-11` an object store, and nothing
  * here should know which. The `MediaStore` interface has said so since `MEDIA-1`; this is the call site
  * finally honouring it.
  *

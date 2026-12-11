@@ -16,7 +16,7 @@ interface StoreItem {
   deleted_at?: string;
 }
 const project = (
-  parse(readFileSync(new URL("./fixture/demo.apm.yaml", import.meta.url), "utf8")) as {
+  parse(readFileSync(new URL("./fixture/demo.yaml", import.meta.url), "utf8")) as {
     projects: { name: string; items: StoreItem[]; next?: string[] }[];
   }
 ).projects[0]!;
@@ -92,7 +92,7 @@ test.describe("the served store", () => {
     // The manual layout persists in localStorage, so a stale drag from a previous run could otherwise move
     // nodes out of view and make a screenshot meaningless.
     await page.addInitScript(() => window.localStorage.clear());
-    // Named, not "/": the dev server serves two store files here (`demo.apm.yaml` and `other.apm.yaml`, as a
+    // Named, not "/": the dev server serves two store files here (`demo.yaml` and `other.yaml`, as a
     // split plan would be since `IMP-17`), so the bare root correctly shows the project picker instead of a
     // graph. `#demo` is the project this suite is about.
     await page.goto("/#demo");
@@ -136,7 +136,7 @@ test.describe("the served store", () => {
   });
 
   test("draws a placeholder for every dependency that names another project (PROJ-11)", async ({ page }) => {
-    // The items themselves live in `other.apm.yaml` and the viewer renders one project at a time, so there is
+    // The items themselves live in `other.yaml` and the viewer renders one project at a time, so there is
     // nothing here to draw an edge to. Each foreign ref gets a chip in a box named after its project.
     expect(foreign.length).toBeGreaterThan(0); // the fixture has cross-store edges in it; guard the guard
     await expect(page.locator('.area-box[data-foreign="true"]')).toHaveCount(foreignProjects.length);
@@ -543,7 +543,7 @@ test.describe("the served store", () => {
  */
 test.describe("several projects in one store", () => {
   const TWO_PROJECTS = {
-    path: "/tmp/two.apm.yaml",
+    path: "/tmp/two.yaml",
     store: {
       projects: [
         { key: "apm", name: "AI PM", items: [{ ref: "MCP-1", area: "MCP", title: "the stdio server", status: "to-do" }] },
@@ -563,7 +563,7 @@ test.describe("several projects in one store", () => {
     await page.route("**/api/store", (route) =>
       route.fulfill({
         json: {
-          path: "/tmp/one.apm.yaml",
+          path: "/tmp/one.yaml",
           store: {
             projects: [
               {
@@ -611,7 +611,7 @@ test.describe("several projects in one store", () => {
     await page.route("**/api/store", (route) =>
       route.fulfill({
         json: {
-          path: "/tmp/one.apm.yaml",
+          path: "/tmp/one.yaml",
           store: {
             projects: [
               {
@@ -676,7 +676,7 @@ test.describe("several projects in one store", () => {
     await page.route("**/api/store", (route) =>
       route.fulfill({
         json: {
-          path: "/tmp/one.apm.yaml",
+          path: "/tmp/one.yaml",
           store: { projects: [{ key: "apm", name: "AI PM", items: areas.map((area) => ({ ref: `${area}-1`, area, title: `in ${area}`, status: "to-do" })) }] },
         },
       }),
@@ -702,7 +702,7 @@ test.describe("several projects in one store", () => {
     await page.route("**/api/store", (route) =>
       route.fulfill({
         json: {
-          path: "/tmp/one.apm.yaml",
+          path: "/tmp/one.yaml",
           store: { projects: [{ key: "apm", name: "AI PM", items: [{ ref: "MCP-1", area: "MCP", title: "the stdio server", status: "to-do", body: "prose" }] }] },
           metrics: {
             apm: [
@@ -1094,7 +1094,7 @@ test.describe("the calendar", () => {
     await page.route("**/api/store", (route) =>
       route.fulfill({
         json: {
-          path: "/tmp/undated.apm.yaml",
+          path: "/tmp/undated.yaml",
           store: { projects: [{ key: "apm", name: "AI PM", items: [{ ref: "MCP-1", area: "MCP", title: "undated", status: "to-do", created_at: filed, updated_at: filed }] }] },
         },
       }),
@@ -1349,7 +1349,7 @@ test.describe("an optional package's tab", () => {
     page.route("**/api/store", (route) =>
       route.fulfill({
         json: {
-          path: "/tmp/one.apm.yaml",
+          path: "/tmp/one.yaml",
           store: {
             projects: [
               {

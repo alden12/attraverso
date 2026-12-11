@@ -6,19 +6,16 @@
  * import from it - including a second entry point and a test. The split is `OPS-3`'s, and it moves no logic:
  * the two arrangements below are exactly as they were.
  */
-import { basename } from "node:path";
 import type { Database } from "../db/client";
 import { createInMemoryDb } from "../db/memory";
 import { requireCurrentSchema } from "../db/schemaVersion";
 import { accessTo, createStoreFile, displayPath, fromHere, resolveStores, storePathsIn, type ResolvedStores, type StoreAccess } from "../serialise/store";
 import { MAX_PLANS, MAX_REPOS } from "../serialise/discover";
 import { createUnavailableMediaStore } from "../media/store";
-import { isLegacyStore } from "../serialise/paths";
 import { fileSources, type ViewerSources } from "./viewer";
 
 /**
- * `--store <path>` overrides where the plan lives; otherwise it is auto-discovered (nearest `attraverso.yaml`,
- * or legacy `*.apm.yaml`).
+ * `--store <path>` overrides where the plan lives; otherwise it is auto-discovered (nearest `attraverso.yaml`).
  *
  * Repeatable, because a plan can span several files (`IMP-17`): the first wins where one answer is needed
  * (it is the primary, and where a project created at runtime lands). Collected by scanning rather than
@@ -57,7 +54,7 @@ export async function fileBacked(resolved: ResolvedStores = resolveStores(storeA
     // Media resolves against the primary store, which is also where a project created at runtime lands.
     sources: { ...fileSources(store.path), fileOf: (key) => displayPath(store.fileOf(key)), pathOf: (key) => store.fileOf(key) },
     describe:
-      `store: ${store.paths.join(", ")}${created ? ", created" : ""}${legacyNote(store.paths)}` +
+      `store: ${store.paths.join(", ")}${created ? ", created" : ""}` +
       // Said, so a plan missing from a big org folder is visible before anyone goes looking (`IMP-21`).
       (capped ? `; stopped looking for plans at ${MAX_PLANS} plans or ${MAX_REPOS} repos, so some may be missing: name them with --store` : "") +
       (unlisted.length > 0 ? `; git could not list ${unlisted.map(fromHere).join(", ")}, so plans there may be missing` : "") +
@@ -68,17 +65,6 @@ export async function fileBacked(resolved: ResolvedStores = resolveStores(storeA
         .join("") +
       (skipped.length > 3 ? `; and ${skipped.length - 3} more skipped` : ""),
   };
-}
-
-/**
- * Said once at startup when a plan file has its pre-`IMP-20` name: it still loads and always will, so this is
- * a pointer rather than a warning, and nothing is renamed for anyone - the file is committed and the move is
- * theirs to make.
- */
-function legacyNote(paths: string[]): string {
-  const legacy = paths.filter(isLegacyStore).map((path) => basename(path));
-  if (legacy.length === 0) return "";
-  return `; ${legacy.join(", ")} ${legacy.length === 1 ? "has" : "have"} the old naming, which still works - to move a plan over, git mv it to attraverso.yaml and its .apm/ folder to .attraverso/`;
 }
 
 /**

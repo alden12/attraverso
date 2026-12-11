@@ -21,7 +21,7 @@ import { recordMeasurements } from "../domain/measurements";
 import type { MeasurementRecord } from "./measurements";
 import { YAML_FORMAT } from "./format";
 import { parse, stringify } from "yaml";
-import { adoptStore, asPlan, canonicalForms, createStoreFile, droppedKeys, exportStore, ImportConflict, importStore, openStore, parseStore, resolveStorePath, resolveStorePaths, saveStore, stringifyStore } from "./store";
+import { adoptStore, asPlan, canonicalForms, createStoreFile, droppedKeys, exportStore, ImportConflict, importStore, openStore, parseStore, readPlanFile, resolveStorePath, resolveStorePaths, saveStore, stringifyStore } from "./store";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -288,7 +288,7 @@ projects:
 describe("opening the store", () => {
   it("creates an empty file on a first run, then loads it rather than recreating", async () => {
     const dir = await mkdtemp(join(tmpdir(), "apm-store-"));
-    const path = join(dir, "nested", "project.apm.yaml"); // nested: the parent directory is created too
+    const path = join(dir, "nested", "project.yaml"); // nested: the parent directory is created too
 
     const first = await freshDb();
     expect((await openStore(first.db, path)).created).toBe(true);
@@ -330,7 +330,7 @@ describe("resolving the store path", () => {
       expect(resolveStorePath(override)).not.toContain("$");
       expect(resolveStorePath(override)).not.toBe(override);
     }
-    expect(resolveStorePath("/tmp/plan.apm.yaml")).toBe("/tmp/plan.apm.yaml"); // a real path still wins
+    expect(resolveStorePath("/tmp/plan.yaml")).toBe("/tmp/plan.yaml"); // a real path still wins
   });
 
   it("discovers every plan file beside it, because a split plan is two files in one repo (IMP-17)", async () => {
@@ -349,11 +349,11 @@ describe("resolving the store path", () => {
     }
   });
 
-  it("discovers attraverso.yaml, and puts it first beside legacy files (IMP-20)", async () => {
+  it("discovers attraverso.yaml, and puts it first beside 0.x files, which are found to be refused (IMP-20, DIST-17)", async () => {
     const dir = await mkdtemp(join(tmpdir(), "apm-discover-"));
     await writeFile(join(dir, "attraverso.yaml"), "projects: []\n");
     await within({ cwd: dir }, () => expect(resolveStorePaths()).toEqual([join(dir, "attraverso.yaml")]));
-    // Mid-move: both namings in one directory are one plan, and the new file is the primary.
+    // Found so that loading refuses it, naming the upgrade (`readPlanFile`), rather than passing it over.
     await writeFile(join(dir, "old.apm.yaml"), "projects: []\n");
     await within({ cwd: dir }, () =>
       expect(resolveStorePaths()).toEqual([join(dir, "attraverso.yaml"), join(dir, "old.apm.yaml")]),
@@ -391,16 +391,31 @@ describe("resolving the store path", () => {
     await rm(home, { recursive: true, force: true });
   });
 
-  it("keeps using a home store that only has the old name, so it does not seem to vanish (IMP-20)", async () => {
+  it("finds a home store that only has the old name, so it is refused naming the upgrade rather than replaced (IMP-20)", async () => {
     const home = await mkdtemp(join(tmpdir(), "apm-home-"));
     const dir = join(home, ".ai-project-manager");
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, "project.apm.yaml"), "projects: []\n");
     await within({ cwd: "/", home }, () => expect(resolveStorePath("")).toBe(join(dir, "project.apm.yaml")));
-    // Once the new file exists it wins, which is how someone moves over: by renaming.
+    // Once the new file exists it wins, which is what the upgrade's rename makes so.
     await writeFile(join(dir, "attraverso.yaml"), "projects: []\n");
     await within({ cwd: "/", home }, () => expect(resolveStorePath("")).toBe(join(dir, "attraverso.yaml")));
     await rm(home, { recursive: true, force: true });
+  });
+
+  it("refuses to load a plan under the name 0.x plans had, naming the upgrade (DIST-17)", () => {
+    expect(() => readPlanFile("format: 1\nprojects: []\n", "/repo/roadmap.apm.yaml")).toThrow(/roadmap\.apm\.yaml: it has the name 0\.x plans had; run `npx attraverso upgrade`/);
+    expect(readPlanFile("format: 1\nprojects: []\n", "/repo/attraverso.yaml").store.projects).toEqual([]);
+  });
+
+  it("refuses to create a plan under the name 0.x plans had, rather than writing one its next load refuses", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "apm-new-legacy-"));
+    const path = join(dir, "smoke.apm.yaml");
+    const { db } = await freshDb();
+    await expect(openStore(db, path)).rejects.toThrow(/smoke\.apm\.yaml: a new plan cannot take the name 0\.x plans had/);
+    await expect(createStoreFile(path).open(db)).rejects.toThrow(/a new plan cannot take the name 0\.x plans had/);
+    expect(existsSync(path)).toBe(false);
+    await rm(dir, { recursive: true, force: true });
   });
 });
 
@@ -453,7 +468,7 @@ describe("refusing a stale write (IMP-13)", () => {
   /** A store file with one project in it, and a StoreFile that has loaded it. */
   async function opened() {
     const dir = await mkdtemp(join(tmpdir(), "apm-stale-"));
-    const path = join(dir, "plan.apm.yaml");
+    const path = join(dir, "plan.yaml");
     const { db, ownerId, close } = await freshDb();
     const store = createStoreFile(path);
     await store.open(db);
@@ -524,7 +539,7 @@ describe("refusing a stale write (IMP-13)", () => {
 
   it("is fine on a first run, where it created the file itself", async () => {
     const dir = await mkdtemp(join(tmpdir(), "apm-stale-"));
-    const path = join(dir, "plan.apm.yaml");
+    const path = join(dir, "plan.yaml");
     const { db, ownerId, close } = await freshDb();
     const store = createStoreFile(path);
     expect((await store.open(db)).created).toBe(true);
@@ -756,7 +771,7 @@ describe("picking up an external change (IMP-10)", () => {
   /** A store file seeded through the full shape, and a StoreFile that has loaded and written it. */
   async function opened() {
     const dir = await mkdtemp(join(tmpdir(), "apm-reload-"));
-    const path = join(dir, "plan.apm.yaml");
+    const path = join(dir, "plan.yaml");
     const { db, ownerId, close } = await freshDb();
     const store = createStoreFile(path);
     await store.open(db);
@@ -876,7 +891,7 @@ describe("overlapping writes to one file (IMP-15)", () => {
   /** A loaded store with a project in it, and the tool layer's two side effects bound to it. */
   async function loaded() {
     const dir = await mkdtemp(join(tmpdir(), "apm-concurrent-"));
-    const path = join(dir, "plan.apm.yaml");
+    const path = join(dir, "plan.yaml");
     const { db, ownerId, close } = await freshDb();
     const store = createStoreFile(path);
     await store.open(db);
@@ -894,7 +909,7 @@ describe("overlapping writes to one file (IMP-15)", () => {
   it("persists every one of a batch of parallel creates, and reports no failures", async () => {
     // The shape Claude Code actually produces: "create five tickets" arrives as five overlapping tool calls,
     // each ending in its own persist. Before IMP-15 four of the five rejected with
-    // `ENOENT: rename plan.apm.yaml.tmp -> plan.apm.yaml`, because every save wrote one shared scratch file
+    // `ENOENT: rename plan.yaml.tmp -> plan.yaml`, because every save wrote one shared scratch file
     // and the first rename consumed it.
     const s = await loaded();
 
@@ -983,8 +998,8 @@ describe("a plan spread across several files (IMP-17)", () => {
   async function split(dirs: { apart?: boolean } = {}) {
     const dir = await mkdtemp(join(tmpdir(), "apm-split-"));
     const second = dirs.apart === true ? await mkdtemp(join(tmpdir(), "apm-split-b-")) : dir;
-    const core = join(dir, "core.apm.yaml");
-    const cloud = join(second, "cloud.apm.yaml");
+    const core = join(dir, "core.yaml");
+    const cloud = join(second, "cloud.yaml");
     await planFile(core, "core");
     await planFile(cloud, "cloud");
     const { db, ownerId, close } = await freshDb();
@@ -1074,8 +1089,8 @@ describe("a plan spread across several files (IMP-17)", () => {
 
   it("refuses two files that hold the same project, by name", async () => {
     const dir = await mkdtemp(join(tmpdir(), "apm-clash-"));
-    const first = join(dir, "first.apm.yaml");
-    const second = join(dir, "second.apm.yaml");
+    const first = join(dir, "first.yaml");
+    const second = join(dir, "second.yaml");
     await planFile(first, "apm");
     // The plausible mistake: copy a plan file to start a second one and forget to re-key it.
     await writeFile(second, await readFile(first, "utf8"));
@@ -1149,8 +1164,8 @@ describe("a plan spread across several files (IMP-17)", () => {
         created_at: "2026-01-02T00:00:00.000Z",
       },
     ]);
-    expect(existsSync(join(s.second, ".apm", "measurements"))).toBe(true);
-    expect(existsSync(join(s.dir, ".apm", "measurements"))).toBe(false);
+    expect(existsSync(join(s.second, ".attraverso", "measurements"))).toBe(true);
+    expect(existsSync(join(s.dir, ".attraverso", "measurements"))).toBe(false);
     await s.done();
   });
 });
@@ -1158,14 +1173,14 @@ describe("a plan spread across several files (IMP-17)", () => {
 /** `--store` is repeatable and `APM_STORE_PATH` takes a list, which is how a split plan is named (`IMP-17`). */
 describe("resolving several store paths (IMP-17)", () => {
   it("keeps the given order, because the first is the primary", () => {
-    expect(resolveStorePaths(["/tmp/a.apm.yaml", "/tmp/b.apm.yaml"])).toEqual(["/tmp/a.apm.yaml", "/tmp/b.apm.yaml"]);
+    expect(resolveStorePaths(["/tmp/a.yaml", "/tmp/b.yaml"])).toEqual(["/tmp/a.yaml", "/tmp/b.yaml"]);
   });
 
   it("splits an environment variable on the platform delimiter", () => {
     const previous = process.env.APM_STORE_PATH;
-    process.env.APM_STORE_PATH = ["/tmp/a.apm.yaml", "/tmp/b.apm.yaml"].join(delimiter);
+    process.env.APM_STORE_PATH = ["/tmp/a.yaml", "/tmp/b.yaml"].join(delimiter);
     try {
-      expect(resolveStorePaths()).toEqual(["/tmp/a.apm.yaml", "/tmp/b.apm.yaml"]);
+      expect(resolveStorePaths()).toEqual(["/tmp/a.yaml", "/tmp/b.yaml"]);
     } finally {
       if (previous === undefined) delete process.env.APM_STORE_PATH;
       else process.env.APM_STORE_PATH = previous;
@@ -1173,12 +1188,12 @@ describe("resolving several store paths (IMP-17)", () => {
   });
 
   it("drops the unusable entries rather than resolving to a file named after a placeholder", () => {
-    expect(resolveStorePaths(["${user_config.store_path}", "/tmp/real.apm.yaml"])).toEqual(["/tmp/real.apm.yaml"]);
+    expect(resolveStorePaths(["${user_config.store_path}", "/tmp/real.yaml"])).toEqual(["/tmp/real.yaml"]);
   });
 
   it("still answers with one path when nothing was named, so the ordinary case is unchanged", () => {
-    expect(resolveStorePaths(["/tmp/only.apm.yaml"])).toEqual(["/tmp/only.apm.yaml"]);
-    expect(resolveStorePath("/tmp/only.apm.yaml")).toBe("/tmp/only.apm.yaml");
+    expect(resolveStorePaths(["/tmp/only.yaml"])).toEqual(["/tmp/only.yaml"]);
+    expect(resolveStorePath("/tmp/only.yaml")).toBe("/tmp/only.yaml");
   });
 });
 
@@ -1283,7 +1298,7 @@ describe("one layout for every writer (IMP-19)", () => {
   /** A seeded plan saved to disk the way the server saves it, then loaded back into a fresh runtime. */
   async function savedAndReloaded() {
     const dir = await mkdtemp(join(tmpdir(), "apm-canonical-"));
-    const path = join(dir, "plan.apm.yaml");
+    const path = join(dir, "plan.yaml");
     const source = await freshDb();
     const project = await seed(source.db, source.ownerId);
     // Prose long enough to wrap and with real newlines in it, because that is where the two layouts differ:
@@ -1339,7 +1354,7 @@ describe("one layout for every writer (IMP-19)", () => {
     // A second file with a different project, so the two partitions are distinguishable.
     const other = await freshDb();
     await createProject(other.db, { key: "cloud", name: "Cloud", type: "software", ownerId: other.ownerId }, ACTOR);
-    const otherPath = join(one.dir, "cloud.apm.yaml");
+    const otherPath = join(one.dir, "cloud.yaml");
     await saveStore(other.db, otherPath);
     await other.close();
     const otherText = await readFile(otherPath, "utf8");
@@ -1764,7 +1779,7 @@ describe("naming a project's plan file (VIEW-48)", () => {
 
   it("knows which file each project came from, and puts a new one in the primary", async () => {
     const dir = await mkdtemp(join(tmpdir(), "apm-fileof-"));
-    const [core, cloud] = [join(dir, "core.apm.yaml"), join(dir, "cloud.apm.yaml")];
+    const [core, cloud] = [join(dir, "core.yaml"), join(dir, "cloud.yaml")];
     const seeded = await freshDb();
     await createProject(seeded.db, { key: "apm", name: "Core", type: "software", ownerId: seeded.ownerId }, ACTOR);
     await saveStore(seeded.db, core);

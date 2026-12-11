@@ -2,9 +2,8 @@ import { defineConfig, type Plugin, type ViteDevServer } from "vite";
 import react from "@vitejs/plugin-react";
 import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { parse } from "yaml";
 import { existsSync, readFileSync } from "node:fs";
-import { asPlan, displayPath, mergeLayout, mergeReferences, parseLayout, parseReferences, resolveStorePaths, type Store } from "../src/serialise/store";
+import { asPlan, displayPath, mergeLayout, mergeReferences, parseLayout, parseReferences, readPlanFile, resolveStorePaths } from "../src/serialise/store";
 import { nestingOf } from "../src/serialise/nesting";
 import { layoutPathFor, referencesPathFor } from "../src/serialise/paths";
 import type { Database } from "../src/db/client";
@@ -20,11 +19,11 @@ const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
 /**
  * Serves the plan at `/api/store` (VIEW-11), so the viewer fetches its data at runtime instead of having
- * `roadmap.apm.yaml` inlined into the bundle at build time.
+ * the plan inlined into the bundle at build time.
  *
  * The path is resolved exactly as the MCP server resolves it (`APM_STORE_PATH`, else the nearest
- * `*.apm.yaml` walking up from the working directory), so `yarn viewer` and Claude Desktop never disagree
- * about which file is "the" store, and `APM_STORE_PATH=~/.ai-project-manager/project.apm.yaml yarn viewer`
+ * `attraverso.yaml` walking up from the working directory), so `yarn viewer` and Claude Desktop never disagree
+ * about which file is "the" store, and `APM_STORE_PATH=~/.ai-project-manager/attraverso.yaml yarn viewer`
  * renders a personal project with nothing to configure.
  *
  * **Several stores serve as their union** (`IMP-17`), which is what the server holds, so a split plan renders
@@ -56,7 +55,7 @@ function servePlan(): Plugin {
     const { codeDrift } = await load<typeof import("../src/mcp/codeDrift")>(server, "../src/mcp/codeDrift.ts");
     const { db, close } = await createInMemoryDb();
     // With each plan's side files laid over it, its source references above all (`CTX-13`), which the pane reads.
-    const stores = await Promise.all(storePaths.map(async (path) => withSides(path, parse(await readFile(path, "utf8")) as Store)));
+    const stores = await Promise.all(storePaths.map(async (path) => withSides(path, readPlanFile(await readFile(path, "utf8"), path).store)));
     await importStore(db, { projects: stores.flatMap((store) => store.projects ?? []) });
     const { id: ownerId } = await ensureUser(db, LOCAL_IDENTITY);
     return { db: db as Database, ownerId, close, searchFeed, itemFeed, codeDrift };
@@ -105,7 +104,7 @@ function servePlan(): Plugin {
           // The plan file holding this project, so a `code` source is checked against that file's own checkout.
           const holding = async () => {
             for (const path of storePaths) {
-              const store = parse(await readFile(path, "utf8")) as Store;
+              const store = readPlanFile(await readFile(path, "utf8"), path).store;
               if ((store.projects ?? []).some((project) => project.key === key)) return path;
             }
             return storePaths[0];
@@ -142,7 +141,7 @@ function servePlan(): Plugin {
           // and its references file (`CTX-13`), since a context section's sources ride in this feed.
           const loaded = await Promise.all(
             storePaths.map(async (path) => {
-              let store = parse(await readFile(path, "utf8")) as Store;
+              let store = readPlanFile(await readFile(path, "utf8"), path).store;
               const layoutPath = layoutPathFor(path);
               if (existsSync(layoutPath)) store = mergeLayout(store, parseLayout(await readFile(layoutPath, "utf8")));
               const referencesPath = referencesPathFor(path);

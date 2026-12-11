@@ -2,9 +2,8 @@
  * What a plan file is called, and where the files that belong to it live (`IMP-20`).
  *
  * The plan is `attraverso.yaml`, one fixed name like `package.json`, so a repo needs nothing configured for the
- * server to find it. It replaced `<name>.apm.yaml`, which is **read indefinitely**: a plan file is committed
- * history, and five repos had one before the rename, so an older checkout must keep loading. Nothing here
- * renames a file on anyone's behalf.
+ * server to find it. It replaced `<name>.apm.yaml`, which 1.0 still finds but refuses to load (`readPlanFile`),
+ * naming `npx attraverso upgrade`, which renames it and its `.apm/` folder (`DIST-17`).
  *
  * Kept apart from `store.ts` so `media/` and `measurements.ts` can share the one rule without importing the
  * whole store layer.
@@ -16,19 +15,11 @@ import { LEGACY_STORE_SUFFIX } from "./names";
 // The names themselves are Node-free, in `names.ts`, so the library can export them.
 export { isStoreFile, LEGACY_STORE_SUFFIX, STORE_FILE } from "./names";
 
-/** Whether this plan file uses the pre-`IMP-20` name. */
+/** Whether this plan file uses the pre-`IMP-20` name, which only the upgrade reads. */
 export const isLegacyStore = (storePath: string): boolean => basename(storePath).endsWith(LEGACY_STORE_SUFFIX);
 
-/**
- * The folder beside a plan file that holds its measurements and media: `.attraverso/`, or `.apm/` for a legacy
- * `*.apm.yaml`.
- *
- * **It follows the plan file's name rather than a fixed one**, so a legacy plan never loses its measurements to
- * the rename, and moving a plan over is one decision that moves both: `git mv` the file, then the folder. Any
- * other name, including one given with `--store`, gets the new folder.
- */
-export const dataDirFor = (storePath: string): string =>
-  join(storePath, "..", isLegacyStore(storePath) ? ".apm" : ".attraverso");
+/** The folder beside a plan file that holds its measurements, media, layout and references, whatever the file's name. */
+export const dataDirFor = (storePath: string): string => join(storePath, "..", ".attraverso");
 
 /**
  * Where a plan file's graph layout lives (`VIEW-23.2`): `layout.yaml` in its data folder. Out of the plan file

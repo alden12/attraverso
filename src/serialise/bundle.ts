@@ -6,7 +6,9 @@
  * `.attraverso/measurements/YYYY-MM.yaml` by `IMP-7`'s split-by-volatility rule, so a plan file alone is a partial
  * copy, and writing a partial copy over a complete one loses the difference silently.
  *
- * **The layout inside the zip is the repo's own layout**, not a format of its own:
+ * **The layout inside the zip is the repo's own layout**, not a format of its own, so unzipping it over the checkout
+ * puts every file where that file already lives, and `git diff` is the review. A manifest describing where things
+ * should go would be a second source of truth about a layout the repo already defines:
  *
  * ```
  * attraverso.yaml
@@ -16,19 +18,17 @@
  * .attraverso/measurements/2026-09.yaml
  * ```
  *
- * An export from before `IMP-20` holds `<key>.apm.yaml` and `.apm/measurements/` instead, and still imports:
- * the measurements are read from whichever folder belongs to the plan file's name, by the same rule a
- * checkout uses (`dataDirFor`).
- *
- * so unzipping it over the checkout puts every file where that file already lives, and `git diff` is the
- * review. A manifest describing where things should go would be a second source of truth about a layout the
- * repo already defines.
+ * An export from 0.x holds `<key>.apm.yaml` and `.apm/` instead, and is refused, naming the upgrade (`DIST-17`):
+ * reading its plan without its readings, which sit in the folder 1.0 no longer looks in, would lose them silently.
+ * Upgraded in an unzipped folder, it is this layout already, so zipping the folder's contents again is the export.
  *
  * **A bare plan file is still accepted on import**, detected by the zip magic number rather than by the
  * file extension or the content type, both of which are the caller's word for it. Someone with a plan file
- * on their phone should not have to zip it first to bring it over, and an old export stays importable.
+ * on their phone should not have to zip it first to bring it over. A bare 0.x plan file is not refused by name: it
+ * carries no readings to lose, so it loads when its shapes are current and meets the loader's format refusal
+ * (`formatProblem`, which names the upgrade too) when they are not.
  *
- * **The event log is deliberately absent.** `IMP-7` specifies `.apm/events.jsonl` and nothing writes it yet:
+ * **The event log is deliberately absent.** `IMP-7` specifies `.attraverso/events.jsonl` and nothing writes it yet:
  * events exist only in the database, and locally that database is rebuilt from YAML on every load, so there
  * is no file format to put them in and no importer to read one. Naming that here matters because it is the
  * one thing a replace destroys that this bundle cannot restore.
@@ -38,7 +38,7 @@ import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
 import type { Database } from "../db/client";
 import { measurements as measurementsTable } from "../db/schema";
 import { measurementFiles, parseMeasurementFile, toRecords, type MeasurementRecord } from "./measurements";
-import { dataDirFor, isStoreFile, STORE_FILE } from "./paths";
+import { dataDirFor, isStoreFile, LEGACY_STORE_SUFFIX, STORE_FILE } from "./paths";
 import {
   exportStore,
   mergeLayout,
@@ -122,6 +122,8 @@ export function unpackBundle(bytes: Uint8Array, fallbackName: string): Bundle {
   if (plans.length === 0) throw new Error(`no ${STORE_FILE} at the top of that zip - it is not a plan export`);
   if (plans.length > 1) throw new Error(`that zip holds ${plans.length} plan files (${plans.join(", ")}) - import one project at a time`);
   const name = plans[0] as string;
+  if (name.endsWith(LEGACY_STORE_SUFFIX))
+    throw new Error(`${name} is an export from attraverso 0.x: unzip it into a folder, run \`npx attraverso upgrade\` there, and zip the folder's contents again`);
   const measurementsDir = measurementsDirIn(name);
 
   const measurements: MeasurementRecord[] = [];

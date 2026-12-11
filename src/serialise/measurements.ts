@@ -5,13 +5,13 @@
  * kilobytes and a change is a one-line diff. Measurements are the opposite - a daily weigh-in, a meal, every
  * set of every lift - so a year of them outweighs the plan they hang off, and inlining them would mean
  * rewriting a multi-megabyte file to record one number. `IMP-7`'s split-by-volatility rule sends them to
- * `.apm/measurements/YYYY-MM.yaml` instead, **appended rather than rewritten**.
+ * `.attraverso/measurements/YYYY-MM.yaml` instead, **appended rather than rewritten**.
  *
  * **A top-level YAML sequence is what makes appending legal.** Adding another `- id: ...` entry to the end of
  * a file that already holds a sequence is still one valid document, so a write costs the new rows only and
  * the diff is exactly what arrived. Nothing re-serialises what is already there, which is the whole point.
  *
- * **These files are durable data and belong in git**, unlike `.apm/events.jsonl`, which git supersedes
+ * **These files are durable data and belong in git**, unlike `.attraverso/events.jsonl`, which git supersedes
  * (`IMP-7`). Losing a year of weigh-ins is losing the data itself, and append-only keeps the diffs clean.
  *
  * **Bucketed by the month of `at`, not of the write.** Backfilling last month's log has to land in last

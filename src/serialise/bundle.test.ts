@@ -37,16 +37,10 @@ describe("the export bundle (OPS-19.3)", () => {
     expect(out.measurements).toEqual(measurements);
   });
 
-  it("still imports an export from before the rename, readings and all (IMP-20)", () => {
+  it("refuses an export from 0.x, whose readings are in the folder 1.0 no longer reads, naming the upgrade (DIST-17)", () => {
     // `<key>.apm.yaml` beside `.apm/measurements/`: the layout every export had until the plan file was renamed.
-    // Built by hand rather than with packBundle, so this is the old format itself and not today's code's idea of it.
-    const zip = zipSync({
-      "health.apm.yaml": strToU8(plan),
-      ".apm/measurements/2026-09.yaml": unzipSync(packBundle({ name: "health.apm.yaml", text: plan, measurements: [reading("2026-09-01T08:00:00.000Z", 80)] }))[".apm/measurements/2026-09.yaml"]!,
-    });
-    const out = unpackBundle(zip, "unused.yaml");
-    expect(out.name).toBe("health.apm.yaml");
-    expect(out.measurements.map((r) => r.value)).toEqual([80]);
+    const zip = zipSync({ "health.apm.yaml": strToU8(plan), ".apm/measurements/2026-09.yaml": strToU8("[]\n") });
+    expect(() => unpackBundle(zip, "unused.yaml")).toThrow(/export from attraverso 0\.x.*npx attraverso upgrade/);
   });
 
   it("buckets readings by the month they happened in, not the month they were written", () => {
@@ -69,47 +63,47 @@ describe("the export bundle (OPS-19.3)", () => {
     // fflate is left to its default mtime rather than being handed `now`, so an unchanged project exports
     // identically twice. Nothing depends on that today; a diffable export is the habit this serialisation
     // layer is built on, and a test is what stops a later `mtime: Date.now()` quietly ending it.
-    const bundle = { name: "health.apm.yaml", text: plan, measurements: [reading("2026-09-01T08:00:00.000Z", 80)] };
+    const bundle = { name: "attraverso.yaml", text: plan, measurements: [reading("2026-09-01T08:00:00.000Z", 80)] };
     expect(packBundle(bundle)).toEqual(packBundle(bundle));
   });
 
-  it("still accepts a bare .apm.yaml, detected by content rather than by its name", () => {
+  it("still accepts a bare plan file, detected by content rather than by its name", () => {
     const bytes = strToU8(plan);
     expect(looksLikeZip(bytes)).toBe(false);
-    const out = unpackBundle(bytes, "roadmap.apm.yaml");
+    const out = unpackBundle(bytes, "roadmap.yaml");
     // The fallback name is the uploaded file's, so a plan file keeps the name it had rather than being
     // renamed by the server that received it.
-    expect(out).toEqual({ name: "roadmap.apm.yaml", text: plan, measurements: [] });
+    expect(out).toEqual({ name: "roadmap.yaml", text: plan, measurements: [] });
   });
 
   it("refuses a zip with no plan file in it", () => {
     const zip = zipSync({ "notes.txt": strToU8("hello") });
-    expect(() => unpackBundle(zip, "x.apm.yaml")).toThrow(/not a plan export/);
+    expect(() => unpackBundle(zip, "x.yaml")).toThrow(/not a plan export/);
   });
 
   it("refuses a zip of a whole checkout, naming both plan files", () => {
     // `IMP-17` split this repo's plan across two files, so zipping the checkout is an easy mistake and only
     // the person knows which project they meant.
-    const zip = zipSync({ "roadmap.apm.yaml": strToU8(plan), "cloud.apm.yaml": strToU8(plan) });
-    expect(() => unpackBundle(zip, "x.apm.yaml")).toThrow(/2 plan files \(cloud\.apm\.yaml, roadmap\.apm\.yaml\)|2 plan files \(roadmap\.apm\.yaml, cloud\.apm\.yaml\)/);
+    const zip = zipSync({ "attraverso.yaml": strToU8(plan), "roadmap.apm.yaml": strToU8(plan) });
+    expect(() => unpackBundle(zip, "x.yaml")).toThrow(/2 plan files \((attraverso\.yaml, roadmap\.apm\.yaml|roadmap\.apm\.yaml, attraverso\.yaml)\)/);
   });
 
   it("ignores the shadow tree Finder puts in a zip", () => {
-    // `__MACOSX/._health.apm.yaml` is a resource fork, not a plan, and would otherwise read as a second one
+    // `__MACOSX/._attraverso.yaml` is a resource fork, not a plan, and would otherwise read as a second one
     // - making every bundle zipped by Finder ambiguous.
     const zip = zipSync({
-      "health.apm.yaml": strToU8(plan),
-      "__MACOSX/._health.apm.yaml": strToU8("resource fork"),
+      "attraverso.yaml": strToU8(plan),
+      "__MACOSX/._attraverso.yaml": strToU8("resource fork"),
     });
-    expect(unpackBundle(zip, "x.apm.yaml").name).toBe("health.apm.yaml");
+    expect(unpackBundle(zip, "x.yaml").name).toBe("attraverso.yaml");
   });
 
   it("names the month file that is broken, rather than a path into an anonymous array", () => {
     const zip = zipSync({
-      "health.apm.yaml": strToU8(plan),
-      ".apm/measurements/2026-09.yaml": strToU8("- metric: weight\n"),
+      "attraverso.yaml": strToU8(plan),
+      ".attraverso/measurements/2026-09.yaml": strToU8("- metric: weight\n"),
     });
-    expect(() => unpackBundle(zip, "x.apm.yaml")).toThrow(/\.apm\/measurements\/2026-09\.yaml is not a measurement log/);
+    expect(() => unpackBundle(zip, "x.yaml")).toThrow(/\.attraverso\/measurements\/2026-09\.yaml is not a measurement log/);
   });
 });
 

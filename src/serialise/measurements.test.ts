@@ -122,7 +122,7 @@ describe("measurement files (METRIC-2)", () => {
     expect((await readMeasurements(dir)).map((r) => r.id)).toEqual(["earlier", "later"]);
   });
 
-  it("puts the files beside the plan, under .apm/", async () => {
-    expect(measurementsDirFor("/tmp/x/roadmap.apm.yaml")).toBe("/tmp/x/.apm/measurements");
+  it("puts the files beside the plan, under .attraverso/, whatever the plan's name", async () => {
+    expect(measurementsDirFor("/tmp/x/roadmap.yaml")).toBe("/tmp/x/.attraverso/measurements");
   });
 });

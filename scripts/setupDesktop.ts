@@ -19,8 +19,6 @@ import { viteNodeBin } from "./viteNode";
  * plain `attraverso` (docs/claude-desktop.md). One key each, so setting up a checkout never overwrites it.
  */
 const SERVER_NAME = "attraverso-dev";
-/** What this script registered as before the rename (`DIST-5`), removed so Desktop does not run both. */
-const LEGACY_NAMES = ["ai-project-manager"];
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const nodePath = process.execPath;
 const viteNode = viteNodeBin();
@@ -47,7 +45,6 @@ function writeConfig(path: string): void {
     }
   }
   const servers = (config.mcpServers as Record<string, unknown> | undefined) ?? {};
-  for (const legacy of LEGACY_NAMES) delete servers[legacy];
   servers[SERVER_NAME] = { command: nodePath, args: launchArgs };
   config.mcpServers = servers;
   writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);

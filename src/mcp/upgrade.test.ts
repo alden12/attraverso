@@ -156,7 +156,7 @@ describe("attraverso upgrade", () => {
     const { repo, root, nested } = await repoWithNestedOldPlan();
     const { value: resolved } = await from(repo, () => resolveStores());
     expect(resolved.paths).toEqual([root]);
-    expect(resolved.skipped).toEqual([{ path: nested, kind: "parse", reason: expect.stringMatching(/^it was written by attraverso 0\.x .*npx attraverso upgrade/) }]);
+    expect(resolved.skipped).toEqual([{ path: nested, kind: "parse", reason: expect.stringMatching(/^it has the name 0\.x plans had; run `npx attraverso upgrade`/) }]);
     expect((await from(repo, () => plansToUpgrade([]))).value).toEqual([root, nested]);
     // From inside the nested folder the old plan is the nearest up, and the walk down from it finds itself only once.
     expect((await from(join(repo, "apps", "x"), () => plansToUpgrade([]))).value).toEqual([nested]);
@@ -215,5 +215,30 @@ describe("attraverso upgrade", () => {
     await writeFile(join(dir, ".apm", "references.yaml"), "apm: [unclosed\n");
     expect(await upgradePlan(old)).toMatchObject({ outcome: "skipped", reason: expect.stringMatching(/\.apm\/references\.yaml is not a references file/) });
     expect(await readFile(old, "utf8")).toBe(OLD);
+  });
+
+  // The layout is the one side file read from `.apm/` only through `withSides`' `dataDir` (the references are
+  // converted from there before it). Written in flow style, so a layout that reached the save comes out rewritten in
+  // block style: one carried only by the folder rename would still read `{`, and would pass the first case unread.
+  it("reads the layout from the old folder, and writes it in the renamed one as the save writes it", async () => {
+    const dir = await folder();
+    const old = join(dir, "roadmap.apm.yaml");
+    await writeFile(old, OLD);
+    await mkdir(join(dir, ".apm"));
+    await writeFile(join(dir, ".apm", "layout.yaml"), 'apm: { ABOUT-1: "10,20" }\n');
+
+    expect(await upgradePlan(old)).toMatchObject({ outcome: "upgraded" });
+    expect(await readFile(join(dir, ".attraverso", "layout.yaml"), "utf8")).toBe("apm:\n  ABOUT-1: 10,20\n");
+  });
+
+  it("names the old folder's layout file when it won't parse, and touches nothing", async () => {
+    const dir = await folder();
+    const old = join(dir, "roadmap.apm.yaml");
+    await writeFile(old, OLD);
+    await mkdir(join(dir, ".apm"));
+    await writeFile(join(dir, ".apm", "layout.yaml"), "apm: [unclosed\n");
+    expect(await upgradePlan(old)).toMatchObject({ outcome: "skipped", reason: expect.stringMatching(/\.apm\/layout\.yaml is not a layout file/) });
+    expect(await readFile(old, "utf8")).toBe(OLD);
+    expect(existsSync(join(dir, ".attraverso"))).toBe(false);
   });
 });

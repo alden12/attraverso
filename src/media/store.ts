@@ -1,7 +1,7 @@
 /**
  * The blob store behind an attachment (MEDIA-1): bytes in, hash out.
  *
- * This is the seam the cloud move turns on. Locally the bytes are files under `.apm/media/` beside the plan;
+ * This is the seam the cloud move turns on. Locally the bytes are files under `.attraverso/media/` beside the plan;
  * at `OPS-11` the same interface is an object store, and nothing in `domain/` or the tool layer knows which -
  * the same shape, and the same justification, as the `SearchIndex` seam.
  *
@@ -100,8 +100,8 @@ export function createFileMediaStore(dir: string): MediaStore {
   };
 }
 
-/** Where blobs live for a given plan file: `media/` in its data folder (`.attraverso/`, or `.apm/` for a legacy
- *  plan file - `IMP-20`), per the split-by-volatility rule that puts the event log there too (`IMP-7`). */
+/** Where blobs live for a given plan file: `media/` in its data folder (`.attraverso/`, `dataDirFor`), per the
+ *  split-by-volatility rule that puts the event log there too (`IMP-7`). */
 export const mediaDirFor = (storePath: string): string => join(dataDirFor(storePath), "media");
 
 /**

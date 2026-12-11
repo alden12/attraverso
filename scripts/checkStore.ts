@@ -34,7 +34,7 @@ import {
   misnumberedItems,
   orphanedReferences,
   parseReferences,
-  parseStore,
+  readPlanFile,
   resolveStores,
   storePathsIn,
   withSides,
@@ -54,7 +54,7 @@ async function main(): Promise<void> {
     // Parsed again for the error itself, which the server's skip only summarises.
     const errors = unparsed.map(({ path }) => {
       try {
-        parseStore(readFileSync(path, "utf8"));
+        readPlanFile(readFileSync(path, "utf8"), path);
         return `  - ${shown(path)}: does not parse`;
       } catch (error) {
         return `  - ${shown(path)}: ${error instanceof Error ? error.message : String(error)}`;
@@ -74,7 +74,7 @@ async function main(): Promise<void> {
   const stores = await Promise.all(
     paths.map(async (path) => {
       const text = readFileSync(path, "utf8");
-      return { path, text, store: await withSides(path, parseStore(text, { source: path })) };
+      return { path, text, store: await withSides(path, readPlanFile(text, path).store) };
     }),
   );
   // Named before the insert that would otherwise report it as a unique-index violation on two uuids.

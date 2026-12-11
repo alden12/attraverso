@@ -23,7 +23,7 @@
  * open. Two handles on one plan would each save over the other.
  */
 import { open } from "./open";
-import { isStoreFile as isPlanFileName, STORE_FILE } from "../serialise/names";
+import { STORE_FILE } from "../serialise/names";
 import { isRef as isWellFormedRef } from "../../scripts/tickets";
 
 export interface PlanOptions {
@@ -195,8 +195,9 @@ export function openPlan(options: PlanOptions = {}): Promise<Plan> {
  */
 export const PLAN_FILE: string = STORE_FILE;
 
-/** Whether a file of this name is a plan file: `attraverso.yaml`, or the `<name>.apm.yaml` older plans still use. */
-export const isPlanFile: (name: string) => boolean = isPlanFileName;
+/** Whether a file of this name is a plan file: `attraverso.yaml`. (0.x's `<name>.apm.yaml` is converted, renamed
+ *  included, by `npx attraverso upgrade`.) */
+export const isPlanFile = (name: string): boolean => name === STORE_FILE;
 
 /** Whether a string is a well-formed item ref: an upper-case area, then dot-separated numbers (`MCP-3`, `MCP-3.1.2`). */
 export const isRef: (ref: string) => boolean = isWellFormedRef;

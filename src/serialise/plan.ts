@@ -53,7 +53,7 @@ const commentSchema = z.object({
 });
 
 /** An attachment carries only the reference: the hash is the blob's identity and the bytes live under
- *  `.apm/media/`. Putting them here instead would end deterministic diffs and could not survive a rebuild. */
+ *  `.attraverso/media/`. Putting them here instead would end deterministic diffs and could not survive a rebuild. */
 const attachmentSchema = z.object({
   hash: z.string(),
   mime: z.string(),
@@ -467,7 +467,7 @@ export class ImportConflict extends Error {
  * dependency in *another* project points at `(key, ref)` as text rather than a foreign key (`PROJ-11`), so
  * replacing one half of a split plan never dangles an edge in the other.
  *
- * **What overwrite destroys and cannot restore is the event log.** `IMP-7`'s `.apm/events.jsonl` is unbuilt,
+ * **What overwrite destroys and cannot restore is the event log.** `IMP-7`'s `.attraverso/events.jsonl` is unbuilt,
  * so events live only in the database and no bundle carries them. Measurements *are* carried, so passing
  * them here is not optional politeness: a replace with an empty list is how a year of readings disappears
  * behind a routine-looking confirm.
@@ -756,9 +756,8 @@ export const stringifyStore = ({ format: _format, ...store }: Store): string =>
  * beside the plan file.
  *
  * Keyed by key rather than id because the file is read by people too, and a key is what they know a project by;
- * two plan files can share one data folder (legacy `*.apm.yaml` side by side share `.apm/`), and project keys
- * are already unique across the files a process loads (`assertDistinctProjects`), so one file holds them all
- * without collision.
+ * the file is shared by every project in its plan, and project keys are already unique across the files a process
+ * loads (`assertDistinctProjects`), so one file holds them all without collision.
  */
 const layoutFileSchema = z.record(z.string(), layoutSchema);
 export type LayoutFile = z.infer<typeof layoutFileSchema>;

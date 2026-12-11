@@ -36,7 +36,7 @@ describe("the viewer host", () => {
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), "apm-viewer-"));
     await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "store.apm.yaml"), "projects: []\n");
+    await writeFile(join(dir, "store.yaml"), "projects: []\n");
 
     const fresh = await freshDb();
     close = fresh.close;
@@ -46,7 +46,7 @@ describe("the viewer host", () => {
     await createItem(fresh.db, { projectId: project.id, area: "MCP", title: "depends on the doomed one", deps: [doomed.ref] }, ACTOR);
     await deleteItem(fresh.db, { projectId: project.id, ref: doomed.ref }, ACTOR);
 
-    const host = createViewerHost(fresh.db, fileSources(join(dir, "store.apm.yaml")), { persist: async () => {}, refresh: async () => false, appendMeasurements: async () => {} }, { ownerId: fresh.ownerId });
+    const host = createViewerHost(fresh.db, fileSources(join(dir, "store.yaml")), { persist: async () => {}, refresh: async () => false, appendMeasurements: async () => {} }, { ownerId: fresh.ownerId });
     base = (await host.open("apm")).replace(/\/\?t=.*$/, "");
     stop = host.close;
   });
@@ -104,7 +104,7 @@ describe("uploading an image (MEDIA-1, MEDIA-2, VIEW-17)", () => {
     db2 = await freshDb();
     const project = await createProject(db2.db, { key: "plants", name: "Plants", type: "care", ownerId: db2.ownerId }, ACTOR);
     await createItem(db2.db, { projectId: project.id, area: "FIG", title: "fiddle leaf fig" }, ACTOR);
-    const storePath = join(dir2, "plants.apm.yaml");
+    const storePath = join(dir2, "plants.yaml");
     host = createViewerHost(db2.db, fileSources(storePath), { persist: async () => {}, refresh: async () => false, appendMeasurements: async () => {} }, { ownerId: db2.ownerId });
     const url = await host.open("plants");
     origin = url.slice(0, url.indexOf("/?"));
@@ -142,7 +142,7 @@ describe("uploading an image (MEDIA-1, MEDIA-2, VIEW-17)", () => {
     expect(hash).toMatch(/^[a-f0-9]{64}$/);
     // Content-addressed, so the file on disk is named by what is in it - the property the cloud migration
     // later depends on.
-    expect(existsSync(join(dir2, ".apm", "media", `${hash}.png`))).toBe(true);
+    expect(existsSync(join(dir2, ".attraverso", "media", `${hash}.png`))).toBe(true);
     expect(url).toBe(`/media/${hash}`);
   });
 
@@ -200,7 +200,7 @@ describe("uploading an image (MEDIA-1, MEDIA-2, VIEW-17)", () => {
     expect(await listAttachments(db2.db, projectId, "FIG-1")).toHaveLength(0);
     // Another ticket may reference the same bytes, so removal takes it off the ticket rather than destroying
     // it. An orphaned blob costs disk; a wrongly deleted one costs a photograph.
-    expect(existsSync(join(dir2, ".apm", "media", `${hash}.png`))).toBe(true);
+    expect(existsSync(join(dir2, ".attraverso", "media", `${hash}.png`))).toBe(true);
   });
 
   it("guards removal exactly as it guards upload, since a DELETE is at least as destructive", async () => {
@@ -234,7 +234,7 @@ describe("the viewer host picks up an external change (IMP-10)", () => {
     dir = await mkdtemp(join(tmpdir(), "apm-viewer-reload-"));
     db = await freshDb();
     await createProject(db.db, { key: "apm", name: "AI PM", type: "software", ownerId: db.ownerId }, ACTOR);
-    host = createViewerHost(db.db, fileSources(join(dir, "store.apm.yaml")), {
+    host = createViewerHost(db.db, fileSources(join(dir, "store.yaml")), {
       persist: async () => {},
       appendMeasurements: async () => {},
       refresh: async () => {
@@ -279,7 +279,7 @@ describe("changing a status from the graph (VIEW-17)", () => {
     db = await freshDb();
     const project = await createProject(db.db, { key: "apm", name: "AI PM", type: "software", ownerId: db.ownerId }, ACTOR);
     await createItem(db.db, { projectId: project.id, area: "MCP", title: "the stdio server" }, ACTOR);
-    host = createViewerHost(db.db, fileSources(join(dir, "plan.apm.yaml")), {
+    host = createViewerHost(db.db, fileSources(join(dir, "plan.yaml")), {
       persist: async () => {
         persisted++;
       },
@@ -394,7 +394,7 @@ describe("the write surface is guarded as a whole, not route by route (VIEW-17)"
     db = await freshDb();
     const project = await createProject(db.db, { key: "apm", name: "AI PM", type: "software", ownerId: db.ownerId }, ACTOR);
     await createItem(db.db, { projectId: project.id, area: "MCP", title: "guarded" }, ACTOR);
-    host = createViewerHost(db.db, fileSources(join(dir, "plan.apm.yaml")), {
+    host = createViewerHost(db.db, fileSources(join(dir, "plan.yaml")), {
       persist: async () => {
         persisted++;
       },
@@ -590,7 +590,7 @@ describe("an optional package served beside the plan (DIST-2.2)", () => {
 
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), "apm-viewer-extension-"));
-    await writeFile(join(dir, "store.apm.yaml"), "projects: []\n");
+    await writeFile(join(dir, "store.yaml"), "projects: []\n");
     // Echoes what reached it, and answers nothing under /echo/skip.
     await writeFile(
       join(dir, "echo.mjs"),
@@ -609,7 +609,7 @@ describe("an optional package served beside the plan (DIST-2.2)", () => {
     await createProject(fresh.db, { key: "apm", name: "AI PM", type: "software", ownerId: fresh.ownerId }, ACTOR);
     const host = createViewerHost(
       fresh.db,
-      fileSources(join(dir, "store.apm.yaml")),
+      fileSources(join(dir, "store.yaml")),
       { persist: async () => {}, refresh: async () => false, appendMeasurements: async () => {} },
       { ownerId: fresh.ownerId },
       { extensions: [pathToFileURL(join(dir, "echo.mjs")).href] },
