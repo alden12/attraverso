@@ -261,7 +261,6 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
   type Rect = { x: number; y: number; width: number; height: number };
   const rect = (node: RoadmapNode): Rect => ({ x: node.position.x, y: node.position.y, width: Number(node.style!.width), height: Number(node.style!.height) });
   const apart = (a: Rect, b: Rect) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
-  const centreOf = (box: Rect) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
   const satellitesRound = (keys: string[]) => {
     const drawn = buildGraph([...shown, item("DATA-1"), item("VIEW-1")], ["MCP", "DATA", "VIEW"], {}, "area", {
       nested: keys.map((key) => ({ ...sub, key, name: key })),
@@ -277,28 +276,26 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
       rects.slice(index + 1).forEach((other) => expect(apart(one, other)).toBe(true));
     });
 
-  it("spirals the nested plans from below the plan, anticlockwise, in key order, touching neither it nor each other (VIEW-63.2.1)", () => {
-    const keys = ["zeta", "alpha", "mid", "beta"];
-    const round = satellitesRound(keys);
-    touchesNothing(round);
-    expect(round.satellites.map((node) => node.data.area)).toEqual([...keys].sort());
-    const bottom = Math.max(...round.own.map((box) => box.y + box.height));
-    const middle = (Math.min(...round.own.map((box) => box.x)) + Math.max(...round.own.map((box) => box.x + box.width))) / 2;
-    // The first straight below, centred under the plan; the next round to its right, anticlockwise on screen.
-    const [first, second] = round.rects.map(centreOf);
-    expect(round.rects[0]!.y).toBeGreaterThanOrEqual(bottom);
-    expect(Math.abs(first!.x - middle)).toBeLessThan(2);
-    expect(second!.x).toBeGreaterThan(first!.x);
-  });
-
-  it("starts a layer further out once a full turn has no room, still touching nothing (VIEW-63.2.1)", () => {
+  it("packs the nested plans round the plan as areas pack, right of it and below, touching neither it nor each other (VIEW-63.2.1)", () => {
     const keys = Array.from({ length: 16 }, (_, index) => `p${String(index).padStart(2, "0")}`);
     const round = satellitesRound(keys);
     touchesNothing(round);
-    // Sixteen boxes the size of the plan don't fit round it once: the last is further out than the first.
-    const plan = round.own.reduce((all, box) => ({ x: Math.min(all.x, box.x), y: Math.min(all.y, box.y) }), { x: Infinity, y: Infinity });
-    const away = (box: Rect) => Math.hypot(centreOf(box).x - plan.x, centreOf(box).y - plan.y);
-    expect(away(round.rects.at(-1)!)).toBeGreaterThan(away(round.rects[0]!));
+    // Never above the plan or left of it: the plan is pinned top left and the rest packed round it.
+    const left = Math.min(...round.own.map((box) => box.x));
+    const top = Math.min(...round.own.map((box) => box.y));
+    round.rects.forEach((box) => {
+      expect(box.x).toBeGreaterThanOrEqual(left);
+      expect(box.y).toBeGreaterThanOrEqual(top);
+    });
+  });
+
+  it("keeps a plan with satellites roughly landscape, as the packer keeps the map (VIEW-63.2.1)", () => {
+    const round = satellitesRound(Array.from({ length: 16 }, (_, index) => `p${index}`));
+    const all = [...round.own, ...round.rects];
+    const width = Math.max(...all.map((box) => box.x + box.width)) - Math.min(...all.map((box) => box.x));
+    const height = Math.max(...all.map((box) => box.y + box.height)) - Math.min(...all.map((box) => box.y));
+    expect(width / height).toBeGreaterThan(0.8);
+    expect(width / height).toBeLessThan(4);
   });
 
   it("joins the nested plan's links to the real cards on both sides, and drops one to a project not loaded", () => {
