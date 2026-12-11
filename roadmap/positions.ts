@@ -1,4 +1,6 @@
+import { z } from "zod/mini";
 import type { LayoutMemory } from "./graph";
+import { readStored } from "./stored";
 
 /** The layout's memory and hand-resized box sizes persist in localStorage keyed by node id (stable ticket ids /
  *  `area:*`), so the map - including anything arranged by hand - survives reload and doc regeneration. New or
@@ -22,14 +24,10 @@ export interface BoxSize {
   height: number;
 }
 
-function load<T>(key: string): Record<string, T> {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as Record<string, T>) : {};
-  } catch {
-    return {};
-  }
-}
+/** A node's place, and a box's hand-set size, as this browser kept them: checked on the way back in (`stored.ts`). A
+ *  bare cast let a corrupted entry flow straight into the layout. */
+const PLACES = z.record(z.string(), z.object({ x: z.number(), y: z.number() }));
+const SIZES = z.record(z.string(), z.object({ width: z.number(), height: z.number() }));
 
 function save<T>(key: string, value: Record<string, T>): void {
   try {
@@ -39,10 +37,10 @@ function save<T>(key: string, value: Record<string, T>): void {
   }
 }
 
-export const loadMemory = (project: string): LayoutMemory => load<{ x: number; y: number }>(scoped(MEMORY_KEY, project));
+export const loadMemory = (project: string): LayoutMemory => readStored(scoped(MEMORY_KEY, project), PLACES, {});
 export const saveMemory = (project: string, memory: LayoutMemory): void => save(scoped(MEMORY_KEY, project), memory);
 
-export const loadSizes = (project: string): Record<string, BoxSize> => load<BoxSize>(scoped(SIZES_KEY, project));
+export const loadSizes = (project: string): Record<string, BoxSize> => readStored(scoped(SIZES_KEY, project), SIZES, {});
 export const saveSizes = (project: string, sizes: Record<string, BoxSize>): void =>
   save(scoped(SIZES_KEY, project), sizes);
 

@@ -15,6 +15,7 @@
  */
 import { STATUS_VALUES, type RoadmapItem, type Status } from "../scripts/tickets";
 import { authHeaders } from "./session";
+import { z } from "zod/mini";
 
 /** Same-origin, so it works unchanged under the dev server and under whatever the MCP server binds to. */
 export const STORE_ENDPOINT = "/api/store";
@@ -63,6 +64,9 @@ export function writeHeaders(action: string): Record<string, string> {
  * status is not the only thing affected - the node on the graph changes colour and may gain a strike-through.
  * A local update would have to duplicate all of that and would still be a copy that drifts.
  */
+/** A server's refusal, `{ error }`, checked rather than cast: the body is another process's, whatever it says. */
+const REFUSAL = z.object({ error: z.string() });
+
 /**
  * Why a write failed, for a person to read: the server's own `error` where it sent one, else `fallback`. Read as
  * text first, because not every refusal is JSON - a server older than the route answers a plain "not found", and
@@ -71,8 +75,8 @@ export function writeHeaders(action: string): Record<string, string> {
 async function failure(response: Response, fallback: string): Promise<string> {
   const text = await response.text().catch(() => "");
   try {
-    const error = (JSON.parse(text) as { error?: string }).error;
-    if (error !== undefined) return error;
+    const refusal = REFUSAL.safeParse(JSON.parse(text));
+    if (refusal.success) return refusal.data.error;
   } catch {
     // Not JSON: say what came back, below.
   }

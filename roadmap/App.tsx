@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { z } from "zod/mini";
+import { readStoredText } from "./stored";
 import {
   ReactFlow,
   Background,
@@ -123,14 +125,7 @@ const MapIcon = () => icon(<><path d="M9 4l-6 2v14l6-2 6 2 6-2V4l-6 2-6-2z" /><p
  * unavailable, and a preference is not worth an error over.
  */
 function usePreference<T extends string>(key: string, fallback: T, allowed: readonly T[]): [T, (value: T) => void] {
-  const [value, setValue] = useState<T>(() => {
-    try {
-      const stored = localStorage.getItem(key);
-      return allowed.includes(stored as T) ? (stored as T) : fallback;
-    } catch {
-      return fallback;
-    }
-  });
+  const [value, setValue] = useState<T>(() => readStoredText(key, z.enum(allowed), fallback));
   const set = useCallback(
     (next: T) => {
       setValue(next);
@@ -366,14 +361,9 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
 
   // The pane's width, dragged by its left edge and remembered in this browser: how much of the graph to give up
   // is a matter of screen and taste, not of the plan, so it is not saved anywhere shared.
-  const [paneWidth, setPaneWidth] = useState(() => {
-    try {
-      const saved = Number(window.localStorage.getItem(PANE_WIDTH_KEY));
-      return saved >= PANE_MIN_WIDTH ? saved : PANE_DEFAULT_WIDTH;
-    } catch {
-      return PANE_DEFAULT_WIDTH;
-    }
-  });
+  const [paneWidth, setPaneWidth] = useState(() =>
+    readStoredText(PANE_WIDTH_KEY, z.coerce.number().check(z.gte(PANE_MIN_WIDTH)), PANE_DEFAULT_WIDTH),
+  );
   const startResize = (event: React.PointerEvent) => {
     event.preventDefault();
     // Captured, so every move and the release come to this page even with the pointer over an iframe in the pane (an

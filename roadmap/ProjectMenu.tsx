@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { z } from "zod/mini";
+import { readStored } from "./stored";
 
 /** The menu button's caret, drawn as App's toolbar icons are: inline, in `currentColor`. */
 const CaretIcon = () => (
@@ -15,12 +17,7 @@ const CaretIcon = () => (
 export function useShownNested(): [Set<string>, (key: string, shown: boolean) => void] {
   const KEY = "attraverso:nested-shown";
   const [shown, setShown] = useState<Set<string>>(() => {
-    try {
-      const stored: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-      return new Set(Array.isArray(stored) ? stored.filter((key): key is string => typeof key === "string") : []);
-    } catch {
-      return new Set();
-    }
+    return new Set(readStored(KEY, z.array(z.string()), []));
   });
   const toggle = useCallback((key: string, on: boolean) => {
     setShown((current) => {
