@@ -25,10 +25,12 @@
 import { and, asc, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database, Tx } from "../db/client";
-import { dependencies, items, projectNext } from "../db/schema";
+import { dependencies, items, projectNext, projects } from "../db/schema";
+import { dependencyRefsByItem } from "./dependencies";
 import { mutate, type Actor } from "./events";
 import type { OwnedProjectId } from "./owned";
-import { CLOSED_STATUSES } from "../../scripts/tickets";
+import { nextBoard, type BoardItem, type NextBoard } from "../../scripts/nextBoard";
+import { CLOSED_STATUSES, splitScope, type Status } from "../../scripts/tickets";
 
 /**
  * Statuses that mean an item is no longer work anyone can pick up, so it drops out of the agreed order.
@@ -188,4 +190,55 @@ export async function toggleNext(db: Database, projectId: OwnedProjectId, ref: s
   ).map((row) => row.ref);
   if (listed && stored.includes(ref)) return getNext(db, projectId);
   return setNext(db, projectId, listed ? [...stored, ref] : stored.filter((candidate) => candidate !== ref), actor);
+}
+
+/**
+ * The Next board as `get_project` and `set_next` draw it (`PROJ-16`): Now, then the Next entries as groups, each item
+ * once. The rules are `nextBoard`'s, shared with the viewer; this only gathers its input.
+ *
+ * **Another project's members are resolved among the owner's own projects**, as `get_item`'s links are: on the hosted
+ * server another person's project can have the same key, and a dep names the owner's. One the owner has not loaded
+ * is drawn as such and counted as open, so a push whose work lives in a nested plan reads as unfinished rather than
+ * empty.
+ *
+ * The Next list is passed without its closed and deleted refs, so the positions it numbers are the ones a reader
+ * can see, while an in-review entry stays in, since Now draws it.
+ */
+export async function boardOf(db: Database, projectId: OwnedProjectId): Promise<NextBoard> {
+  const [self] = await db.select({ key: projects.key, ownerId: projects.ownerId }).from(projects).where(eq(projects.id, projectId));
+  if (self === undefined) throw new Error("no such project");
+
+  const rows = await db
+    .select({ id: items.id, ref: items.ref, status: items.status, title: items.title })
+    .from(items)
+    .where(and(eq(items.projectId, projectId), isNull(items.deletedAt)));
+  const deps = await dependencyRefsByItem(db, projectId);
+  const here: BoardItem[] = rows.map((row) => ({ id: row.ref, status: row.status as Status, title: row.title, deps: deps.get(row.id) ?? [] }));
+
+  const next = await db
+    .select({ ref: items.ref })
+    .from(projectNext)
+    .innerJoin(items, eq(projectNext.itemId, items.id))
+    .where(and(eq(projectNext.projectId, projectId), isNull(items.deletedAt), notInArray(items.status, [...CLOSED_STATUSES])))
+    .orderBy(asc(projectNext.position));
+
+  const named = new Set(here.flatMap((item) => item.deps.flatMap((dep) => splitScope(dep)?.project ?? [])));
+  named.delete(self.key);
+  // A dep that names this project by its own key is unusual but valid, and is this project's item.
+  const elsewhere = new Map<string, BoardItem[]>([[self.key, here]]);
+  if (named.size > 0) {
+    const owned = await db
+      .select({ id: projects.id, key: projects.key })
+      .from(projects)
+      .where(and(eq(projects.ownerId, self.ownerId), inArray(projects.key, [...named])));
+    for (const project of owned) {
+      const theirs = await db
+        .select({ ref: items.ref, status: items.status, title: items.title })
+        .from(items)
+        .where(and(eq(items.projectId, project.id), isNull(items.deletedAt)));
+      // Their deps are not needed: a member is drawn one level deep, with only its children counted.
+      elsewhere.set(project.key, theirs.map((row) => ({ id: row.ref, status: row.status as Status, title: row.title, deps: [] })));
+    }
+  }
+  return nextBoard({ next: next.map((row) => row.ref), items: here, elsewhere });
 }

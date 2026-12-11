@@ -54,7 +54,8 @@ import { areas, comments, items, projects } from "../db/schema";
 import type { OwnedProjectId } from "./owned";
 import { listSections, protocolItem } from "./context";
 import { countComments } from "./comments";
-import { getNext, type NextItem } from "./next";
+import { boardOf } from "./next";
+import type { NextBoard } from "../../scripts/nextBoard";
 import { listAreas, MAX_SHOW_RECENT, type AreaSummary } from "./areas";
 
 /** One board line. The same three fields `list_items` renders, because the pack must not be a second
@@ -82,15 +83,13 @@ export type PackBoard =
   /** Every open item, as the pack has always carried them. A small project loses nothing here. */
   | { kind: "full"; items: PackItem[] }
   /**
-   * The two groups a session acts on, and a count of what that leaves behind.
-   *
-   * They answer different questions and are kept apart for that reason: `inProgress` is "where was I",
-   * `next` is "what did we agree" (`PROJ-8`). An item in both appears only under `next`.
+   * The board a session acts on (`PROJ-16`): Now, what is in progress or in review, then the Next entries in
+   * order, an entry with open deps or children drawn as a group of them. Each item once, where it ranks highest.
+   * `nextBoard`'s rules, so the viewer draws the same thing.
    */
   | {
       kind: "trimmed";
-      inProgress: PackItem[];
-      next: NextItem[];
+      groups: NextBoard;
       /**
        * The project's areas, named and counted - the map that the full listing used to convey by accident.
        * Carried only here, because while every title is shown the areas are already visible in them.
@@ -230,25 +229,24 @@ async function recentItems(db: Database, projectId: OwnedProjectId): Promise<Con
  * misread once and then distrusted.
  */
 async function trimBoard(db: Database, projectId: OwnedProjectId, open: PackItem[]): Promise<PackBoard> {
-  const next = await getNext(db, projectId);
-  const inNext = new Set(next.map((n) => n.ref));
-  // An item that is both in flight and agreed-next appears once, under `next`, where the ordering is the point.
-  const inProgress = open.filter((item) => item.status === "in-progress" && !inNext.has(item.ref));
-
-  const shown = new Set([...inNext, ...inProgress.map((item) => item.ref)]);
+  const groups = await boardOf(db, projectId);
+  // Every ref drawn, tiles and members alike; members from other projects are not this project's open items, and so
+  // never in `open` to subtract.
+  const shown = new Set([...groups.now, ...groups.next].flatMap((tile) => [tile.ref, ...tile.members.map((m) => m.ref)]));
   const counts = new Map<string, number>();
+  let total = 0;
   for (const item of open) {
     if (shown.has(item.ref)) continue;
+    total++;
     counts.set(item.status, (counts.get(item.status) ?? 0) + 1);
   }
 
   return {
     kind: "trimmed",
-    inProgress,
-    next,
+    groups,
     areas: await listAreas(db, projectId),
     held: {
-      total: open.length - shown.size,
+      total,
       // Descending, so the biggest pile leads: that is the one a caller is most likely to want a tool for.
       byStatus: [...counts].map(([status, count]) => ({ status, count })).sort((a, b) => b.count - a.count || a.status.localeCompare(b.status)),
     },

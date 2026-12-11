@@ -21,7 +21,7 @@ import type { OwnedProjectId } from "../domain/owned";
 import { createProjectWithDefaults, DEFAULT_PROTOCOL } from "../domain/projects";
 import { setSection } from "../domain/context";
 import { addComment, SHORT_ID } from "../domain/comments";
-import { INSTRUCTIONS, registerTools } from "./tools";
+import { INSTRUCTIONS, MEMBERS_SHOWN, registerTools } from "./tools";
 import { LINKS_SHOWN } from "../domain/links";
 import { ensureUser } from "../domain/users";
 
@@ -610,7 +610,7 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     for (let i = 0; i < n; i++) await createItem(db, { projectId, area: "MCP", title: `title ${i}` }, ACTOR);
   };
 
-  it("numbers the order and reports a blocker rather than refusing it", async () => {
+  it("numbers the order and draws a blocker under its entry rather than refusing it (PROJ-16)", async () => {
     const { db, ownerId } = await freshDb();
     const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
     await createItem(db, { projectId: project.id, area: "DATA", title: "schema" }, ACTOR);
@@ -618,8 +618,9 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     const tools = toolsOf(db, ownerId);
 
     const reply = said(await tools.get("set_next")!({ project: "apm", refs: ["MCP-1", "DATA-1"] }));
-    expect(reply).toContain("1. MCP-1 [to-do] server (blocked by DATA-1 [to-do])");
-    expect(reply).toContain("2. DATA-1 [to-do] schema");
+    expect(reply).toContain("1. MCP-1 [to-do] server (0 of 1 done)\n  - DATA-1 [to-do] schema");
+    // Drawn once, under the entry ranked above it, with its own place kept and said.
+    expect(reply).toContain("(also on Next, drawn above: 2. DATA-1 is under MCP-1)");
 
     expect(said(await tools.get("set_next")!({ project: "apm", refs: [] }))).toBe("next: cleared");
   });
@@ -637,7 +638,7 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     expect(reply).not.toContain("DATA-1");
   });
 
-  it("replaces the open listing with two headed groups and a count, once the board is big", async () => {
+  it("replaces the open listing with Now, Next and a count, once the board is big", async () => {
     const { db, ownerId } = await freshDb();
     const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
     await seedBoard(db, project.id, FULL_BOARD_LIMIT + 1);
@@ -646,13 +647,30 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     await tools.get("set_next")!({ project: "apm", refs: ["MCP-5"] });
 
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
-    expect(pack).toContain("## In progress (1)\nMCP-1 [in-progress] title 0");
-    expect(pack).toContain("## Next (1)\nMCP-5 [to-do] title 4");
+    expect(pack).toContain("## Now (1)\n- MCP-1 [in-progress] title 0");
+    expect(pack).toContain("## Next (1)\n1. MCP-5 [to-do] title 4");
     expect(pack).not.toContain("## Open items");
     // "More open items", never "items": the groups above are a partial view of the same set, so a count that
     // silently overlapped them would get misread once and then distrusted.
     expect(pack).toContain(`- ${FULL_BOARD_LIMIT - 1} more open items (${FULL_BOARD_LIMIT - 1} to-do) - list_items`);
     expect(pack).not.toContain("title 9]"); // the rest of the board is genuinely gone, not merely reordered
+  });
+
+  it("carries six of a push's members, names the rest, and says where one drawn above is (PROJ-16)", async () => {
+    const { db, ownerId } = await freshDb();
+    const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    await seedBoard(db, project.id, FULL_BOARD_LIMIT + 1);
+    const deps = Array.from({ length: MEMBERS_SHOWN + 2 }, (_, i) => `MCP-${i + 1}`);
+    await createItem(db, { projectId: project.id, area: "PUSH", title: "a release", deps }, ACTOR);
+    await createItem(db, { projectId: project.id, area: "VIEW", title: "a view", status: "in-progress", deps: ["MCP-3"] }, ACTOR);
+    const tools = toolsOf(db, ownerId);
+    await tools.get("set_next")!({ project: "apm", refs: ["PUSH-1"] });
+
+    const pack = said(await tools.get("get_project")!({ project: "apm" }));
+    expect(pack).toContain("## Now (1)\n- VIEW-1 [in-progress] a view (0 of 1 done)\n  - MCP-3 [to-do] title 2");
+    expect(pack).toContain(`1. PUSH-1 [to-do] a release (0 of ${deps.length} done)\n  - MCP-1 [to-do] title 0`);
+    expect(pack).toContain(`  - and 1 more: get_item PUSH-1\n  - (MCP-3 is under VIEW-1 in Now)`);
+    expect(pack).not.toContain("MCP-8 [to-do]");
   });
 
   it("says no order was recorded rather than printing a heading over nothing", async () => {

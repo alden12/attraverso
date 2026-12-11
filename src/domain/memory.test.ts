@@ -201,7 +201,7 @@ describe("resume", () => {
     await close();
   });
 
-  it("keeps carrying the whole board up to FULL_BOARD_LIMIT, then trims to the two groups (PROJ-8)", async () => {
+  it("keeps carrying the whole board up to FULL_BOARD_LIMIT, then trims to Now and Next (PROJ-8)", async () => {
     // A threshold rather than a truncation: the first 30 of 128 by (area, sort_path) would be an alphabetical
     // prefix presented as a board. So the board is carried whole or replaced, and never sliced.
     const { db, ownerId, close } = await freshDb();
@@ -214,7 +214,7 @@ describe("resume", () => {
     await close();
   });
 
-  it("shows what is in flight and what was agreed next, and counts the rest by status (PROJ-8)", async () => {
+  it("shows what is in flight and what was agreed next, and counts the rest by status (PROJ-8, PROJ-16)", async () => {
     const { db, ownerId, close } = await freshDb();
     const p = await project(db, ownerId);
     for (let n = 0; n < FULL_BOARD_LIMIT + 1; n++) await createItem(db, { projectId: p.id, area: "MCP", title: `t${n}` }, ACTOR);
@@ -225,15 +225,41 @@ describe("resume", () => {
 
     const { board } = await resumeProject(db, p.id);
     if (board.kind !== "trimmed") throw new Error("expected a trimmed board");
-    // MCP-2 is both in flight and agreed next: it appears once, under `next`, where the ordering is the point.
-    expect(board.inProgress.map((i) => i.ref)).toEqual(["MCP-1"]);
-    expect(board.next.map((n) => n.ref)).toEqual(["MCP-4", "MCP-2"]);
+    // MCP-2 is both in flight and agreed next: it is drawn once, in Now, and its place on Next is kept.
+    expect(board.groups.now.map((tile) => tile.ref)).toEqual(["MCP-2", "MCP-1"]);
+    expect(board.groups.next.map((tile) => tile.ref)).toEqual(["MCP-4"]);
+    expect(board.groups.hidden).toEqual([{ ref: "MCP-2", position: 2, tile: "MCP-2", section: "now" }]);
     // Exactly the open items not listed above, so the count can never overlap what was just printed.
     expect(board.held.total).toBe(FULL_BOARD_LIMIT + 1 - 3);
     expect(board.held.byStatus).toEqual([
       { status: "to-do", count: FULL_BOARD_LIMIT + 1 - 4 },
       { status: "planning", count: 1 },
     ]);
+    await close();
+  });
+
+  it("draws a Next entry's deps as its group, another project's included, and does not count them as held (PROJ-16)", async () => {
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    const other = await createProject(db, { key: "rev", name: "Reviewer", type: "software", ownerId }, ACTOR);
+    await createItem(db, { projectId: other.id, area: "ARCH", title: "a reviewer fix" }, ACTOR);
+    for (let n = 0; n < FULL_BOARD_LIMIT + 1; n++) await createItem(db, { projectId: p.id, area: "MCP", title: `t${n}` }, ACTOR);
+    await createItem(db, { projectId: p.id, area: "PUSH", title: "a release", deps: ["MCP-1", "MCP-2", "rev:ARCH-1", "gone:OPS-1"] }, ACTOR);
+    await setStatus(db, { projectId: p.id, ref: "MCP-2", status: "done" }, ACTOR);
+    await setNext(db, p.id, ["PUSH-1", "MCP-1"], ACTOR);
+
+    const { board } = await resumeProject(db, p.id);
+    if (board.kind !== "trimmed") throw new Error("expected a trimmed board");
+    const [push] = board.groups.next;
+    expect(push!.members.map((m) => [m.ref, m.item?.title ?? null])).toEqual([
+      ["MCP-1", "t0"],
+      ["gone:OPS-1", null],
+      ["rev:ARCH-1", "a reviewer fix"],
+    ]);
+    expect(push!.progress).toEqual({ done: 1, total: 4 });
+    expect(board.groups.hidden.map((h) => h.ref)).toEqual(["MCP-1"]);
+    // 31 MCP items, one done and one drawn in the push; the push itself is drawn.
+    expect(board.held.total).toBe(FULL_BOARD_LIMIT - 1);
     await close();
   });
 
@@ -244,8 +270,7 @@ describe("resume", () => {
 
     const { board } = await resumeProject(db, p.id);
     if (board.kind !== "trimmed") throw new Error("expected a trimmed board");
-    expect(board.inProgress).toEqual([]);
-    expect(board.next).toEqual([]);
+    expect(board.groups).toEqual({ now: [], next: [], hidden: [] });
     expect(board.held.total).toBe(FULL_BOARD_LIMIT + 1); // everything is held, and the reply has to say so
     await close();
   });

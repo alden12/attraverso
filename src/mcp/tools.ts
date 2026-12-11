@@ -27,7 +27,8 @@ import { renameItems, renamedTo, type Renamed } from "../domain/rename";
 import { itemLinks, LINKS_SHOWN, type ItemLinks, type Link } from "../domain/links";
 import type { Mentions } from "../domain/mentions";
 import { resumeProject, type ContextPack, type PackBoard } from "../domain/memory";
-import { setNext, type NextItem } from "../domain/next";
+import { boardOf, setNext } from "../domain/next";
+import type { BoardTile, NextBoard, Place } from "../../scripts/nextBoard";
 import { listAreas, MAX_AREA_DESCRIPTION, MAX_AREA_NAME, MAX_SHOW_RECENT, MIN_AREA_BODY, setArea, type AreaSummary } from "../domain/areas";
 import { aggregateSeries, listMetrics, recordMeasurements, type Measurement } from "../domain/measurements";
 import { toRecords } from "../serialise/measurements";
@@ -170,19 +171,6 @@ function fmtDates(start: string | null, due: string | null): string {
   if (start !== null) return ` (from ${start})`;
   return "";
 }
-
-/**
- * A blocker, with its own status. `DATA-1 [review]` and `DATA-1 [planning]` are very different situations - one
- * is a merge away, the other has not been started - and only the reader knows whether either actually stops
- * them, so the line reports rather than judges.
- */
-const fmtBlockers = (blockers: { ref: string; status: string }[]): string =>
-  blockers.length === 0 ? "" : ` (blocked by ${blockers.map((b) => `${b.ref} [${b.status}]`).join(", ")})`;
-
-/** The agreed order, numbered so the positions are addressable when someone asks to move one. A blocker is
- *  annotated rather than hidden: it is information about the item, not a reason it should not be listed. */
-const fmtNext = (list: NextItem[]): string =>
-  list.map((n, index) => `${index + 1}. ${fmtItem(n)}${fmtBlockers(n.blockedBy)}`).join("\n");
 
 /**
  * Areas as a table of contents. Shared by `list_areas` and the pack, so the two cannot drift (`CTX-4`).
@@ -338,24 +326,19 @@ function fmtPack(pack: ContextPack): string {
 }
 
 /**
- * The board: either every open item, or the two groups a session acts on (`PROJ-8`).
+ * The board: either every open item, or Now and the Next groups (`PROJ-16`).
  *
- * **Two headed groups rather than one merged list**, because they answer different questions - in-progress is
- * "where was I", next is "what did we agree" - and a merged list loses which is which.
- *
- * A blocked item is **annotated, not withheld**: wanting to do something before it is unblocked is a real
- * intention, and usually the reason to go unblock the dependency. The pack says so on the line rather than
- * quietly reordering around it.
+ * **Two headed sections rather than one merged list**, because they answer different questions - Now is "where was
+ * I", Next is "what did we agree" - and a merged list loses which is which.
  */
 function fmtBoard(board: PackBoard): string[] {
   if (board.kind === "full") {
     return ["## Open items", board.items.length > 0 ? board.items.map(fmtItem).join("\n") : "(none)"];
   }
+  const { now, next } = board.groups;
   const lines: string[] = [];
-  if (board.inProgress.length > 0) lines.push(`## In progress (${board.inProgress.length})`, board.inProgress.map(fmtItem).join("\n"), "");
-  if (board.next.length > 0) {
-    lines.push(`## Next (${board.next.length})`, board.next.map((n) => `${fmtItem(n)}${fmtBlockers(n.blockedBy)}`).join("\n"), "");
-  }
+  if (now.length > 0) lines.push(`## Now (${now.length})`, ...now.flatMap((tile) => fmtTile(tile, "-")), "");
+  if (next.length > 0) lines.push(`## Next (${next.length})`, ...fmtLanes(board.groups), "");
   // Nothing in flight and no agreed order, on a board too big to carry: say so rather than print a heading
   // over nothing. `fmtHeld` still names the count and the tool, so this is not a dead end.
   if (lines.length === 0) lines.push("## Board", `nothing in progress, and no order recorded - set one with set_next, or list the backlog with list_items`);
@@ -363,6 +346,43 @@ function fmtBoard(board: PackBoard): string[] {
   // area, so this would be a second copy. Once it is replaced, nothing else says that CAL or SCHED exist.
   if (board.areas.length > 0) lines.push("## Areas", fmtAreas(board.areas), "");
   return lines.filter((line, index) => !(line === "" && index === lines.length - 1));
+}
+
+/** How many of a group's members a line of text carries before naming the rest. A push can have dozens, and the
+ *  pack's budget is what keeps `get_project` worth calling; `get_item` lists every link. */
+export const MEMBERS_SHOWN = 6;
+
+const fmtPlace = (place: Place & { ref: string }): string =>
+  place.tile === place.ref ? `${place.ref} is ${place.section === "now" ? "in Now" : "its own entry on Next"}` : `${place.ref} is under ${place.tile}${place.section === "now" ? " in Now" : ""}`;
+
+/**
+ * One group: its line with its progress, then its open members indented under it, the first `MEMBERS_SHOWN` of
+ * them (in progress first), then the count of the rest and where they are. A member drawn higher up is named with
+ * where, since the progress still counts it.
+ */
+function fmtTile(tile: BoardTile, lead: string): string[] {
+  const progress = tile.progress === null ? "" : ` (${tile.progress.done} of ${tile.progress.total} done)`;
+  const members = tile.members.slice(0, MEMBERS_SHOWN).map((m) => {
+    if (m.item === null) return `  - ${m.ref} (its plan is not loaded)`;
+    const children = m.children === null ? "" : ` (${m.children.open} of ${m.children.total} open)`;
+    return `  - ${fmtItem({ ref: m.ref, status: m.item.status, title: m.item.title })}${children}`;
+  });
+  const rest = tile.members.length - MEMBERS_SHOWN;
+  return [
+    `${lead} ${fmtItem({ ref: tile.ref, status: tile.item.status, title: tile.item.title })}${progress}`,
+    ...members,
+    ...(rest > 0 ? [`  - and ${rest} more: get_item ${tile.ref}`] : []),
+    ...tile.elsewhere.map((place) => `  - (${fmtPlace(place)})`),
+  ];
+}
+
+/** The Next entries, numbered by their place on the list so a position can be named when moving one; an entry drawn
+ *  higher up leaves a gap, which the last line explains. */
+function fmtLanes(board: NextBoard): string[] {
+  return [
+    ...board.next.flatMap((tile) => fmtTile(tile, `${tile.position}.`)),
+    ...(board.hidden.length > 0 ? [`(also on Next, drawn above: ${board.hidden.map((h) => `${h.position}. ${fmtPlace(h)}`).join("; ")})`] : []),
+  ];
 }
 
 /**
@@ -824,7 +844,9 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         "Record the order to work in: item refs, most important first. Replaces the whole list (pass [] to " +
         "clear it), because a list you can only append to is one nobody re-examines. Rank it rather than " +
         "collect into it: each ref's place should say what it beats. This is a stated intention, not a constraint: it does " +
-        "not gate anything, and an item whose dependencies are unmet is flagged rather than refused. " +
+        "not gate anything, and an item whose dependencies are unmet is listed with them under it rather than refused. " +
+        "An item whose deps are its work (a push: a release, a feature) is drawn as a group of them, so rank pushes " +
+        "rather than each of their pieces. " +
         "get_project reads it back, so this is how an agreed order survives the conversation that produced it.",
       inputSchema: {
         project: z.string(),
@@ -834,15 +856,17 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
     async ({ project, refs }): Promise<CallToolResult> =>
       guarded(async () => {
         const p = await resolveProject(db, caller, project);
-        const list = await setNext(db, p.id, refs, ACTOR);
+        await setNext(db, p.id, refs, ACTOR);
         await store.persist();
+        const board = await boardOf(db, p.id);
         // Written and shown can differ: a `done` ref is stored but filtered out of every read, and letting
         // that pass silently would look like the write dropped it.
-        const dropped = refs.length - list.length;
+        const listed = new Set([...board.next.map((tile) => tile.ref), ...board.hidden.map((entry) => entry.ref)]);
+        const dropped = new Set(refs).size - listed.size;
         return text(
           [
-            list.length > 0 ? `next, in order:\n${fmtNext(list)}` : "next: cleared",
-            dropped > 0 ? `(${dropped} ref${dropped === 1 ? "" : "s"} stored but not shown: already done, in review, or deleted)` : null,
+            listed.size > 0 ? `next, in order:\n${fmtLanes(board).join("\n")}` : "next: cleared",
+            dropped > 0 ? `(${dropped} ref${dropped === 1 ? "" : "s"} stored but not shown: already done, or deleted)` : null,
           ]
             .filter((line) => line !== null)
             .join("\n"),
