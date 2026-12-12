@@ -231,8 +231,9 @@ export function asPlan(store: Store): Store {
       const live = (project.items ?? []).filter((item) => item.deleted_at === undefined);
       const present = new Set(live.map((item) => item.ref));
       // The agreed order carries only *actionable* items - the same `NOT_ACTIONABLE` rule `getNext` applies on
-      // the read side (`PROJ-8`), imported rather than restated so the viewer and the pack cannot disagree
-      // about what is next. Filtered for display and never cleaned up on write, so reopening an item restores
+      // the read side (`PROJ-8`), imported rather than restated so the two cannot disagree about what is next.
+      // `get_project`'s board keeps review entries for its Now section (`boardOf`), so it numbers Next differently
+      // until the viewer draws that board too (`VIEW-75.1`). Filtered for display and never cleaned up on write, so reopening an item restores
       // its place. It belongs here rather than in the viewer, because this is already the projection that
       // strips references to dropped items.
       const actionable = new Set(live.filter((item) => !NOT_ACTIONABLE.includes(item.status)).map((item) => item.ref));

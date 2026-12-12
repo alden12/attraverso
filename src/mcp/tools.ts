@@ -335,10 +335,7 @@ function fmtBoard(board: PackBoard): string[] {
   if (board.kind === "full") {
     return ["## Open items", board.items.length > 0 ? board.items.map(fmtItem).join("\n") : "(none)"];
   }
-  const { now, next } = board.groups;
-  const lines: string[] = [];
-  if (now.length > 0) lines.push(`## Now (${now.length})`, ...now.flatMap((tile) => fmtTile(tile, "-")), "");
-  if (next.length > 0) lines.push(`## Next (${next.length})`, ...fmtLanes(board.groups), "");
+  const lines = fmtNowAndNext(board.groups);
   // Nothing in flight and no agreed order, on a board too big to carry: say so rather than print a heading
   // over nothing. `fmtHeld` still names the count and the tool, so this is not a dead end.
   if (lines.length === 0) lines.push("## Board", `nothing in progress, and no order recorded - set one with set_next, or list the backlog with list_items`);
@@ -355,10 +352,17 @@ export const MEMBERS_SHOWN = 6;
 const fmtPlace = (place: Place & { ref: string }): string =>
   place.tile === place.ref ? `${place.ref} is ${place.section === "now" ? "in Now" : "its own entry on Next"}` : `${place.ref} is under ${place.tile}${place.section === "now" ? " in Now" : ""}`;
 
+/** A group's members drawn higher up, on one line and to the same cap as its members: a push being adopted can have
+ *  most of its pieces ranked above it, and a line each would cost the pack what `MEMBERS_SHOWN` saves. */
+const fmtElsewhere = (places: BoardTile["elsewhere"]): string => {
+  const rest = places.length - MEMBERS_SHOWN;
+  return places.slice(0, MEMBERS_SHOWN).map(fmtPlace).join("; ") + (rest > 0 ? `; and ${rest} more` : "");
+};
+
 /**
  * One group: its line with its progress, then its open members indented under it, the first `MEMBERS_SHOWN` of
- * them (in progress first), then the count of the rest and where they are. A member drawn higher up is named with
- * where, since the progress still counts it.
+ * them (in progress first), then the count of the rest, then the members drawn higher up and where, since the
+ * progress still counts them.
  */
 function fmtTile(tile: BoardTile, lead: string): string[] {
   const progress = tile.progress === null ? "" : ` (${tile.progress.done} of ${tile.progress.total} done)`;
@@ -372,7 +376,7 @@ function fmtTile(tile: BoardTile, lead: string): string[] {
     `${lead} ${fmtItem({ ref: tile.ref, status: tile.item.status, title: tile.item.title })}${progress}`,
     ...members,
     ...(rest > 0 ? [`  - and ${rest} more: get_item ${tile.ref}`] : []),
-    ...tile.elsewhere.map((place) => `  - (${fmtPlace(place)})`),
+    ...(tile.elsewhere.length > 0 ? [`  - (drawn above: ${fmtElsewhere(tile.elsewhere)})`] : []),
   ];
 }
 
@@ -383,6 +387,20 @@ function fmtLanes(board: NextBoard): string[] {
     ...board.next.flatMap((tile) => fmtTile(tile, `${tile.position}.`)),
     ...(board.hidden.length > 0 ? [`(also on Next, drawn above: ${board.hidden.map((h) => `${h.position}. ${fmtPlace(h)}`).join("; ")})`] : []),
   ];
+}
+
+/**
+ * Now, then Next, each headed and followed by a blank line, or nothing for an empty one. Shared by the pack and
+ * `set_next`'s reply, so "drawn above ... in Now" in either always points at a section that is there. Next is
+ * headed by how many entries it has, hidden ones included, and drawn even when all of them are hidden, since the
+ * line placing them is the only thing that says they are still on it.
+ */
+function fmtNowAndNext(board: NextBoard): string[] {
+  const lines: string[] = [];
+  if (board.now.length > 0) lines.push(`## Now (${board.now.length})`, ...board.now.flatMap((tile) => fmtTile(tile, "-")), "");
+  const entries = board.next.length + board.hidden.length;
+  if (entries > 0) lines.push(`## Next (${entries})`, ...fmtLanes(board), "");
+  return lines;
 }
 
 /**
@@ -859,14 +877,17 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         await setNext(db, p.id, refs, ACTOR);
         await store.persist();
         const board = await boardOf(db, p.id);
-        // Written and shown can differ: a `done` ref is stored but filtered out of every read, and letting
+        // Written and shown can differ: a closed ref is stored but filtered out of every read, and letting
         // that pass silently would look like the write dropped it.
         const listed = new Set([...board.next.map((tile) => tile.ref), ...board.hidden.map((entry) => entry.ref)]);
         const dropped = new Set(refs).size - listed.size;
+        // Now as well as Next, as `get_project` draws them: an entry in progress or in review is placed "in Now", and
+        // the reply has to show that section for the line saying so to point at anything.
+        const sections = fmtNowAndNext(board);
         return text(
           [
-            listed.size > 0 ? `next, in order:\n${fmtLanes(board).join("\n")}` : "next: cleared",
-            dropped > 0 ? `(${dropped} ref${dropped === 1 ? "" : "s"} stored but not shown: already done, or deleted)` : null,
+            listed.size > 0 ? sections.slice(0, sections.at(-1) === "" ? -1 : undefined).join("\n") : "next: cleared",
+            dropped > 0 ? `(${dropped} ref${dropped === 1 ? "" : "s"} stored but not shown: already closed (done or context), or deleted)` : null,
           ]
             .filter((line) => line !== null)
             .join("\n"),

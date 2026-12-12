@@ -91,6 +91,27 @@ describe("nextBoard", () => {
     expect(shape(nextBoard({ next: ["DIST-8"], items })).next).toEqual([["DIST-8", []]]);
   });
 
+  it("never loses an active item under an entry that is itself drawn under a higher one", () => {
+    // Every ref drawn anywhere, as a tile or as a member: an active item must be one of them.
+    const drawn = (board: NextBoard) => new Set([...board.now, ...board.next].flatMap((t) => [t.ref, ...t.members.map((m) => m.ref)]));
+    const items = [item("PUSH-1", "to-do", ["DIST-17"]), item("DIST-17", "to-do", ["IMP-21"]), item("IMP-21", "in-progress")];
+    // DIST-17 is drawn in PUSH-1's lane and hidden as an entry, so it has no lane to keep IMP-21 in.
+    const board = nextBoard({ next: ["PUSH-1", "DIST-17"], items });
+    expect(shape(board)).toEqual({ now: [["IMP-21", []]], next: [["PUSH-1", ["DIST-17"]]], hidden: ["DIST-17 in PUSH-1"] });
+    // The same without DIST-17 on Next, and with it ranked first, where its own lane does keep IMP-21.
+    expect(shape(nextBoard({ next: ["PUSH-1"], items })).now).toEqual([["IMP-21", []]]);
+    expect(shape(nextBoard({ next: ["DIST-17", "PUSH-1"], items }))).toEqual({ now: [], next: [["DIST-17", ["IMP-21"]], ["PUSH-1", []]], hidden: [] });
+    // Hidden under an item in Now rather than a lane: the same holds.
+    const underNow = [item("VIEW-1", "in-progress", ["DIST-17"]), ...items.slice(1)];
+    const held = nextBoard({ next: ["DIST-17"], items: underNow });
+    expect(shape(held)).toEqual({ now: [["IMP-21", []], ["VIEW-1", ["DIST-17"]]], next: [], hidden: ["DIST-17 in VIEW-1"] });
+    // Two levels of hiding, and a review item at the bottom.
+    const deep = [item("PUSH-1", "to-do", ["PUSH-2"]), item("PUSH-2", "to-do", ["DIST-17"]), item("DIST-17", "to-do", ["IMP-21"]), item("IMP-21", "review")];
+    const both = nextBoard({ next: ["PUSH-1", "PUSH-2", "DIST-17"], items: deep });
+    expect(drawn(both).has("IMP-21")).toBe(true);
+    expect(drawn(both).has("DIST-17")).toBe(true);
+  });
+
   it("draws a member of an item in Now under it, and the push it belongs to names that", () => {
     const items = [item("VIEW-74", "in-progress"), item("VIEW-74.1", "done"), item("VIEW-74.2"), item("PUSH-1", "to-do", ["VIEW-74.2", "DIST-8"]), item("DIST-8")];
     const board = nextBoard({ next: ["PUSH-1"], items });

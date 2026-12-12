@@ -669,8 +669,38 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
     expect(pack).toContain("## Now (1)\n- VIEW-1 [in-progress] a view (0 of 1 done)\n  - MCP-3 [to-do] title 2");
     expect(pack).toContain(`1. PUSH-1 [to-do] a release (0 of ${deps.length} done)\n  - MCP-1 [to-do] title 0`);
-    expect(pack).toContain(`  - and 1 more: get_item PUSH-1\n  - (MCP-3 is under VIEW-1 in Now)`);
+    expect(pack).toContain(`  - and 1 more: get_item PUSH-1\n  - (drawn above: MCP-3 is under VIEW-1 in Now)`);
     expect(pack).not.toContain("MCP-8 [to-do]");
+  });
+
+  it("draws a parent member with its children's count, and an unloaded plan's member as such (PROJ-16)", async () => {
+    const { db, ownerId } = await freshDb();
+    const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    await seedBoard(db, project.id, FULL_BOARD_LIMIT + 1);
+    await createItem(db, { projectId: project.id, parent: "MCP-1", title: "sub one" }, ACTOR);
+    await createItem(db, { projectId: project.id, parent: "MCP-1", title: "sub two", status: "done" }, ACTOR);
+    await createItem(db, { projectId: project.id, area: "PUSH", title: "a release", deps: ["MCP-1", "gone:OPS-1"] }, ACTOR);
+    const tools = toolsOf(db, ownerId);
+    await tools.get("set_next")!({ project: "apm", refs: ["PUSH-1"] });
+
+    const pack = said(await tools.get("get_project")!({ project: "apm" }));
+    expect(pack).toContain("1. PUSH-1 [to-do] a release (0 of 2 done)\n  - MCP-1 [to-do] title 0 (1 of 2 open)\n  - gone:OPS-1 (its plan is not loaded)");
+  });
+
+  it("shows Now in set_next's reply, so an entry placed in Now is drawn there (PROJ-16)", async () => {
+    const { db, ownerId } = await freshDb();
+    const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    await createItem(db, { projectId: project.id, area: "MCP", title: "in flight", status: "in-progress" }, ACTOR);
+    await createItem(db, { projectId: project.id, area: "MCP", title: "after it" }, ACTOR);
+    const tools = toolsOf(db, ownerId);
+
+    const reply = said(await tools.get("set_next")!({ project: "apm", refs: ["MCP-1", "MCP-2"] }));
+    expect(reply).toBe(
+      "## Now (1)\n- MCP-1 [in-progress] in flight\n\n## Next (2)\n2. MCP-2 [to-do] after it\n(also on Next, drawn above: 1. MCP-1 is in Now)",
+    );
+    // Every entry active: Next is still headed, since the line placing them is all that says they are on it.
+    const only = said(await tools.get("set_next")!({ project: "apm", refs: ["MCP-1"] }));
+    expect(only).toBe("## Now (1)\n- MCP-1 [in-progress] in flight\n\n## Next (1)\n(also on Next, drawn above: 1. MCP-1 is in Now)");
   });
 
   it("says no order was recorded rather than printing a heading over nothing", async () => {

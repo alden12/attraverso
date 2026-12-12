@@ -51,6 +51,10 @@ import { CLOSED_STATUSES, splitScope, type Status } from "../../scripts/tickets"
  *
  * Deliberately *not* applied to blockers below: a dependency in review is not merged, so it is still in the
  * way. "Cannot be picked up" and "no longer blocks" are different questions.
+ *
+ * **`get_project`'s board does not use it** (`PROJ-16`): `boardOf` keeps a review entry on Next, because Now draws
+ * what is in review. This still governs `getNext` and the viewer's feed, so until the viewer draws that board too
+ * (`VIEW-75.1`) the two number Next differently when a review entry is on it.
  */
 export const NOT_ACTIONABLE: string[] = [...CLOSED_STATUSES, "review"];
 
@@ -194,7 +198,7 @@ export async function toggleNext(db: Database, projectId: OwnedProjectId, ref: s
 
 /**
  * The Next board as `get_project` and `set_next` draw it (`PROJ-16`): Now, then the Next entries as groups, each item
- * once. The rules are `nextBoard`'s, shared with the viewer; this only gathers its input.
+ * once. The rules are `nextBoard`'s, which the viewer moves onto in `VIEW-75.1`; this only gathers its input.
  *
  * **Another project's members are resolved among the owner's own projects**, as `get_item`'s links are: on the hosted
  * server another person's project can have the same key, and a dep names the owner's. One the owner has not loaded
@@ -202,7 +206,8 @@ export async function toggleNext(db: Database, projectId: OwnedProjectId, ref: s
  * empty.
  *
  * The Next list is passed without its closed and deleted refs, so the positions it numbers are the ones a reader
- * can see, while an in-review entry stays in, since Now draws it.
+ * can see, while an in-review entry stays in, since Now draws it. That is a different filter from `NOT_ACTIONABLE`,
+ * which `getNext` and the viewer's feed still apply, until `VIEW-75.1` puts the viewer on this board.
  */
 export async function boardOf(db: Database, projectId: OwnedProjectId): Promise<NextBoard> {
   const [self] = await db.select({ key: projects.key, ownerId: projects.ownerId }).from(projects).where(eq(projects.id, projectId));
@@ -231,13 +236,17 @@ export async function boardOf(db: Database, projectId: OwnedProjectId): Promise<
       .select({ id: projects.id, key: projects.key })
       .from(projects)
       .where(and(eq(projects.ownerId, self.ownerId), inArray(projects.key, [...named])));
-    for (const project of owned) {
+    // One query for all of them rather than one each, which on the hosted server is a round trip per project on
+    // every `get_project`.
+    const keyOf = new Map(owned.map((project) => [project.id, project.key]));
+    for (const project of owned) elsewhere.set(project.key, []);
+    if (owned.length > 0) {
       const theirs = await db
-        .select({ ref: items.ref, status: items.status, title: items.title })
+        .select({ projectId: items.projectId, ref: items.ref, status: items.status, title: items.title })
         .from(items)
-        .where(and(eq(items.projectId, project.id), isNull(items.deletedAt)));
+        .where(and(inArray(items.projectId, [...keyOf.keys()]), isNull(items.deletedAt)));
       // Their deps are not needed: a member is drawn one level deep, with only its children counted.
-      elsewhere.set(project.key, theirs.map((row) => ({ id: row.ref, status: row.status as Status, title: row.title, deps: [] })));
+      for (const row of theirs) elsewhere.get(keyOf.get(row.projectId)!)!.push({ id: row.ref, status: row.status as Status, title: row.title, deps: [] });
     }
   }
   return nextBoard({ next: next.map((row) => row.ref), items: here, elsewhere });

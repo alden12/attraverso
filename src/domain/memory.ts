@@ -85,7 +85,7 @@ export type PackBoard =
   /**
    * The board a session acts on (`PROJ-16`): Now, what is in progress or in review, then the Next entries in
    * order, an entry with open deps or children drawn as a group of them. Each item once, where it ranks highest.
-   * `nextBoard`'s rules, so the viewer draws the same thing.
+   * `nextBoard`'s rules, which the viewer moves onto in `VIEW-75.1`.
    */
   | {
       kind: "trimmed";
