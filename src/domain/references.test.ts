@@ -15,8 +15,7 @@ import { createProject } from "./projects";
 import { createItem, deleteItem, editItem } from "./items";
 import { setSection } from "./context";
 import { hasPointer } from "./references";
-import { exportStore, importStore, parseStore } from "../serialise/plan";
-import { stringify } from "yaml";
+import { exportStore, importStore, parseStore, stringifyStore } from "../serialise/plan";
 
 const ACTOR = "test";
 
@@ -180,7 +179,7 @@ describe("deleting a context item (CTX-13, CTX-19.2)", () => {
     const exported = await exportStore(db, ownerId);
     const references = exported.projects[0]!.items[0]!.references!;
     references.R7K2 = references.r7k2!;
-    expect(() => parseStore(stringify(exported))).toThrow(/lowercase letters and digits/);
+    expect(() => parseStore(stringifyStore(exported))).toThrow(/lowercase letters and digits/);
     await close();
   });
 });

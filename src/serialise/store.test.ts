@@ -278,7 +278,8 @@ describe("YAML store", () => {
     // written before the rename unloadable, which would turn a house rule into a corrupt store.
     const db = await freshDb();
     const essay = "x".repeat(MAX_BODY * 3);
-    const legacy = `projects:
+    const legacy = `format: 1
+projects:
   - key: apm
     name: AI PM
     type: software

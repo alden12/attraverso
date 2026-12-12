@@ -155,7 +155,8 @@ npx attraverso upgrade
 It converts every plan the server would load from there (or the files and folders you name after it), renames an
 old `*.apm.yaml` to `attraverso.yaml` and its `.apm/` folder to `.attraverso/`, and leaves the result for you to look
 over and commit. Two old plans sharing one folder are left alone, to merge into one by hand first. Each plan file
-now records its format (`format: 1`), so a plan written by a newer attraverso is refused rather than half read.
+now records its format (`format: 1`), so a plan written by a newer attraverso is refused rather than half read, and
+one without the line is refused until the upgrade adds it, even when nothing else in it needs converting.
 
 ### Claude Desktop
 

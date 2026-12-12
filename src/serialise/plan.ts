@@ -226,8 +226,8 @@ export type Settings = z.infer<typeof settingsSchema>;
  * The plan file's format (`DIST-17`): which shape of file this code reads and writes. A number of its own rather than
  * the package version, which moves every release and would put a one-line diff in every plan on every upgrade; this
  * moves only when the shape does. Every save writes it, and it stands for the plan's `.attraverso/` side files too.
- * A file without one is format 1 when it holds nothing older (`formatProblem`), so a plan written by a late 0.x loads
- * unchanged and gains the line on its next save.
+ * A file without one is refused (`formatProblem`), even one in today's shape: only 0.x and hand-written files lack it,
+ * and `npx attraverso upgrade` adds the line to a file that needs nothing else.
  */
 export const PLAN_FORMAT = 1;
 
@@ -924,7 +924,8 @@ export function parseReferences(text: string): ReferencesFile {
 const OLD_PROJECT_KEYS = ["notes", "sessions", "context", "context_references"];
 const OLD_ITEM_KEYS = ["notes", "priority"];
 
-/** Why this code won't load a raw plan file, or null when it will: a newer format, or a 0.x shape still in it. */
+/** Why this code won't load a raw plan file, or null when it will: a newer format, a 0.x shape still in it, or no
+ *  format number at all. */
 export function formatProblem(raw: unknown): { newer: boolean; problem: string } | null {
   if (raw === null || typeof raw !== "object") return null;
   const { format, projects } = raw as { format?: unknown; projects?: unknown };
@@ -939,11 +940,19 @@ export function formatProblem(raw: unknown): { newer: boolean; problem: string }
     for (const key of OLD_PROJECT_KEYS) if (key in project) found.add(`\`${key}\``);
     for (const item of objects((project as { items?: unknown }).items)) for (const key of OLD_ITEM_KEYS) if (key in item) found.add(`an item's \`${key}\``);
   }
-  if (found.size === 0) return null;
-  return {
-    newer: false,
-    problem: `it was written by attraverso 0.x and still holds ${[...found].join(", ")}; run \`npx attraverso upgrade\` in its folder once to convert it`,
-  };
+  if (found.size > 0)
+    return {
+      newer: false,
+      problem: `it was written by attraverso 0.x and still holds ${[...found].join(", ")}; run \`npx attraverso upgrade\` in its folder once to convert it`,
+    };
+  // No number at all is refused too, even on a file in today's shape (Alden, 2026-12-12): a 1.0 save always writes
+  // one, so only a 0.x save or a hand-written file lacks it, and the refusal names the command that adds it.
+  if (format === undefined)
+    return {
+      newer: false,
+      problem: `it has no \`format\` line, so it was written by attraverso 0.x or by hand; run \`npx attraverso upgrade\` in its folder once to add it`,
+    };
+  return null;
 }
 
 /** A plan file this code won't load (`formatProblem`), named by `source` when the caller knows where it came from. */

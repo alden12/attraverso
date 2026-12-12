@@ -22,7 +22,7 @@ const scratch = (): string => {
   dirs.push(dir);
   return dir;
 };
-const file = (path: string, text = "projects: []\n"): void => {
+const file = (path: string, text = "format: 1\nprojects: []\n"): void => {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
 };
@@ -38,7 +38,7 @@ const run = (dir: string, ...args: string[]): void => {
 };
 /** A plan holding one project per `[key, id]`. */
 const plan = (...projects: [string, string][]): string =>
-  `projects:\n${projects
+  `format: 1\nprojects:\n${projects
     .map(
       ([key, id]) =>
         `  - key: ${key}\n    name: ${key}\n    type: software\n    status: active\n    id: ${id}\n    created_at: "2026-12-04T00:00:00.000Z"\n    updated_at: "2026-12-04T00:00:00.000Z"\n    areas: []\n    items: []\n`,
@@ -156,7 +156,7 @@ describe("settings.nested", () => {
     const org = scratch();
     const game = join(org, "game");
     gitInit(game);
-    file(join(game, "attraverso.yaml"), "settings:\n  nested:\n    ignore: [universes]\nprojects: []\n");
+    file(join(game, "attraverso.yaml"), "format: 1\nsettings:\n  nested:\n    ignore: [universes]\nprojects: []\n");
     file(join(game, "universes", "a", "sessions", "s1", "attraverso.yaml"));
     file(join(game, "tools", "attraverso.yaml"));
     expect([...findStoresDown(game).paths].sort()).toEqual([join(game, "attraverso.yaml"), join(game, "tools", "attraverso.yaml")].sort());
@@ -169,7 +169,7 @@ describe("settings.nested", () => {
     file(join(repo, "a", "b", "c", "attraverso.yaml"));
     file(join(repo, "a", "b", "c", "d", "attraverso.yaml"));
     expect(findStoresDown(repo).paths).toEqual([join(repo, "a", "b", "c", "attraverso.yaml")]);
-    file(join(repo, "attraverso.yaml"), "settings:\n  nested:\n    depth: 1\nprojects: []\n");
+    file(join(repo, "attraverso.yaml"), "format: 1\nsettings:\n  nested:\n    depth: 1\nprojects: []\n");
     expect(findStoresDown(repo).paths).toEqual([join(repo, "attraverso.yaml")]);
   });
 
@@ -177,7 +177,7 @@ describe("settings.nested", () => {
     // Alden's rule: a root at depth 1 and a child at depth 1 reach two below the root, that child and its children.
     const repo = scratch();
     gitInit(repo);
-    const depth1 = "settings:\n  nested:\n    depth: 1\nprojects: []\n";
+    const depth1 = "format: 1\nsettings:\n  nested:\n    depth: 1\nprojects: []\n";
     file(join(repo, "attraverso.yaml"), depth1);
     file(join(repo, "game", "attraverso.yaml"), depth1);
     file(join(repo, "game", "tools", "attraverso.yaml"));
@@ -192,7 +192,7 @@ describe("settings.nested", () => {
     expect([...findStoresDown(repo).paths].sort()).toEqual([join(repo, "attraverso.yaml"), join(repo, "game", "attraverso.yaml")].sort());
 
     // And a plan out of reach cannot extend the search, whatever it says.
-    file(join(repo, "game", "tools", "attraverso.yaml"), "settings:\n  nested:\n    depth: 5\nprojects: []\n");
+    file(join(repo, "game", "tools", "attraverso.yaml"), "format: 1\nsettings:\n  nested:\n    depth: 5\nprojects: []\n");
     expect([...findStoresDown(repo).paths].sort()).toEqual([join(repo, "attraverso.yaml"), join(repo, "game", "attraverso.yaml")].sort());
   });
 });
@@ -201,7 +201,7 @@ describe("a plan file's settings", () => {
   it("survive every save, though no tool can see or change them", async () => {
     const dir = scratch();
     const path = join(dir, "attraverso.yaml");
-    file(path, "settings:\n  nested:\n    ignore:\n      - universes\nprojects: []\n");
+    file(path, "format: 1\nsettings:\n  nested:\n    ignore:\n      - universes\nprojects: []\n");
     const { db, ownerId, close } = await freshDb();
     try {
       const store = createStoreFile(path);
@@ -228,7 +228,7 @@ describe("a plan file's settings", () => {
   it("are part of the canonical form `apm:check` holds a file to, so a check passes them and `--fix` keeps them", async () => {
     const dir = scratch();
     const path = join(dir, "attraverso.yaml");
-    file(path, "settings:\n  nested:\n    depth: 2\nprojects: []\n");
+    file(path, "format: 1\nsettings:\n  nested:\n    depth: 2\nprojects: []\n");
     const first = await freshDb();
     try {
       const store = createStoreFile(path);

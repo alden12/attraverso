@@ -8,8 +8,7 @@ import { freshDb } from "../db/testing";
 import { areas } from "../db/schema";
 import { createProject } from "./projects";
 import { createItem, deleteItem, editItem, setStatus } from "./items";
-import { stringify } from "yaml";
-import { exportStore, importStore, parseStore } from "../serialise/plan";
+import { exportStore, importStore, parseStore, stringifyStore } from "../serialise/plan";
 import { listAreas, MAX_AREA_DESCRIPTION, MAX_AREA_NAME, MAX_SHOW_RECENT, MIN_AREA_BODY, setArea } from "./areas";
 
 const ACTOR = "test";
@@ -165,7 +164,7 @@ describe("an area's body limit (CTX-18.2)", () => {
     const store = await exportStore(db, ownerId);
     await close();
     const withLimit = (maxBody: number) =>
-      stringify({ ...store, projects: store.projects.map((proj) => ({ ...proj, areas: proj.areas.map((a) => ({ ...a, max_body: maxBody })) })) });
+      stringifyStore({ ...store, projects: store.projects.map((proj) => ({ ...proj, areas: proj.areas.map((a) => ({ ...a, max_body: maxBody })) })) });
 
     expect(parseStore(withLimit(MIN_AREA_BODY)).projects[0]?.areas).toMatchObject([{ max_body: MIN_AREA_BODY }]);
     for (const bad of [50.5, 0, -1]) expect(() => parseStore(withLimit(bad))).toThrow(/max_body/);

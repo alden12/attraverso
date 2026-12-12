@@ -129,11 +129,11 @@ describe("attraverso upgrade", () => {
     expect(await readFile(path, "utf8")).toBe(once);
   });
 
-  it("stamps a plan with nothing older in it but no format yet, which the loader already reads", async () => {
+  it("stamps a plan with nothing older in it but no format yet, which the loader refuses until it does", async () => {
     const dir = await folder();
     const path = join(dir, "attraverso.yaml");
     await writeFile(path, "projects: []\n");
-    expect(() => parseStore("projects: []\n")).not.toThrow();
+    expect(() => parseStore("projects: []\n")).toThrow(/no `format` line.*npx attraverso upgrade/);
     expect(await upgradePlan(path)).toEqual({ path, outcome: "upgraded" });
     expect((parse(await readFile(path, "utf8")) as { format: number }).format).toBe(PLAN_FORMAT);
   });
