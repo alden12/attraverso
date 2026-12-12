@@ -9,7 +9,7 @@ import { freshDb } from "../db/testing";
 import { createItem } from "../domain/items";
 import { createProject } from "../domain/projects";
 import { CONTEXT_AREA, PROTOCOL_TITLE } from "./contextItems";
-import { exportStore, formatProblem, importStore, OLD_ITEM_KEYS, OLD_PROJECT_KEYS, readStore, stringifyStore } from "./plan";
+import { exportStore, formatProblem, importStore, OLD_ITEM_KEYS, OLD_PROJECT_KEYS, PLAN_FORMAT, readStore, stringifyStore } from "./plan";
 import { upgradeShapes } from "./upgradeShapes";
 
 const AT = "2026-11-30T12:00:00.000Z";
@@ -123,10 +123,10 @@ describe("upgradeShapes", () => {
     expect(formatProblem(upgradeShapes({ projects: [project] }, {}).plan)).toBeNull();
   });
 
-  it("leaves a project with nothing old as it was", () => {
+  it("leaves a project with nothing old as it was, and stamps the format", () => {
     const project = oldProject({ context: undefined, context_references: undefined, items: [item("MCP-1")] });
     const { context: _c, context_references: _r, ...current } = project;
-    expect(upgradeShapes({ projects: [project] }, {}).plan).toEqual({ projects: [current] });
+    expect(upgradeShapes({ projects: [project] }, {}).plan).toEqual({ format: PLAN_FORMAT, projects: [current] });
   });
 
   it("refuses a file that isn't shaped like a plan, before converting anything", () => {

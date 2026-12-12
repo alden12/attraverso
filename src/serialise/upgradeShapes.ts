@@ -22,6 +22,7 @@
  */
 import { z } from "zod";
 import { sectionsAsItems } from "./contextItems";
+import { PLAN_FORMAT } from "./plan";
 
 // Only what the conversions read is described; everything else passes through (`looseObject`) for the real schema.
 const comments = z.array(z.unknown()).optional();
@@ -99,5 +100,6 @@ export function upgradeShapes(rawPlan: unknown, rawReferences: unknown): { plan:
   });
   // A references file can name a project the plan doesn't hold; it is kept as it was, for `apm:check` to report.
   for (const [key, entry] of Object.entries(files)) if (!(key in references)) references[key] = entry;
-  return { plan: { ...store, ...(store.projects !== undefined ? { projects } : {}) }, references };
+  // Stamped with the current format, which is what the conversion makes it: the loader refuses a file without one.
+  return { plan: { ...store, format: PLAN_FORMAT, ...(store.projects !== undefined ? { projects } : {}) }, references };
 }
