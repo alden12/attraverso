@@ -265,11 +265,12 @@ export function nextBoard({
     return { now, next: lanes, hidden };
   };
 
-  // Laid out until no entry drawn higher up keeps members back for a lane: an entry hidden under a higher one is never drawn as a lane,
-  // so its members must not be held back for one, or an in-progress member of it would be drawn nowhere (`PUSH-1`
-  // depending on `DIST-17`, both on Next, and `DIST-17` on an in-progress `IMP-21`). Which entries are hidden depends
-  // on what is in Now, which depends on what the lanes keep, so it is found by repeating: each round only adds to the
-  // entries kept out of lanes, so it ends within one round per entry, and in practice in one or two.
+  // Laid out until no entry drawn higher up keeps members back for a lane: an entry hidden under a higher one is
+  // never drawn as a lane, so its members must not be held back for one, or an in-progress member of it would be
+  // drawn nowhere (`PUSH-1` depending on `DIST-17`, both on Next, and `DIST-17` on an in-progress `IMP-21`). Which
+  // entries are hidden depends on what is in Now, which depends on what the lanes keep, so it is found by repeating:
+  // each round only adds to the entries kept out of lanes, so it ends within one round per entry, and in practice in
+  // one or two.
   const unlaned = new Set<string>();
   for (;;) {
     const board = layout(unlaned);
