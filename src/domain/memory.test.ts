@@ -195,8 +195,12 @@ describe("resume", () => {
       { ref: "ABOUT-1", title: "Open questions", depth: 0 },
       { ref: "DATA-2", title: "the storage model", depth: 0 },
     ]);
-    // Two open items is well under FULL_BOARD_LIMIT, so the whole board is carried, as it always was.
-    expect(pack.board).toEqual({ kind: "full", items: [{ ref: "MCP-1", status: "to-do", title: "server" }] }); // DATA-1 is done, excluded
+    // Two open items is well under FULL_BOARD_LIMIT, so the whole board is carried, after an empty Now and Next.
+    expect(pack.board).toEqual({
+      kind: "full",
+      groups: { now: [], next: [], hidden: [] },
+      items: [{ ref: "MCP-1", status: "to-do", title: "server" }], // DATA-1 is done, excluded
+    });
     expect(done.status).toBe("done");
     await close();
   });
@@ -237,6 +241,22 @@ describe("resume", () => {
       { status: "in-progress", count: 1 },
       { status: "planning", count: 1 },
     ]);
+    await close();
+  });
+
+  it("leads a small board with Now and Next too, listing only the open items they do not draw (PROJ-16)", async () => {
+    // The same board on a project of any size, so `get_project` never shows Next differently from `set_next`.
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    await createItem(db, { projectId: p.id, area: "MCP", title: "a piece" }, ACTOR);
+    await createItem(db, { projectId: p.id, area: "MCP", title: "elsewhere" }, ACTOR);
+    await createItem(db, { projectId: p.id, area: "PUSH", title: "a release", deps: ["MCP-1"] }, ACTOR);
+    await setNext(db, p.id, ["PUSH-1"], ACTOR);
+
+    const { board } = await resumeProject(db, p.id);
+    if (board.kind !== "full") throw new Error("expected a full board");
+    expect(board.groups.next.map((tile) => [tile.ref, tile.members.map((m) => m.ref)])).toEqual([["PUSH-1", ["MCP-1"]]]);
+    expect(board.items.map((item) => item.ref)).toEqual(["MCP-2"]);
     await close();
   });
 

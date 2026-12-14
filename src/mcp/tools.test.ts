@@ -708,6 +708,38 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     expect(only).toBe("## Now (1)\n- MCP-1 [in-progress] in flight\n\n## Next (1)\n(also on Next, drawn above: 1. MCP-1 is in Now)");
   });
 
+  it("reads the board back with get_next, word for word what set_next replied, and changes nothing", async () => {
+    const { db, ownerId } = await freshDb();
+    const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    await createItem(db, { projectId: project.id, area: "MCP", title: "in flight", status: "in-progress" }, ACTOR);
+    await createItem(db, { projectId: project.id, area: "MCP", title: "after it" }, ACTOR);
+    const tools = toolsOf(db, ownerId);
+    expect(said(await tools.get("get_next")!({ project: "apm" }))).toBe("no order recorded - set one with set_next");
+
+    const set = said(await tools.get("set_next")!({ project: "apm", refs: ["MCP-1", "MCP-2"] }));
+    expect(said(await tools.get("get_next")!({ project: "apm" }))).toBe(set);
+    expect(said(await tools.get("get_next")!({ project: "apm" }))).toBe(set); // a read: calling it again moves nothing
+  });
+
+  it("leads a small project's get_project with the same Now and Next, then lists only the other open items", async () => {
+    // Under FULL_BOARD_LIMIT the rest is listed rather than counted, but Next is drawn exactly as set_next draws it.
+    const { db, ownerId } = await freshDb();
+    const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    await createItem(db, { projectId: project.id, area: "MCP", title: "a piece" }, ACTOR);
+    await createItem(db, { projectId: project.id, area: "MCP", title: "something else" }, ACTOR);
+    await createItem(db, { projectId: project.id, area: "PUSH", title: "a release", deps: ["MCP-1"] }, ACTOR);
+    const tools = toolsOf(db, ownerId);
+    const set = said(await tools.get("set_next")!({ project: "apm", refs: ["PUSH-1"] }));
+
+    const pack = said(await tools.get("get_project")!({ project: "apm" }));
+    expect(pack).toContain(`${set}\n\n## Other open items\nMCP-2 [to-do] something else`);
+    expect(pack).not.toContain("MCP-1 [to-do] a piece\nMCP-2");
+
+    // With no order, the whole listing as it always was.
+    await tools.get("set_next")!({ project: "apm", refs: [] });
+    expect(said(await tools.get("get_project")!({ project: "apm" }))).toContain("## Open items\nMCP-1 [to-do] a piece\nMCP-2 [to-do] something else\nPUSH-1");
+  });
+
   it("says no order was recorded rather than printing a heading over nothing", async () => {
     const { db, ownerId } = await freshDb();
     const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);

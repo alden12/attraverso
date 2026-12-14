@@ -11,6 +11,7 @@ export const BUNDLE_TOOLS = [
   { name: "list_areas", description: "List a project's areas, what each is called, and how many open items it holds." },
   { name: "set_area", description: "Name or describe an area." },
   { name: "set_next", description: "Set the ordered list of what to do next." },
+  { name: "get_next", description: "Read what is in progress and the ordered list of what to do next." },
   { name: "search_plan", description: "Search item bodies and comments for ranked snippets." },
   { name: "create_item", description: "Create an item." },
   { name: "list_items", description: "List items, optionally filtered." },

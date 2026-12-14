@@ -29,8 +29,8 @@
  *
  * **The board is the part that grows without bound, so `PROJ-8` bounded it.** Measured 2026-09-02, the open
  * listing was 7.6kB of titles over 126 items - the largest single thing here, and the only one with no
- * ceiling. Past `FULL_BOARD_LIMIT` the pack carries what is in flight and what was agreed next instead, and
- * counts the rest by status. A threshold and not a truncation: slicing the first 30 by (area, sort_path)
+ * ceiling. Every pack leads with what is in flight and what was agreed next (Now and Next); past `FULL_BOARD_LIMIT`
+ * it counts the rest by status instead of listing it. A threshold and not a truncation: slicing the first 30 by (area, sort_path)
  * would be an alphabetical prefix presented as a board.
  *
  * **What was worked on lately is the one exception to "named, not carried"** (`CTX-18.3`): an area that sets
@@ -71,7 +71,8 @@ export interface PackItem {
  *
  * **A threshold, not a truncation.** Showing the first N of 128 by (area, sort_path) would be an alphabetical
  * prefix dressed up as a board - it would read as "here is what matters" while meaning "here is area A". So
- * the board is either carried whole or replaced by the two groups a session acts on, and never sliced.
+ * the rest of the board, after the Now and Next every pack leads with, is either listed whole or counted, and never
+ * sliced.
  *
  * 30 lines is roughly 2.5kB, about what the protocol costs, and about where a board stops being scannable
  * anyway. Under it, trimming saves nothing worth the ambiguity; over it, the listing is the only part of the
@@ -80,12 +81,13 @@ export interface PackItem {
 export const FULL_BOARD_LIMIT = 30;
 
 export type PackBoard =
-  /** Every open item, as the pack has always carried them. A small project loses nothing here. */
-  | { kind: "full"; items: PackItem[] }
   /**
-   * The board a session acts on (`PROJ-16`): Now, the Next entries in progress, then the other Next entries in
-   * order, an entry with open deps or children drawn as a group of them. Each item once, where it ranks highest.
-   * `nextBoard`'s rules, which the viewer moves onto in `VIEW-75.1`.
+   * A small project: the board a session acts on, then every other open item. `items` leaves out what `groups`
+   * draws, so nothing is listed twice; a small project loses nothing here.
+   */
+  | { kind: "full"; groups: NextBoard; items: PackItem[] }
+  /**
+   * A project too big to carry whole: the same board, then a count of the rest by status.
    */
   | {
       kind: "trimmed";
@@ -100,6 +102,12 @@ export type PackBoard =
       held: { total: number; byStatus: { status: string; count: number }[] };
     };
 
+/**
+ * `groups` on either kind is the board a session acts on (`PROJ-16`): Now, the Next entries in progress, then the
+ * other Next entries in order, an entry with open deps or children drawn as a group of them, each item once. It is
+ * `nextBoard`'s, as `set_next`'s reply, `get_next` and the viewer's pane are, so every one of them draws Next alike;
+ * only what follows it depends on the project's size.
+ */
 export interface ContextPack {
   project: { key: string; name: string; type: string; direction: string | null };
   /** The protocol item, its body in full (`CTX-19.2`). Null for a project that has none. */
@@ -149,7 +157,7 @@ export async function resumeProject(db: Database, projectId: OwnedProjectId): Pr
     project: { key: project.key, name: project.name, type: project.type, direction: project.direction },
     protocol: protocol === null ? null : { ref: protocol.ref, title: protocol.title, content: protocol.body ?? "" },
     contextItems: rest.map((s) => ({ ref: s.ref, title: s.heading, depth: listedAncestors(s.ref, listed) })),
-    board: open.length <= FULL_BOARD_LIMIT ? { kind: "full", items: open } : await trimBoard(db, projectId, open),
+    board: await packBoard(db, projectId, open),
     recent: await recentItems(db, projectId),
     // A count, not the rows: it is one integer that turns "nothing is shown" into "31 comments are not shown,
     // here is the tool". Cheap enough to run on the first call of every session.
@@ -221,32 +229,31 @@ async function recentItems(db: Database, projectId: OwnedProjectId): Promise<Con
 }
 
 /**
- * The board for a project too big to carry whole: what is in flight, what was agreed next, and a count of the
- * rest by status.
+ * The board: Now and Next for every project, then the other open items, listed while there are few and counted by
+ * status past `FULL_BOARD_LIMIT`.
  *
- * The held count is derived by subtracting the shown refs from `open` rather than counted separately, so the
- * two can never disagree - "113 more" that overlaps the list printed above it is the kind of thing that gets
- * misread once and then distrusted.
+ * The rest is derived by subtracting the drawn refs from `open` rather than queried separately, so the two can never
+ * disagree - "113 more" that overlaps the list printed above it is the kind of thing that gets misread once and then
+ * distrusted. The limit is on every open item, not on the rest, so whether a project is carried whole does not change
+ * with how much of it happens to be on Next.
  */
-async function trimBoard(db: Database, projectId: OwnedProjectId, open: PackItem[]): Promise<PackBoard> {
+async function packBoard(db: Database, projectId: OwnedProjectId, open: PackItem[]): Promise<PackBoard> {
   const groups = await boardOf(db, projectId);
   // Every ref drawn, tiles and members alike; members from other projects are not this project's open items, and so
   // never in `open` to subtract.
   const shown = new Set([...groups.now, ...groups.next].flatMap((tile) => [tile.ref, ...tile.members.map((m) => m.ref)]));
+  const rest = open.filter((item) => !shown.has(item.ref));
+  if (open.length <= FULL_BOARD_LIMIT) return { kind: "full", groups, items: rest };
+
   const counts = new Map<string, number>();
-  let total = 0;
-  for (const item of open) {
-    if (shown.has(item.ref)) continue;
-    total++;
-    counts.set(item.status, (counts.get(item.status) ?? 0) + 1);
-  }
+  for (const item of rest) counts.set(item.status, (counts.get(item.status) ?? 0) + 1);
 
   return {
     kind: "trimmed",
     groups,
     areas: await listAreas(db, projectId),
     held: {
-      total,
+      total: rest.length,
       // Descending, so the biggest pile leads: that is the one a caller is most likely to want a tool for.
       byStatus: [...counts].map(([status, count]) => ({ status, count })).sort((a, b) => b.count - a.count || a.status.localeCompare(b.status)),
     },

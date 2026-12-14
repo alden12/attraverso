@@ -326,16 +326,20 @@ function fmtPack(pack: ContextPack): string {
 }
 
 /**
- * The board: either every open item, or Now and the Next groups (`PROJ-16`).
+ * The board: Now and the Next groups (`PROJ-16`), as `set_next` and `get_next` draw them, then the rest of the open
+ * items, listed on a small project and counted (in `fmtHeld`) on a big one.
  *
  * **Two headed sections rather than one merged list**, because they answer different questions - Now is "where was
  * I", Next is "what did we agree" - and a merged list loses which is which.
  */
 function fmtBoard(board: PackBoard): string[] {
-  if (board.kind === "full") {
-    return ["## Open items", board.items.length > 0 ? board.items.map(fmtItem).join("\n") : "(none)"];
-  }
   const lines = fmtNowAndNext(board.groups);
+  if (board.kind === "full") {
+    // "Other" once something is drawn above, so the heading says the list is the rest rather than the whole.
+    if (board.items.length > 0) lines.push(lines.length > 0 ? "## Other open items" : "## Open items", board.items.map(fmtItem).join("\n"));
+    else if (lines.length === 0) lines.push("## Open items", "(none)");
+    return lines.filter((line, index) => !(line === "" && index === lines.length - 1));
+  }
   // No agreed order (and so nothing in Now either), on a board too big to carry: say so rather than print a heading
   // over nothing. `fmtHeld` still names the count and the tool, so this is not a dead end.
   if (lines.length === 0) lines.push("## Board", `no order recorded - set one with set_next, or list the backlog with list_items`);
@@ -865,7 +869,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         "not gate anything, and an item whose dependencies are unmet is listed with them under it rather than refused. " +
         "An item whose deps are its work (a push: a release, a feature) is drawn as a group of them, so rank pushes " +
         "rather than each of their pieces. " +
-        "get_project reads it back, so this is how an agreed order survives the conversation that produced it.",
+        "get_project and get_next read it back, so this is how an agreed order survives the conversation that produced it.",
       inputSchema: {
         project: z.string(),
         refs: z.array(z.string()).describe("Item refs in the order to work on them. Replaces the whole list; pass [] to clear it."),
@@ -892,6 +896,24 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
             .filter((line) => line !== null)
             .join("\n"),
         );
+      }),
+  );
+
+  server.registerTool(
+    "get_next",
+    {
+      annotations: READ,
+      description:
+        "Read the board: Now (the Next entries in progress) and the Next list, in order, each item with open deps or " +
+        "children drawn as a group of them. The same board get_project leads with and set_next replies with, for " +
+        "checking what is next mid-conversation, after finishing something, without rewriting the order.",
+      inputSchema: { project: z.string() },
+    },
+    async ({ project }): Promise<CallToolResult> =>
+      guarded(async () => {
+        const p = await resolveProject(db, caller, project);
+        const sections = fmtNowAndNext(await boardOf(db, p.id));
+        return text(sections.length > 0 ? sections.slice(0, sections.at(-1) === "" ? -1 : undefined).join("\n") : "no order recorded - set one with set_next");
       }),
   );
 
