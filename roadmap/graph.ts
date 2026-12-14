@@ -107,6 +107,8 @@ export const areaOfId = (id: string): string => id.slice(AREA.length);
 export const overviewIdFor = (area: string): string => `${OVERVIEW}${area}`;
 /** Whether a node is another project's: a placeholder, or a nested plan's own node. */
 export const isElsewhere = (id: string): boolean => id.startsWith(ELSEWHERE);
+/** The project an `elsewhere:` node is from (`elsewhere:key:...`), or undefined for this plan's own. */
+export const elsewhereProjectOf = (id: string): string | undefined => (isElsewhere(id) ? id.slice(ELSEWHERE.length).split(":")[0] : undefined);
 export type RoadmapNode = AreaNode | TicketNode | ItemNode | GhostNode | OverviewNode | FrameNode;
 
 /** A line's muted resting grey, and the brighter grey it lights to when it has no hue of its own. Named because App

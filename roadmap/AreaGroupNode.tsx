@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { Handle, NodeResizer, Position, type NodeProps } from "@xyflow/react";
 import type { AreaNode, OverviewNode } from "./graph";
 import { pictureSvg, type Picture } from "./picture";
@@ -80,6 +80,37 @@ function AreaPicture({ picture }: { picture: Picture }) {
   return <img className="area-picture" src={src} width={picture.width} height={picture.height} alt="" draggable={false} />;
 }
 
+/**
+ * A nested plan's name (`VIEW-63.2`), as a layer over its box so its own areas never cover it, holding its size on
+ * screen as the graph zooms out (scaled by the zoom `ZoomFade` writes), so the box still says whose plan it is.
+ *
+ * Shrunk to the box's width rather than cut off, which needs its width in ems: measured from the label as laid out
+ * (`--ems`), since everything in it is sized in ems and so the measure holds at any font size. An estimate from the
+ * character count stood in before, and had to allow for wide letters, so most names shrank well short of the box.
+ */
+function NestedPlanTitle({ name, count }: { name: string; count: number }) {
+  const zoomLabel = useZoomLabel();
+  const label = useCallback(
+    (element: HTMLElement | null) => {
+      zoomLabel(element);
+      if (element === null) return;
+      const width = element.offsetWidth / parseFloat(getComputedStyle(element).fontSize);
+      // Nothing laid out (a test's document, or a hidden box): left to the CSS's estimate rather than divided by 0.
+      if (width > 0) element.style.setProperty("--ems", width.toFixed(3));
+    },
+    // Measured again when what it says changes (a new callback is a new call from React).
+    [zoomLabel, name, count],
+  );
+  return (
+    <div className="area-box__project-frame">
+      <div className="area-box__project" ref={label} style={{ "--length": name.length + String(count).length + 2 } as React.CSSProperties}>
+        <span className="area-box__name">{name}</span>
+        <span className="area-box__count">{count}</span>
+      </div>
+    </div>
+  );
+}
+
 /** Whether the plan gives the area a name of its own, rather than the key it would otherwise be called. */
 const named = (data: AreaNode["data"]): data is AreaNode["data"] & { name: string } => data.name !== undefined && data.name !== data.area;
 
@@ -89,22 +120,7 @@ const named = (data: AreaNode["data"]): data is AreaNode["data"] & { name: strin
  * `--overview`, which the graph sets from the zoom; always mounted, so the fade is a style and never a re-render.
  */
 export function AreaOverviewNode({ data }: NodeProps<OverviewNode>) {
-  const zoomLabel = useZoomLabel();
-  // A nested plan's name (`VIEW-63.2`), as a layer over its box so its own areas never cover it, holding its size on
-  // screen as the graph zooms out (scaled by the zoom `ZoomFade` writes), so the box still says whose plan it is.
-  if (data.nested !== undefined) {
-    const name = data.name ?? data.nested;
-    // Its length in characters, name and count, for shrinking it to the box's width rather than cutting it off.
-    const length = name.length + String(data.count).length + 2;
-    return (
-      <div className="area-box__project-frame">
-        <div className="area-box__project" ref={zoomLabel} style={{ "--length": length } as React.CSSProperties}>
-          <span className="area-box__name">{name}</span>
-          <span className="area-box__count">{data.count}</span>
-        </div>
-      </div>
-    );
-  }
+  if (data.nested !== undefined) return <NestedPlanTitle name={data.name ?? data.nested} count={data.count} />;
   if (data.byStatus === undefined) return null;
   const title = named(data) ? data.name : data.area;
   return (

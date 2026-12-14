@@ -839,6 +839,36 @@ test.describe("a nested plan on its parent's graph", () => {
     await expect(page.locator("aside.detail .detail__id")).toHaveText("SUB-1");
   });
 
+  test("titles its areas with that plan's names and descriptions, as its own page does", async ({ page }) => {
+    const [root, sub] = NESTED.store.projects;
+    const named = { ...sub!, areas: [{ key: "SUB", name: "Sub things", description: "What the sub plan holds." }] };
+    await page.route("**/api/store", (route) => route.fulfill({ json: { ...NESTED, store: { projects: [root!, named] } } }));
+    await page.goto("/#apm");
+    await page.evaluate(() => window.localStorage.setItem("attraverso:nested-shown", JSON.stringify(["sub"])));
+    await page.reload();
+    const area = page.locator('.react-flow__node[data-id="elsewhere:sub:area:SUB"]');
+    await expect(area.locator(".area-box__name")).toHaveText("Sub things");
+    await expect(area.locator(".area-box__label")).toHaveText("SUB");
+    // Its zoomed-out overview, faded until then but always there, carries the description.
+    await expect(page.locator('.react-flow__node[data-id="elsewhere:sub:overview:SUB"]')).toContainText("What the sub plan holds.");
+  });
+
+  test("shrinks its name to the box's whole width far out, not short of it", async ({ page }) => {
+    await page.goto("/#apm");
+    await page.evaluate(() => window.localStorage.setItem("attraverso:nested-shown", JSON.stringify(["sub"])));
+    await page.reload();
+    await expect(page.locator('[data-nested="true"]')).toHaveCount(1);
+    const far = () => page.evaluate(() => document.querySelector<HTMLElement>(".react-flow")?.dataset.far);
+    while ((await far()) !== "true") await page.locator(".react-flow__controls-zoomout").click();
+    // The box less the label's 14px inset either side, which the name now fills, in the box's own units.
+    const fit = await page.locator(".area-box__project").evaluate((label: HTMLElement) => ({
+      label: label.offsetWidth,
+      room: label.parentElement!.offsetWidth - 28,
+    }));
+    expect(fit.label).toBeLessThanOrEqual(fit.room + 1);
+    expect(fit.label).toBeGreaterThan(fit.room * 0.97);
+  });
+
   test("leaves the layout alone when it is ticked on and off, with auto layout on (VIEW-79.5)", async ({ page }) => {
     // A second card beside the one dragged, since a lone card is its area and settles back to where it was.
     const [root, sub] = NESTED.store.projects;
@@ -1478,6 +1508,15 @@ test.describe("moving cards (VIEW-41, VIEW-54)", () => {
     await expect(page.getByRole("button", { name: "Move", exact: true })).toHaveAttribute("aria-pressed", "false");
     const after = await drag(page, id);
     expect(after.after).toBe(after.before);
+  });
+
+  test("keeps the controls 4px into the bottom right corner, with the minimap 4px to their left", async ({ page }) => {
+    const box = (selector: string) => page.locator(selector).evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
+    const [canvas, controls, minimap] = await Promise.all([box(".react-flow"), box(".react-flow__controls"), box(".react-flow__minimap")]);
+    expect(canvas.right - controls.right).toBeCloseTo(4, 0);
+    expect(canvas.bottom - controls.bottom).toBeCloseTo(4, 0);
+    expect(controls.left - minimap.right).toBeCloseTo(4, 0);
+    expect(canvas.bottom - minimap.bottom).toBeCloseTo(4, 0);
   });
 
   test("hides and shows the minimap on request, and remembers it", async ({ page }) => {

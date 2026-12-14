@@ -25,7 +25,7 @@ import { Metrics } from "./Metrics";
 import { canWrite, emptyViewNotice, saveLayout, setInNext, type Plan, type Selection } from "./store";
 import { useExtensions } from "./extensions";
 import { areasOf, STATUSES, type Status, splitScope } from "../scripts/tickets";
-import { areaColours, areaIdFor, areaOfId, boundsOf, buildGraph, buildEdges, EDGE_LIT, EDGE_REST, endOnBoxes, filteredOut, foreignBoxIdFor, isAreaId, isElsewhere, memoryOf, nestedEdges, overviewIdFor, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
+import { areaColours, areaIdFor, areaOfId, boundsOf, buildGraph, buildEdges, EDGE_LIT, EDGE_REST, elsewhereProjectOf, endOnBoxes, filteredOut, foreignBoxIdFor, isAreaId, isElsewhere, memoryOf, nestedEdges, overviewIdFor, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 import { ItemNodeView } from "./ItemNode";
 import { AreaGroupNode, AreaOverviewNode } from "./AreaGroupNode";
 import { TicketGroupNode } from "./TicketGroupNode";
@@ -425,6 +425,8 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // plan's layout memory, when ticked in the project menu. The status filter reaches into them, so done work stays
   // hidden there too; the area filter is this plan's areas, which a nested plan doesn't share.
   const [shownNested, showNested] = useShownNested();
+  // Every loaded plan's area names by its key, for the areas drawn inside a nested plan's box.
+  const areaInfoByProject = useMemo(() => new Map(plan.projects.map((p) => [p.key, p.areaInfo])), [plan.projects]);
   const nestedPlans = useMemo(() => {
     const below = (key: string, seen: Set<string>): NestedPlan[] =>
       plan.projects
@@ -777,10 +779,13 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
         const resized = resizedSizes.current[node.type === "overview" ? areaIdFor((node.data as { area: string }).area) : node.id];
         let sized: RoadmapNode = resized ? { ...node, style: { ...node.style, width: resized.width, height: resized.height } } : node;
         // An area's name and description (PROJ-3), for its title and its zoomed-out overview. Laid on here rather
-        // than passed into the layout, which places boxes and has no use for what they are called.
-        // Not on a nested plan's areas, whose names are that plan's (`VIEW-63.2`).
-        const own = !isElsewhere(node.id) && (node.data as { nested?: string }).nested === undefined;
-        const info = own && (node.type === "area" || node.type === "overview") ? project?.areaInfo[(node.data as { area: string }).area] : undefined;
+        // than passed into the layout, which places boxes and has no use for what they are called. A nested plan's
+        // areas take theirs from that plan (`VIEW-63.2`), whose key is in their ids (`elsewhere:key:...`, a plan
+        // nested deeper keeping its own key there); its box is titled by the plan's name, so it takes none.
+        const from = elsewhereProjectOf(node.id);
+        const owner = from === undefined ? project?.areaInfo : areaInfoByProject.get(from);
+        const titled = (node.type === "area" || node.type === "overview") && (node.data as { nested?: string }).nested === undefined;
+        const info = titled ? owner?.[(node.data as { area: string }).area] : undefined;
         if (info !== undefined) sized = { ...sized, data: { ...sized.data, name: info.name, description: info.description } } as RoadmapNode;
         // What a click takes to another project's page says so on hover (`opens-project`, styles.css): a nested plan's
         // box, and a box of another project's placeholders, or one of the placeholders, when that project is loaded
@@ -790,7 +795,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
       });
     });
     // layoutNonce forces a re-run after a reset or a drop (the memory ref changed, which React cannot see).
-  }, [items, areas, colours, colourMode, selectedId, hiddenIds, collapsedAreas, layoutNonce, remember, setNodes, project?.areaInfo, nestedPlans, opensProject]);
+  }, [items, areas, colours, colourMode, selectedId, hiddenIds, collapsedAreas, layoutNonce, remember, setNodes, project?.areaInfo, areaInfoByProject, nestedPlans, opensProject]);
 
   // Edges are their own layer: hover and selection restyle them here without touching the node layout above.
   useEffect(() => {
@@ -1007,7 +1012,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     // Anything inside a nested plan's box (`VIEW-63.2`) opens that plan's own page, where it can be worked on: a card
     // with that item open, an area or anything else on the plan itself. Nothing in it is this plan's to open here.
     if (isElsewhere(node.id) && node.type !== "ghost") {
-      const key = encodeURIComponent(node.id.split(":")[1] ?? "");
+      const key = encodeURIComponent(elsewhereProjectOf(node.id) ?? "");
       window.location.hash =
         node.type === "item" || node.type === "ticket" ? `${key}/${encodeURIComponent((node.data as { item: RoadmapItem }).item.id)}` : key;
       return;
@@ -1686,7 +1691,9 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 )}
                 {/* Without React Flow's own padlock: the view settings' lock is the one that means something here, and
                     a second, different lock beside the zoom buttons would contradict it. */}
-                <Controls showInteractive={false}>
+                {/* Bottom right, close in to the corner, so they cover as little of the map as it is fitted
+                    as they can: bottom left, they sat over the cards of the plan's first area. */}
+                <Controls showInteractive={false} position="bottom-right">
                   <ControlButton
                     onClick={() => setMinimap(minimap === "shown" ? "hidden" : "shown")}
                     title={minimap === "shown" ? "Hide the minimap" : "Show the minimap"}
