@@ -1763,8 +1763,12 @@ a.toolbtn {
   /* About 22px on screen however far out the graph is, from 20px at full size; but never wider than its box less its
      inset either side, where it shrinks instead (its measured width in ems, `--ems` from NestedPlanTitle, or about
      0.7em a character until measured), and at most 1.5 times an area overview's largest name (110px in
-     AreaOverviewNode), so it leads its areas without shouting over them. */
-  font-size: min(max(20px, calc(22px / var(--zoom, 1))), calc((100cqw - 28px) / var(--ems, calc(var(--length, 12) * 0.7))), 165px);
+     AreaOverviewNode), so it leads its areas without shouting over them. Never below twice the box's own title (18px,
+     `.area-box__name`), though: a long name fitted to its box was too small to read far out, and gone by the time the
+     title it hands over to was readable. Past the box at that size it is cut off with an ellipsis instead. */
+  font-size: max(36px, min(max(20px, calc(22px / var(--zoom, 1))), calc((100cqw - 28px) / var(--ems, calc(var(--length, 12) * 0.7))), 165px));
+  max-width: calc(100% - 28px);
+  box-sizing: border-box;
   pointer-events: none;
   padding: 0.1em 0.4em;
   border-radius: 6px;
@@ -1774,8 +1778,13 @@ a.toolbtn {
 }
 .area-box__project .area-box__name {
   font-size: 1em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+/* The count is never what gets cut. */
 .area-box__project .area-box__count {
+  flex: none;
   font-size: 0.7em;
 }
 .area-box[data-nested="true"] .area-box__name {

@@ -87,6 +87,7 @@ function AreaPicture({ picture }: { picture: Picture }) {
  * Shrunk to the box's width rather than cut off, which needs its width in ems: measured from the label as laid out
  * (`--ems`), since everything in it is sized in ems and so the measure holds at any font size. An estimate from the
  * character count stood in before, and had to allow for wide letters, so most names shrank well short of the box.
+ * It stops shrinking at twice the box's own title, where a long name is cut off with an ellipsis (the CSS).
  */
 function NestedPlanTitle({ name, count }: { name: string; count: number }) {
   const zoomLabel = useZoomLabel();
@@ -94,7 +95,11 @@ function NestedPlanTitle({ name, count }: { name: string; count: number }) {
     (element: HTMLElement | null) => {
       zoomLabel(element);
       if (element === null) return;
-      const width = element.offsetWidth / parseFloat(getComputedStyle(element).fontSize);
+      // Its whole width, the name's cut-off part included, so the fit is worked out from what it says, not from
+      // what it showed at the last size.
+      const name = element.firstElementChild as HTMLElement | null;
+      const overflow = name === null ? 0 : name.scrollWidth - name.clientWidth;
+      const width = (element.offsetWidth + overflow) / parseFloat(getComputedStyle(element).fontSize);
       // Nothing laid out (a test's document, or a hidden box): left to the CSS's estimate rather than divided by 0.
       if (width > 0) element.style.setProperty("--ems", width.toFixed(3));
     },

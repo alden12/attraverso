@@ -869,6 +869,33 @@ test.describe("a nested plan on its parent's graph", () => {
     expect(fit.label).toBeGreaterThan(fit.room * 0.97);
   });
 
+  test("keeps a long name at twice the box's title far out, cut off with an ellipsis rather than shrunk past reading", async ({ page }) => {
+    const [root, sub] = NESTED.store.projects;
+    const long = { ...sub!, name: "A nested plan with a name far too long to fit across its little box" };
+    await page.route("**/api/store", (route) => route.fulfill({ json: { ...NESTED, store: { projects: [root!, long] } } }));
+    await page.goto("/#apm");
+    await page.evaluate(() => window.localStorage.setItem("attraverso:nested-shown", JSON.stringify(["sub"])));
+    await page.reload();
+    await expect(page.locator('[data-nested="true"]')).toHaveCount(1);
+    const far = () => page.evaluate(() => document.querySelector<HTMLElement>(".react-flow")?.dataset.far);
+    while ((await far()) !== "true") await page.locator(".react-flow__controls-zoomout").click();
+    const shown = await page.locator(".area-box__project").evaluate((label: HTMLElement) => {
+      const name = label.querySelector<HTMLElement>(".area-box__name")!;
+      return {
+        size: parseFloat(getComputedStyle(label).fontSize),
+        label: label.offsetWidth,
+        room: label.parentElement!.offsetWidth - 28,
+        cut: name.scrollWidth > name.clientWidth,
+        ellipsis: getComputedStyle(name).textOverflow,
+      };
+    });
+    expect(shown.size).toBe(36);
+    expect(shown.label).toBeLessThanOrEqual(shown.room + 1);
+    expect(shown.cut).toBe(true);
+    expect(shown.ellipsis).toBe("ellipsis");
+    await expect(page.locator(".area-box__project .area-box__count")).toBeVisible();
+  });
+
   test("leaves the layout alone when it is ticked on and off, with auto layout on (VIEW-79.5)", async ({ page }) => {
     // A second card beside the one dragged, since a lone card is its area and settles back to where it was.
     const [root, sub] = NESTED.store.projects;
