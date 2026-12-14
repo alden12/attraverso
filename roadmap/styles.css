@@ -1,4 +1,6 @@
 :root {
+  /* The font stack, which textWidth.ts reads too, to measure text in the font it is drawn in. */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --bg: #0b0f14;
   /* --panel, --line and --text are copied into picture.ts, whose SVG pictures of the cards can't read them
      (picture.test.ts fails when they differ, as for each "picture.ts copies this" below). */
@@ -24,12 +26,7 @@ body,
 body {
   background: var(--bg);
   color: var(--text);
-  font:
-    14px/1.5 ui-sans-serif,
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
+  font: 14px/1.5 var(--font-sans);
 }
 
 .app {
@@ -1772,23 +1769,23 @@ a.toolbtn {
   left: var(--inset);
   display: flex;
   align-items: baseline;
-  gap: 0.4em;
+  /* Its weight and spacing come from NestedPlanTitle (TITLE), which measures the name with them. */
+  gap: var(--gap);
   white-space: nowrap;
-  font-weight: 700;
+  font-weight: var(--weight);
   /* About 22px on screen however far out the graph is; but never wider than its box less its inset either side,
-     where it shrinks instead (its measured width in ems, `--ems` from NestedPlanTitle, or about 0.7em a character
-     until measured), and at most 1.5 times an area overview's largest name (110px in
-     AreaOverviewNode), so it leads its areas without shouting over them. Never below twice the box's own title (18px,
+     where it shrinks instead (its width in ems, `--ems` from NestedPlanTitle), and at most 1.5 times an area
+     overview's largest name (110px in AreaOverviewNode), so it leads its areas without shouting over them. Never below twice the box's own title (18px,
      `.area-box__name`), though: a long name fitted to its box was too small to read far out, and gone by the time the
      title it hands over to was readable. Past the box at that size it is cut off with an ellipsis instead. */
   font-size: max(
     36px,
-    min(calc(22px / var(--zoom, 1)), calc((100cqw - 2 * var(--inset)) / var(--ems, calc(var(--length, 12) * 0.7))), 165px)
+    min(calc(22px / var(--zoom, 1)), calc((100cqw - 2 * var(--inset)) / var(--ems)), 165px)
   );
   max-width: calc(100% - 2 * var(--inset));
   box-sizing: border-box;
   pointer-events: none;
-  padding: 0.1em 0.4em;
+  padding: 0.1em var(--pad);
   border-radius: 6px;
   background: rgba(11, 15, 25, 0.82); /* over the nested plan's own area titles once zoomed out, so it needs a ground */
   /* Faded in as the box's own title gets too small to read, as an area's overview is (VIEW-52). */
@@ -1803,7 +1800,7 @@ a.toolbtn {
 /* The count is never what gets cut. */
 .area-box__project .area-box__count {
   flex: none;
-  font-size: 0.7em;
+  font-size: var(--count-size);
 }
 .area-box[data-nested="true"] .area-box__name {
   text-transform: none; /* a project's name, not an area prefix */

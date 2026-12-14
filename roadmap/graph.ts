@@ -2,6 +2,7 @@ import dagre from "@dagrejs/dagre";
 import type { Edge, Node } from "@xyflow/react";
 import { areasOf, STATUSES, type RoadmapItem, type Status, splitScope } from "../scripts/tickets";
 import type { Picture } from "./picture";
+import { estimateEms } from "./textWidth";
 
 export type ColourMode = "status" | "area";
 
@@ -212,7 +213,7 @@ const ITEM_HEIGHT = 62; // the shortest card: one line of title
  *
  * The layout needs every card's height before anything is drawn, and a fixed height cut titles off: the card
  * was one line tall and most titles here need three. So the wrap is estimated here, word by word against
- * approximate glyph widths of the viewer's sans-serif at the title's size, rather than measured in the DOM -
+ * approximate glyph widths of the viewer's sans-serif at the title's size (`estimateEms`), rather than measured -
  * this module is pure, and runs in tests and in Node. The viewer uses the system font, which varies by
  * platform, so the widths lean wide: an estimate one line too many leaves a little air under a title, one line
  * too few cuts it off again, which is the bug this exists to fix.
@@ -222,18 +223,10 @@ const TITLE_SIZE = 13; // px, `.item-node__title`
 export const TITLE_LINE = 17; // px, 13px at line-height 1.3; `picture.ts` spaces its title bars by it too
 const TITLE_WIDTH = ITEM_WIDTH - 2 - 4 - 22; // border, rail, padding
 const CARD_CHROME = 42; // border, padding, the ref/status row and the gap below it
-const glyph = (char: string): number =>
-  " ".includes(char) ? 0.28
-  : "iljI.,:;'!|`".includes(char) ? 0.3
-  : "frt()[]{}-/\\\"".includes(char) ? 0.4
-  : "mwMW@%".includes(char) ? 0.9
-  : char >= "A" && char <= "Z" ? 0.72
-  : char >= "0" && char <= "9" ? 0.6
-  : 0.57;
 // The 1.06 is calibrated, not guessed: against Chromium's own wrap of all 196 titles in this repo's plan (in a
 // Linux container, whose fallback sans is wider than macOS's), it is the smallest margin that never comes up a
 // line short, at the cost of a spare line under 8% of them.
-const textWidth = (text: string): number => [...text].reduce((sum, char) => sum + glyph(char), 0) * TITLE_SIZE * 1.06;
+const textWidth = (text: string): number => estimateEms(text) * TITLE_SIZE * 1.06;
 
 export function titleLines(title: string): number {
   let lines = 1;

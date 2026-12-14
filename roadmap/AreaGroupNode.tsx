@@ -1,7 +1,8 @@
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 import { Handle, NodeResizer, Position, type NodeProps } from "@xyflow/react";
 import type { AreaNode, OverviewNode } from "./graph";
 import { pictureSvg, type Picture } from "./picture";
+import { measureEms } from "./textWidth";
 import { useZoomLabel } from "./ZoomFade";
 import { STATUSES } from "../scripts/tickets";
 
@@ -80,35 +81,36 @@ function AreaPicture({ picture }: { picture: Picture }) {
   return <img className="area-picture" src={src} width={picture.width} height={picture.height} alt="" draggable={false} />;
 }
 
+/** The nested plan title's weight and spacing, in ems of its size: the stylesheet takes them from here (as `--weight`,
+ *  `--gap`, `--pad` and `--count-size`), so the measure below and what is drawn cannot differ. */
+const TITLE = { weight: 700, gap: 0.4, pad: 0.4, count: 0.7 };
+
 /**
  * A nested plan's name (`VIEW-63.2`), as a layer over its box so its own areas never cover it, holding its size on
  * screen as the graph zooms out (scaled by the zoom `ZoomFade` writes), so the box still says whose plan it is.
  *
- * Shrunk to the box's width rather than cut off, which needs its width in ems: measured from the label as laid out
- * (`--ems`), since everything in it is sized in ems and so the measure holds at any font size. An estimate from the
+ * Shrunk to the box's width rather than cut off, which needs its width in ems (`--ems`): measured from the text with
+ * `measureEms`, so it holds at any font size, and counts a name the CSS has cut off in full. An estimate from the
  * character count stood in before, and had to allow for wide letters, so most names shrank well short of the box.
  * It stops shrinking at twice the box's own title, where a long name is cut off with an ellipsis (the CSS).
  */
 function NestedPlanTitle({ name, count }: { name: string; count: number }) {
   const zoomLabel = useZoomLabel();
-  const label = useCallback(
-    (element: HTMLElement | null) => {
-      zoomLabel(element);
-      if (element === null) return;
-      // Its whole width, the name's cut-off part included, so the fit is worked out from what it says, not from
-      // what it showed at the last size.
-      const name = element.firstElementChild as HTMLElement | null;
-      const overflow = name === null ? 0 : name.scrollWidth - name.clientWidth;
-      const width = (element.offsetWidth + overflow) / parseFloat(getComputedStyle(element).fontSize);
-      // Nothing laid out (a test's document, or a hidden box): left to the CSS's estimate rather than divided by 0.
-      if (width > 0) element.style.setProperty("--ems", width.toFixed(3));
-    },
-    // Measured again when what it says changes (a new callback is a new call from React).
-    [zoomLabel, name, count],
+  const ems = useMemo(
+    () =>
+      measureEms(name, { weight: TITLE.weight }) + TITLE.gap + TITLE.count * measureEms(String(count), { weight: TITLE.weight }) + 2 * TITLE.pad,
+    [name, count],
   );
+  const style = {
+    "--ems": ems.toFixed(3),
+    "--weight": TITLE.weight,
+    "--gap": `${TITLE.gap}em`,
+    "--pad": `${TITLE.pad}em`,
+    "--count-size": `${TITLE.count}em`,
+  } as React.CSSProperties; // React's style type has no custom properties
   return (
     <div className="area-box__project-frame">
-      <div className="area-box__project" ref={label} style={{ "--length": name.length + String(count).length + 2 } as React.CSSProperties}>
+      <div className="area-box__project" ref={zoomLabel} style={style}>
         <span className="area-box__name">{name}</span>
         <span className="area-box__count">{count}</span>
       </div>
