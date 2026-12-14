@@ -43,6 +43,9 @@ export interface BoardMember {
   item: BoardItem | null;
   /** For a member that is a parent, its children: open, of all of them. */
   children: { open: number; total: number } | null;
+  /** Its own place on Next when it is an entry there too, so the number is drawn where the item is (it is hidden as
+   *  an entry, being drawn here); null when it is not on Next. */
+  position: number | null;
 }
 
 export interface BoardTile {
@@ -165,6 +168,7 @@ export function nextBoard({
         ref: memberRef,
         item,
         children: kids.length === 0 ? null : { open: kids.filter(isOpen).length, total: kids.length },
+        position: position.get(memberRef) ?? null,
       });
     };
     for (const child of here.children.get(ref) ?? []) add(child.id);

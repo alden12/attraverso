@@ -619,8 +619,9 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
 
     const reply = said(await tools.get("set_next")!({ project: "apm", refs: ["MCP-1", "DATA-1"] }));
     expect(reply).toContain("1. MCP-1 [to-do] server (0 of 1 done)\n  - DATA-1 [to-do] schema");
-    // Drawn once, under the entry ranked above it, with its own place kept and said.
-    expect(reply).toContain("(also on Next, drawn above: 2. DATA-1 is under MCP-1)");
+    // Drawn once, under the entry ranked above it, its own place kept and said beside it rather than in a footnote.
+    expect(reply).toContain("  - DATA-1 [to-do] schema (2 on Next)");
+    expect(reply).not.toContain("also on Next");
 
     expect(said(await tools.get("set_next")!({ project: "apm", refs: [] }))).toBe("next: cleared");
   });
@@ -652,8 +653,9 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     await tools.get("set_next")!({ project: "apm", refs: ["MCP-5", "MCP-1"] });
 
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
-    expect(pack).toContain("## Now (1)\n- MCP-1 [in-progress] title 0");
-    expect(pack).toContain("## Next (2)\n1. MCP-5 [to-do] title 4\n(also on Next, drawn above: 2. MCP-1 is in Now)");
+    // Numbered by its place on Next in Now too, so Next's gap at 2 is explained where the item is.
+    expect(pack).toContain("## Now (1)\n2. MCP-1 [in-progress] title 0");
+    expect(pack).toContain("## Next (2)\n1. MCP-5 [to-do] title 4\n");
     expect(pack).not.toContain("## Open items");
     // "More open items", never "items": the groups above are a partial view of the same set, so a count that
     // silently overlapped them would get misread once and then distrusted.
@@ -672,7 +674,7 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     await tools.get("set_next")!({ project: "apm", refs: ["PUSH-1", "VIEW-1"] });
 
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
-    expect(pack).toContain("## Now (1)\n- VIEW-1 [in-progress] a view (0 of 1 done)\n  - MCP-3 [to-do] title 2");
+    expect(pack).toContain("## Now (1)\n2. VIEW-1 [in-progress] a view (0 of 1 done)\n  - MCP-3 [to-do] title 2");
     expect(pack).toContain(`1. PUSH-1 [to-do] a release (0 of ${deps.length} done)\n  - MCP-1 [to-do] title 0`);
     expect(pack).toContain(`  - and 1 more: get_item PUSH-1\n  - (drawn above: MCP-3 is under VIEW-1 in Now)`);
     expect(pack).not.toContain("MCP-8 [to-do]");
@@ -701,11 +703,11 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
 
     const reply = said(await tools.get("set_next")!({ project: "apm", refs: ["MCP-1", "MCP-2"] }));
     expect(reply).toBe(
-      "## Now (1)\n- MCP-1 [in-progress] in flight\n\n## Next (2)\n2. MCP-2 [to-do] after it\n(also on Next, drawn above: 1. MCP-1 is in Now)",
+      "## Now (1)\n1. MCP-1 [in-progress] in flight\n\n## Next (2)\n2. MCP-2 [to-do] after it",
     );
-    // Every entry active: Next is still headed, since the line placing them is all that says they are on it.
+    // Every entry active: Now carries each number, so Next has nothing to draw and no heading.
     const only = said(await tools.get("set_next")!({ project: "apm", refs: ["MCP-1"] }));
-    expect(only).toBe("## Now (1)\n- MCP-1 [in-progress] in flight\n\n## Next (1)\n(also on Next, drawn above: 1. MCP-1 is in Now)");
+    expect(only).toBe("## Now (1)\n1. MCP-1 [in-progress] in flight");
   });
 
   it("reads the board back with get_next, word for word what set_next replied, and changes nothing", async () => {
@@ -746,7 +748,7 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     const second = said(await tools.get("get_next")!({ project: "apm", from: readEnd }));
     expect(second.split("\n")[0]).toBe(`## Next (${total}, from place ${readEnd})`);
     expect(second.split("\n").slice(1)).toEqual(refs.slice(BOARD_SHOWN.read).map((ref, i) => `${readEnd + i}. ${ref} [to-do] title ${readEnd + i - 1}`));
-    expect(said(await tools.get("get_next")!({ project: "apm", from: total + 1 }))).toBe(`## Next (${total}, from place ${total + 1})\n(nothing on Next from place ${total + 1})`);
+    expect(said(await tools.get("get_next")!({ project: "apm", from: total + 1 }))).toBe(`## Next (${total}, from place ${total + 1})\n(nothing more on Next from place ${total + 1})`);
   });
 
   it("caps Now at the same count, and names the rest (PROJ-16)", async () => {
@@ -760,11 +762,11 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
 
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
     expect(pack).toContain(`## Now (${active})`);
-    expect(pack).toContain(`- MCP-${BOARD_SHOWN.pack} [in-progress]`);
-    expect(pack).not.toContain(`- MCP-${BOARD_SHOWN.pack + 1} [in-progress]`);
+    expect(pack).toContain(`${BOARD_SHOWN.pack}. MCP-${BOARD_SHOWN.pack} [in-progress]`);
+    expect(pack).not.toContain(`MCP-${BOARD_SHOWN.pack + 1} [in-progress]`);
     expect(pack).toContain("(and 2 more in Now: list_items with status in-progress or review lists them, among the rest)");
     // get_next carries more, so all of them.
-    expect(said(await tools.get("get_next")!({ project: "apm" }))).toContain(`- MCP-${active} [in-progress]`);
+    expect(said(await tools.get("get_next")!({ project: "apm" }))).toContain(`${active}. MCP-${active} [in-progress]`);
   });
 
   it("leads a small project's get_project with the same Now and Next, then lists only the other open items", async () => {

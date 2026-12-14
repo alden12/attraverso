@@ -303,7 +303,7 @@ describe("a dependency that names another project (PROJ-11)", () => {
     await setNext(db, cloud, ["OPS-1"], ACTOR);
     // Counted as open, since nothing says it is done, but drawn without its item, so a reader can tell it lives in a
     // plan this one cannot see (`PROJ-16`).
-    expect((await boardOf(db, cloud)).next[0]?.members).toEqual([{ ref: "nowhere:OPS-4", item: null, children: null }]);
+    expect((await boardOf(db, cloud)).next[0]?.members).toEqual([{ ref: "nowhere:OPS-4", item: null, children: null, position: null }]);
     await close();
   });
 

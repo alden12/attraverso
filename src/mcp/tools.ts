@@ -373,7 +373,8 @@ function fmtTile(tile: BoardTile, lead: string): string[] {
   const members = tile.members.slice(0, MEMBERS_SHOWN).map((m) => {
     if (m.item === null) return `  - ${m.ref} (its plan is not loaded)`;
     const children = m.children === null ? "" : ` (${m.children.open} of ${m.children.total} open)`;
-    return `  - ${fmtItem({ ref: m.ref, status: m.item.status, title: m.item.title })}${children}`;
+    const place = m.position === null ? "" : ` (${m.position} on Next)`;
+    return `  - ${fmtItem({ ref: m.ref, status: m.item.status, title: m.item.title })}${children}${place}`;
   });
   const rest = tile.members.length - MEMBERS_SHOWN;
   return [
@@ -403,17 +404,13 @@ interface BoardWindow {
 }
 
 /** The Next entries in the window, numbered by their place on the list so a position can be named when moving one;
- *  an entry drawn higher up leaves a gap, which the line after explains, and the last line names what comes next. */
+ *  an entry drawn higher up leaves a gap, numbered where it is drawn, and the last line names what comes next. */
 function fmtLanes(board: NextBoard, { from, shown }: BoardWindow): string[] {
   const end = from + shown;
   const inWindow = (position: number) => position >= from && position < end;
-  const hidden = board.hidden.filter((h) => inWindow(h.position));
   const later = [...board.next, ...board.hidden].filter((entry) => entry.position >= end).length;
-  const drawn = board.next.some((tile) => inWindow(tile.position)) || hidden.length > 0;
-  if (!drawn && later === 0) return [`(nothing on Next from place ${from})`];
   return [
     ...board.next.filter((tile) => inWindow(tile.position)).flatMap((tile) => fmtTile(tile, `${tile.position}.`)),
-    ...(hidden.length > 0 ? [`(also on Next, drawn above: ${hidden.map((h) => `${h.position}. ${fmtPlace(h)}`).join("; ")})`] : []),
     ...(later > 0 ? [`(and ${later} more on Next, from place ${end}: get_next with from: ${end})`] : []),
   ];
 }
@@ -421,8 +418,11 @@ function fmtLanes(board: NextBoard, { from, shown }: BoardWindow): string[] {
 /**
  * Now, then Next, each headed and followed by a blank line, or nothing for an empty one. Shared by the pack,
  * `get_next` and `set_next`'s reply, so "drawn above ... in Now" in any of them points at a section that is there.
- * Next is headed by how many entries it has, hidden ones included, and drawn even when all of them are hidden, since
- * the line placing them is the only thing that says they are still on it.
+ * Next is headed by how many entries it has, those drawn in Now or in another's group included.
+ *
+ * **Every entry's number is drawn on the item** (Alden, 2026-12-14): a Now tile is numbered by its place on Next, and a
+ * member that is an entry too says its place, so a gap in Next's numbering is explained where the item is. It replaced
+ * an "also on Next, drawn above" footnote, which said the same thing at the bottom of the list, away from the item.
  *
  * Only the first page carries Now: a later one is a reader going further down Next, who has seen it already.
  */
@@ -432,13 +432,17 @@ function fmtNowAndNext(board: NextBoard, { from = 1, shown }: { from?: number; s
     const rest = board.now.length - shown;
     lines.push(
       `## Now (${board.now.length})`,
-      ...board.now.slice(0, shown).flatMap((tile) => fmtTile(tile, "-")),
+      ...board.now.slice(0, shown).flatMap((tile) => fmtTile(tile, `${tile.position}.`)),
       ...(rest > 0 ? [`(and ${rest} more in Now: list_items with status in-progress or review lists them, among the rest)`] : []),
       "",
     );
   }
   const entries = board.next.length + board.hidden.length;
-  if (entries > 0) lines.push(from === 1 ? `## Next (${entries})` : `## Next (${entries}, from place ${from})`, ...fmtLanes(board, { from, shown }), "");
+  const lanes = fmtLanes(board, { from, shown });
+  // A first page whose every entry is drawn in Now has nothing to put under the heading, and each number is already on
+  // its item; a later page says it ran off the end rather than print a heading over nothing.
+  if (lanes.length > 0) lines.push(from === 1 ? `## Next (${entries})` : `## Next (${entries}, from place ${from})`, ...lanes, "");
+  else if (from > 1) lines.push(`## Next (${entries}, from place ${from})`, `(nothing more on Next from place ${from})`, "");
   return lines;
 }
 
