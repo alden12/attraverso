@@ -308,6 +308,35 @@ test.describe("the served store", () => {
     await expect(page.locator(".settings__note")).toHaveText("Everything shown");
   });
 
+  test("closes whatever the pane holds on a click on the map's empty ground, not only an item", async ({ page }) => {
+    // Bottom left, inside the fit's margin: empty ground, clear of the cards and of the controls at the bottom right.
+    const ground = async () => {
+      const canvas = (await page.locator(".react-flow__pane").boundingBox())!;
+      await page.mouse.click(canvas.x + 8, canvas.y + canvas.height - 8);
+    };
+    const pane = page.locator(".pane");
+
+    await page.locator(".item-node", { hasText: "DATA-1" }).first().click();
+    await expect(page.locator(".detail__id")).toHaveText("DATA-1");
+    await ground();
+    await expect(pane).toHaveCount(0);
+
+    await page.locator('.react-flow__node[data-id="area:PLAT"]').click({ position: { x: 12, y: 12 } });
+    await expect(page.locator('aside[aria-label="Area PLAT"]')).toBeVisible();
+    await ground();
+    await expect(pane).toHaveCount(0);
+
+    await page.locator(SETTINGS).click();
+    await expect(page.locator('aside.detail[aria-label="Settings"]')).toBeVisible();
+    await ground();
+    await expect(pane).toHaveCount(0);
+
+    await page.locator('.toolbtn[aria-label="Search"]').click();
+    await expect(page.locator('aside.detail[aria-label="Search"]')).toBeVisible();
+    await ground();
+    await expect(pane).toHaveCount(0);
+  });
+
   test("shows an area in the pane when its frame is clicked, and goes to an item from it (VIEW-49)", async ({ page }) => {
     const plat = items.filter((item) => item.area === "PLAT");
     const open = plat.filter((item) => item.status !== "done");

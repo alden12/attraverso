@@ -1654,9 +1654,14 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 onNodeMouseLeave={onNodeMouseLeave}
                 onEdgeMouseEnter={onEdgeMouseEnter}
                 onEdgeMouseLeave={onEdgeMouseLeave}
+                // A click on the map's empty ground closes whatever the pane holds, not only an item: an area, Next, the
+                // view settings or search, so the background means "back to the map" whichever was open.
                 onPaneClick={() => {
                   setSelectedId(null);
                   setSelectedEdgeId(null);
+                  setAreaShown(null);
+                  setListShown(null);
+                  setCameFrom(null);
                 }}
                 onEdgeClick={(_event, edge) => setSelectedEdgeId((current) => (current === edge.id ? null : edge.id))}
                 nodesDraggable={moving}
