@@ -776,7 +776,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
       const picked = new Set(current.filter((node) => node.selected === true).map((node) => node.id));
       return drawn.map((node) => {
         // An overview takes its area's hand-set size, so it keeps covering the frame after a resize.
-        const resized = resizedSizes.current[node.type === "overview" ? areaIdFor((node.data as { area: string }).area) : node.id];
+        const resized = resizedSizes.current[node.type === "overview" ? areaIdFor(node.data.area) : node.id];
         let sized: RoadmapNode = resized ? { ...node, style: { ...node.style, width: resized.width, height: resized.height } } : node;
         // An area's name and description (PROJ-3), for its title and its zoomed-out overview. Laid on here rather
         // than passed into the layout, which places boxes and has no use for what they are called. A nested plan's
@@ -784,8 +784,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
         // nested deeper keeping its own key there); its box is titled by the plan's name, so it takes none.
         const from = elsewhereProjectOf(node.id);
         const owner = from === undefined ? project?.areaInfo : areaInfoByProject.get(from);
-        const titled = (node.type === "area" || node.type === "overview") && (node.data as { nested?: string }).nested === undefined;
-        const info = titled ? owner?.[(node.data as { area: string }).area] : undefined;
+        const info = (node.type === "area" || node.type === "overview") && node.data.nested === undefined ? owner?.[node.data.area] : undefined;
         if (info !== undefined) sized = { ...sized, data: { ...sized.data, name: info.name, description: info.description } } as RoadmapNode;
         // What a click takes to another project's page says so on hover (`opens-project`, styles.css): a nested plan's
         // box, and a box of another project's placeholders, or one of the placeholders, when that project is loaded
