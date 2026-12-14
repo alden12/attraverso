@@ -1165,11 +1165,11 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                     style={{ "--area": STATUSES[status].colour } as React.CSSProperties}
                     onClick={() => setHiddenStatuses((set) => toggle(set, status))}
                   >
-                    {STATUSES[status].label}
                     {/* The status's own icon rather than a dot, so the chip reads as the cards do. */}
                     <span className="chip__icon" aria-hidden="true">
                       {STATUSES[status].icon}
                     </span>
+                    {STATUSES[status].label}
                     <span className="chip__count">{counts.byStatus.get(status) ?? 0}</span>
                   </button>
                 ))}
