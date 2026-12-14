@@ -21,7 +21,7 @@ import type { OwnedProjectId } from "../domain/owned";
 import { createProjectWithDefaults, DEFAULT_PROTOCOL } from "../domain/projects";
 import { setSection } from "../domain/context";
 import { addComment, SHORT_ID } from "../domain/comments";
-import { INSTRUCTIONS, MEMBERS_SHOWN, registerTools } from "./tools";
+import { BOARD_SHOWN, INSTRUCTIONS, MEMBERS_SHOWN, registerTools } from "./tools";
 import { LINKS_SHOWN } from "../domain/links";
 import { ensureUser } from "../domain/users";
 
@@ -719,6 +719,52 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     const set = said(await tools.get("set_next")!({ project: "apm", refs: ["MCP-1", "MCP-2"] }));
     expect(said(await tools.get("get_next")!({ project: "apm" }))).toBe(set);
     expect(said(await tools.get("get_next")!({ project: "apm" }))).toBe(set); // a read: calling it again moves nothing
+  });
+
+  it("draws the top of a long Next, names where the rest starts, and pages through it with get_next", async () => {
+    // The list has no length limit, so every reply draws a window of places and says what it left out.
+    const { db, ownerId } = await freshDb();
+    const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    const total = BOARD_SHOWN.read + 5;
+    await seedBoard(db, project.id, total);
+    const tools = toolsOf(db, ownerId);
+    const refs = Array.from({ length: total }, (_, i) => `MCP-${i + 1}`);
+    const set = said(await tools.get("set_next")!({ project: "apm", refs }));
+
+    const pack = said(await tools.get("get_project")!({ project: "apm" }));
+    const packEnd = BOARD_SHOWN.pack + 1;
+    expect(pack).toContain(`${BOARD_SHOWN.pack}. MCP-${BOARD_SHOWN.pack} [to-do]`);
+    expect(pack).not.toContain(`${packEnd}. MCP-${packEnd} [to-do]`);
+    expect(pack).toContain(`(and ${total - BOARD_SHOWN.pack} more on Next, from place ${packEnd}: get_next with from: ${packEnd})`);
+
+    const first = said(await tools.get("get_next")!({ project: "apm" }));
+    expect(first).toBe(set);
+    expect(first).toContain(`${BOARD_SHOWN.read}. MCP-${BOARD_SHOWN.read} [to-do]`);
+    const readEnd = BOARD_SHOWN.read + 1;
+    expect(first.split("\n").at(-1)).toBe(`(and 5 more on Next, from place ${readEnd}: get_next with from: ${readEnd})`);
+
+    const second = said(await tools.get("get_next")!({ project: "apm", from: readEnd }));
+    expect(second.split("\n")[0]).toBe(`## Next (${total}, from place ${readEnd})`);
+    expect(second.split("\n").slice(1)).toEqual(refs.slice(BOARD_SHOWN.read).map((ref, i) => `${readEnd + i}. ${ref} [to-do] title ${readEnd + i - 1}`));
+    expect(said(await tools.get("get_next")!({ project: "apm", from: total + 1 }))).toBe(`## Next (${total}, from place ${total + 1})\n(nothing on Next from place ${total + 1})`);
+  });
+
+  it("caps Now at the same count, and names the rest (PROJ-16)", async () => {
+    const { db, ownerId } = await freshDb();
+    const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    const active = BOARD_SHOWN.pack + 2;
+    await seedBoard(db, project.id, active);
+    for (let i = 1; i <= active; i++) await setStatus(db, { projectId: project.id, ref: `MCP-${i}`, status: "in-progress" }, ACTOR);
+    const tools = toolsOf(db, ownerId);
+    await tools.get("set_next")!({ project: "apm", refs: Array.from({ length: active }, (_, i) => `MCP-${i + 1}`) });
+
+    const pack = said(await tools.get("get_project")!({ project: "apm" }));
+    expect(pack).toContain(`## Now (${active})`);
+    expect(pack).toContain(`- MCP-${BOARD_SHOWN.pack} [in-progress]`);
+    expect(pack).not.toContain(`- MCP-${BOARD_SHOWN.pack + 1} [in-progress]`);
+    expect(pack).toContain("(and 2 more in progress on Next: list_items with status in-progress lists them, among the rest)");
+    // get_next carries more, so all of them.
+    expect(said(await tools.get("get_next")!({ project: "apm" }))).toContain(`- MCP-${active} [in-progress]`);
   });
 
   it("leads a small project's get_project with the same Now and Next, then lists only the other open items", async () => {
