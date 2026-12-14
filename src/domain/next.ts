@@ -52,9 +52,10 @@ import { CLOSED_STATUSES, splitScope, type Status } from "../../scripts/tickets"
  * Deliberately *not* applied to blockers below: a dependency in review is not merged, so it is still in the
  * way. "Cannot be picked up" and "no longer blocks" are different questions.
  *
- * **`get_project`'s board does not use it** (`PROJ-16`): `boardOf` keeps a review entry on Next, because Now draws
- * what is in review. This still governs `getNext` and the viewer's feed, so until the viewer draws that board too
- * (`VIEW-75.1`) the two number Next differently when a review entry is on it.
+ * **`get_project`'s board does not use it** (`PROJ-16`): `boardOf` keeps a review entry in its numbered place on
+ * Next, as it was left when Now narrowed to in-progress entries (2026-12-14). This still governs `getNext` and the
+ * viewer's feed, so until the viewer draws that board too (`VIEW-75.1`) the two number Next differently when a review
+ * entry is on it.
  */
 export const NOT_ACTIONABLE: string[] = [...CLOSED_STATUSES, "review"];
 
@@ -206,8 +207,8 @@ export async function toggleNext(db: Database, projectId: OwnedProjectId, ref: s
  * empty.
  *
  * The Next list is passed without its closed and deleted refs, so the positions it numbers are the ones a reader
- * can see, while an in-review entry stays in, since Now draws it. That is a different filter from `NOT_ACTIONABLE`,
- * which `getNext` and the viewer's feed still apply, until `VIEW-75.1` puts the viewer on this board.
+ * can see, while an in-review entry keeps its numbered place (see `NOT_ACTIONABLE`). That is a different filter from
+ * `NOT_ACTIONABLE`, which `getNext` and the viewer's feed still apply, until `VIEW-75.1` puts the viewer on this board.
  */
 export async function boardOf(db: Database, projectId: OwnedProjectId): Promise<NextBoard> {
   const [self] = await db.select({ key: projects.key, ownerId: projects.ownerId }).from(projects).where(eq(projects.id, projectId));
