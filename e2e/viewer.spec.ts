@@ -87,6 +87,28 @@ const dragAway = async (page: Page, id: string) => {
   return (await transforms(page))[id];
 };
 
+/** Zoom out by the controls' button until the map reads as far (`data-far`), and fail with a message if it never
+ * does: an unbounded loop would only time the test out, naming nothing. */
+const zoomOutUntilFar = async (page: Page) => {
+  const far = () => page.evaluate(() => document.querySelector<HTMLElement>(".react-flow")?.dataset.far);
+  for (let click = 0; click < 30 && (await far()) !== "true"; click++) await page.locator(".react-flow__controls-zoomout").click();
+  expect(await far(), "zoomed out 30 times without the map turning far").toBe("true");
+};
+
+/** Tick nested plans onto the graph through the stored ticks and reload, as a person's earlier tick would be. */
+const showNested = async (page: Page, ...keys: string[]) => {
+  await page.evaluate((shown) => window.localStorage.setItem("attraverso:nested-shown", JSON.stringify(shown)), keys);
+  await page.reload();
+};
+
+/** A nested plan's far-out title, its width and the room its box leaves it: the box less the title's inset either
+ * side, read from its computed `left` so the test follows the stylesheet's one `--inset`. */
+const nestedTitleFit = (page: Page) =>
+  page.locator(".area-box__project").evaluate((label: HTMLElement) => ({
+    label: label.offsetWidth,
+    room: label.parentElement!.offsetWidth - 2 * parseFloat(getComputedStyle(label).left),
+  }));
+
 test.describe("the served store", () => {
   test.beforeEach(async ({ page }) => {
     // The manual layout persists in localStorage, so a stale drag from a previous run could otherwise move
@@ -454,8 +476,7 @@ test.describe("the served store", () => {
     await expect.poll(() => opacity(overview)).toBe(0); // close enough to read the cards: nothing over them
 
     // Out until the cards are mostly gone and no further, so the frame stays big enough to click.
-    const far = () => page.evaluate(() => document.querySelector<HTMLElement>(".react-flow")?.dataset.far);
-    while ((await far()) !== "true") await page.locator(".react-flow__controls-zoomout").click();
+    await zoomOutUntilFar(page);
     expect(await opacity(overview)).toBeGreaterThan(0.5);
     await expect(overview).toContainText("DATA");
     // Faded but never gone, as a hint there is more to zoom into (VIEW-53).
@@ -873,8 +894,7 @@ test.describe("a nested plan on its parent's graph", () => {
     const named = { ...sub!, areas: [{ key: "SUB", name: "Sub things", description: "What the sub plan holds." }] };
     await page.route("**/api/store", (route) => route.fulfill({ json: { ...NESTED, store: { projects: [root!, named] } } }));
     await page.goto("/#apm");
-    await page.evaluate(() => window.localStorage.setItem("attraverso:nested-shown", JSON.stringify(["sub"])));
-    await page.reload();
+    await showNested(page, "sub");
     const area = page.locator('.react-flow__node[data-id="elsewhere:sub:area:SUB"]');
     await expect(area.locator(".area-box__name")).toHaveText("Sub things");
     await expect(area.locator(".area-box__label")).toHaveText("SUB");
@@ -884,16 +904,11 @@ test.describe("a nested plan on its parent's graph", () => {
 
   test("shrinks its name to the box's whole width far out, not short of it", async ({ page }) => {
     await page.goto("/#apm");
-    await page.evaluate(() => window.localStorage.setItem("attraverso:nested-shown", JSON.stringify(["sub"])));
-    await page.reload();
+    await showNested(page, "sub");
     await expect(page.locator('[data-nested="true"]')).toHaveCount(1);
-    const far = () => page.evaluate(() => document.querySelector<HTMLElement>(".react-flow")?.dataset.far);
-    while ((await far()) !== "true") await page.locator(".react-flow__controls-zoomout").click();
-    // The box less the label's 14px inset either side, which the name now fills, in the box's own units.
-    const fit = await page.locator(".area-box__project").evaluate((label: HTMLElement) => ({
-      label: label.offsetWidth,
-      room: label.parentElement!.offsetWidth - 28,
-    }));
+    await zoomOutUntilFar(page);
+    // The box less the label's inset either side, which the name now fills, in the box's own units.
+    const fit = await nestedTitleFit(page);
     expect(fit.label).toBeLessThanOrEqual(fit.room + 1);
     expect(fit.label).toBeGreaterThan(fit.room * 0.97);
   });
@@ -903,23 +918,20 @@ test.describe("a nested plan on its parent's graph", () => {
     const long = { ...sub!, name: "A nested plan with a name far too long to fit across its little box" };
     await page.route("**/api/store", (route) => route.fulfill({ json: { ...NESTED, store: { projects: [root!, long] } } }));
     await page.goto("/#apm");
-    await page.evaluate(() => window.localStorage.setItem("attraverso:nested-shown", JSON.stringify(["sub"])));
-    await page.reload();
+    await showNested(page, "sub");
     await expect(page.locator('[data-nested="true"]')).toHaveCount(1);
-    const far = () => page.evaluate(() => document.querySelector<HTMLElement>(".react-flow")?.dataset.far);
-    while ((await far()) !== "true") await page.locator(".react-flow__controls-zoomout").click();
+    await zoomOutUntilFar(page);
     const shown = await page.locator(".area-box__project").evaluate((label: HTMLElement) => {
       const name = label.querySelector<HTMLElement>(".area-box__name")!;
       return {
         size: parseFloat(getComputedStyle(label).fontSize),
-        label: label.offsetWidth,
-        room: label.parentElement!.offsetWidth - 28,
         cut: name.scrollWidth > name.clientWidth,
         ellipsis: getComputedStyle(name).textOverflow,
       };
     });
+    const fit = await nestedTitleFit(page);
     expect(shown.size).toBe(36);
-    expect(shown.label).toBeLessThanOrEqual(shown.room + 1);
+    expect(fit.label).toBeLessThanOrEqual(fit.room + 1);
     expect(shown.cut).toBe(true);
     expect(shown.ellipsis).toBe("ellipsis");
     await expect(page.locator(".area-box__project .area-box__count")).toBeVisible();

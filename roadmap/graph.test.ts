@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoadmapItem } from "../scripts/tickets";
-import { areaColours, boundsOf, buildEdges, buildGraph, endOnBoxes, filteredOut, memoryOf, nestedEdges, PLAN_FRAME_ID, titleLines, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
+import { areaColours, boundsOf, buildEdges, buildGraph, elsewhereProjectOf, endOnBoxes, filteredOut, memoryOf, nestedEdges, PLAN_FRAME_ID, titleLines, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 
 const item = (id: string, deps: string[] = []): RoadmapItem => {
   const parent = id.includes(".") ? id.slice(0, id.lastIndexOf(".")) : null;
@@ -297,6 +297,28 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
     const alone = memoryOf(buildGraph(linking, ["MCP"], {}, "area"));
     expect(alone).toHaveProperty(["area:elsewhere:deep"]);
     expect(memoryOf(buildGraph(linking, ["MCP"], {}, "area", { memory: alone, nested: [outer] }))).toEqual(alone);
+  });
+
+  it("names the plan each node is from, a plan nested two deep included, and none for a box or this plan's own", () => {
+    // App reads a nested plan's area names and a click's page from this, so a deeper plan's areas must carry its own
+    // key rather than the outer plan's: `nestedBox` keeps ids already in the namespace as they are.
+    expect(elsewhereProjectOf("elsewhere:sub:area:SUB")).toBe("sub");
+    expect(elsewhereProjectOf("elsewhere:sub:SUB-2.1")).toBe("sub");
+    expect(elsewhereProjectOf("elsewhere:sub")).toBe("sub");
+    expect(elsewhereProjectOf("area:elsewhere:sub")).toBeUndefined();
+    expect(elsewhereProjectOf("MCP-1")).toBeUndefined();
+    expect(elsewhereProjectOf("area:MCP")).toBeUndefined();
+
+    const deep: NestedPlan = { ...sub, key: "deep", name: "Deep", items: [item("DEEP-1")], nested: [] };
+    const drawn = buildGraph(shown, ["MCP"], {}, "area", { nested: [{ ...sub, nested: [deep] }] });
+    // Its area, card and area overview, inside the outer plan's box; its own box and name label
+    // (`overview:elsewhere:deep`) are boxes, like `area:elsewhere:sub` above, and name none.
+    const ids = new Set(drawn.map((node) => node.id));
+    for (const id of ["elsewhere:deep:area:DEEP", "elsewhere:deep:DEEP-1", "elsewhere:deep:overview:DEEP"]) {
+      expect(ids).toContain(id);
+      expect(elsewhereProjectOf(id)).toBe("deep");
+    }
+    expect(elsewhereProjectOf("overview:elsewhere:deep")).toBeUndefined();
   });
 
   // The plan's own boxes and the satellites round it, as drawn.
