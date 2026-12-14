@@ -9,7 +9,7 @@ import { addComment, deleteComment, editComment, shortCommentId } from "./commen
 import { dependencyRefs } from "./dependencies";
 import { refreshAllMentions, refreshMentions } from "./mentions";
 import { renameItems } from "./rename";
-import { getNext, setNext } from "./next";
+import { boardOf, setNext } from "./next";
 import { exportStore, importStore } from "../serialise/plan";
 import type { Database } from "../db/client";
 import type { OwnedProject } from "./owned";
@@ -103,9 +103,11 @@ describe("a mention is never a dependency", () => {
     const detail = (await getItemDetail(db, apm.id, "A-2"))!;
     expect(detail.deps).toEqual([]);
     await setNext(db, apm.id, ["A-2", "A-1"], ACTOR);
-    expect((await getNext(db, apm.id)).map((item) => [item.ref, item.blockedBy.map((b) => b.ref)])).toEqual([
-      ["A-2", []], // mentions A-1, which is open, and is not blocked by it
-      ["A-1", ["A-2"]],
+    const board = await boardOf(db, apm.id);
+    // A-2 mentions A-1, which is open, and is not drawn as its work; A-1's dep is A-2, drawn higher up.
+    expect(board.next.map((tile) => [tile.ref, tile.members.map((member) => member.ref), tile.elsewhere.map((away) => away.ref)])).toEqual([
+      ["A-2", [], []],
+      ["A-1", [], ["A-2"]],
     ]);
   });
 

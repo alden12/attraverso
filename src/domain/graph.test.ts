@@ -14,7 +14,7 @@ import type { OwnedProjectId } from "./owned";
 import { dependencies, events } from "../db/schema";
 import { createProject } from "./projects";
 import { createItem, deleteItem, editItem, getItem, getItemDetail, listItems } from "./items";
-import { getNext, setNext } from "./next";
+import { boardOf, setNext } from "./next";
 import { isNestedUnder, parentRef, splitScope } from "../../scripts/tickets";
 
 const ACTOR = "test";
@@ -297,13 +297,13 @@ describe("a dependency that names another project (PROJ-11)", () => {
     await close();
   });
 
-  it("does not block, because an unresolved edge cannot be known to be unfinished", async () => {
+  it("draws an unresolved edge as a member whose plan is not loaded", async () => {
     const { db, close, cloud } = await twoProjects();
     await editItem(db, { projectId: cloud, ref: "OPS-1", deps: ["nowhere:OPS-4"] }, ACTOR);
     await setNext(db, cloud, ["OPS-1"], ACTOR);
-    // A clone of the public repo would otherwise show a board blocked by items its reader cannot see, with
-    // no way to act on any of them.
-    expect((await getNext(db, cloud)).map((n) => n.blockedBy)).toEqual([[]]);
+    // Counted as open, since nothing says it is done, but drawn without its item, so a reader can tell it lives in a
+    // plan this one cannot see (`PROJ-16`).
+    expect((await boardOf(db, cloud)).next[0]?.members).toEqual([{ ref: "nowhere:OPS-4", item: null, children: null }]);
     await close();
   });
 

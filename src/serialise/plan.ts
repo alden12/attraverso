@@ -14,9 +14,8 @@ import { sortPath } from "../db/ids";
 import { areas, attachments, comments, dependencies, items, layoutPositions, projectNext, projects, scopedDependencies, sourceReferences } from "../db/schema";
 import { ensureUserIn, LOCAL_IDENTITY } from "../domain/users";
 import { loadMeasurements, type MeasurementRecord } from "./measurementRecords";
-import { NOT_ACTIONABLE } from "../domain/next";
 import { YAML_FORMAT } from "./format";
-import { isRef, splitScope } from "../../scripts/tickets";
+import { CLOSED_STATUSES, isRef, splitScope } from "../../scripts/tickets";
 
 const areaSchema = z.object({
   key: z.string(),
@@ -230,20 +229,19 @@ export function asPlan(store: Store): Store {
     projects: (store.projects ?? []).map((project) => {
       const live = (project.items ?? []).filter((item) => item.deleted_at === undefined);
       const present = new Set(live.map((item) => item.ref));
-      // The agreed order carries only *actionable* items - the same `NOT_ACTIONABLE` rule `getNext` applies on the
-      // read side (`PROJ-8`), imported rather than restated so the two cannot disagree about what is next.
-      // `get_project`'s board keeps review entries in their place on Next (`boardOf`), so it numbers Next differently
-      // until the viewer draws that board too (`VIEW-75.1`). Filtered for display and never cleaned up on write, so
-      // reopening an item restores its place. It belongs here rather than in the viewer, because this is already the
-      // projection that strips references to dropped items.
-      const actionable = new Set(live.filter((item) => !NOT_ACTIONABLE.includes(item.status)).map((item) => item.ref));
+      // The agreed order carries only open items: done, context and deleted refs drop out, and an entry in review
+      // keeps its numbered place (`PROJ-16`). The same filter as `boardOf` gives `get_project`, so the pane and the
+      // text number Next alike; `nextBoard` then decides where each entry is drawn. Filtered for display and never
+      // cleaned up on write, so reopening an item restores its place. It belongs here rather than in the viewer,
+      // because this is already the projection that strips references to dropped items.
+      const open = new Set(live.filter((item) => !(CLOSED_STATUSES as readonly string[]).includes(item.status)).map((item) => item.ref));
       // **What the graph draws, and nothing the pane draws** (`VIEW-29`). Bodies, comments and attachments are
       // the detail pane's, one item at a time, through `/api/item` (`itemFeed`): they were 89% of an 806 kB feed,
       // and the comments were never rendered at all. Project-level comments go too, since nothing shows them.
       const { comments: _projectComments, ...rest } = project;
       return {
         ...rest,
-        next: project.next?.filter((ref) => actionable.has(ref)),
+        next: project.next?.filter((ref) => open.has(ref)),
         // An item's source references (`CTX-13`) are the pane's too: they explain its body, which travels with them.
         items: live.map(({ body: _body, comments: _comments, attachments: _attachments, references: _references, ...item }) => ({
           ...item,

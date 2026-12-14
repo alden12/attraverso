@@ -62,7 +62,7 @@ export interface PlanProject {
   /** Revise the title, body, dependencies or planned dates (`deps` replaces the whole set). At least one must be given. */
   editItem(ref: string, changes: ItemChanges): Promise<Item>;
   setStatus(ref: string, status: string): Promise<Item>;
-  /** The agreed order of what to do next, most important first: open items only, as `get_project` shows it. */
+  /** The agreed order of what to do next, most important first: open items only (one in review keeps its place), as `get_project` numbers it. */
   getNext(): Promise<string[]>;
   /**
    * Replace the order with these refs. A done item is accepted and filtered on read, as `set_next` does; an item

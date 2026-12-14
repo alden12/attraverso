@@ -372,7 +372,7 @@ export function createViewerHost(
         const { listed } = await parseBody(request, nextChange);
         const next = await toggleNext(db, project.id, params.get("ref") ?? "", listed, "user");
         await store.persist();
-        return json(200, { next: next.map((entry) => entry.ref) });
+        return json(200, { next });
       } catch (error) {
         return json(400, { error: error instanceof Error ? error.message : String(error) });
       }

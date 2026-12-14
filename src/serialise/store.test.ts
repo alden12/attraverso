@@ -14,7 +14,7 @@ import { uuidv7, timestamp } from "../db/ids";
 import { ensureUser } from "../domain/users";
 import { setSection } from "../domain/context";
 import { addComment, MAX_BODY } from "../domain/comments";
-import { getNext, setNext } from "../domain/next";
+import { nextRefs, setNext } from "../domain/next";
 import { getLayout, setLayout } from "../domain/layout";
 import { buildBundle, packBundle, storeOf, unpackBundle } from "./bundle";
 import { recordMeasurements } from "../domain/measurements";
@@ -61,7 +61,7 @@ async function seed(db: Awaited<ReturnType<typeof freshDb>>["db"], ownerId: stri
   // to keep one, since real stores hold them and the export must carry them or a restart loses them.
   await db.insert(comments).values({ projectId: p.id, itemId: null, body: "check whether sort_path needs widening", audience: "agent", actor: ACTOR });
   // An agreed order (PROJ-8), deliberately including the done item: the export is the durable copy, so it
-  // carries what was stored, and the filtering of done items belongs to `getNext` on the read side.
+  // carries what was stored, and the filtering of done items belongs to `nextRefs` on the read side.
   await setNext(db, p.id, ["MCP-2", "DATA-1"], ACTOR);
   // The graph's memory (`VIEW-23.1`), so the byte-identical round trip covers it, negative coordinates included.
   await setLayout(db, p.id, { "area:MCP": { x: 0, y: 0 }, "MCP-1": { x: 260, y: -10 }, "area:DATA": { x: 1200, y: 40 } }, ACTOR);
@@ -120,7 +120,7 @@ describe("YAML store", () => {
     expect(stringifyStore(store)).toContain("next:\n      - MCP-2\n      - DATA-1");
     // Stored is not shown: DATA-1 is done, so it never reaches a reader, but dropping it from the file would
     // make reopening the item silently lose its place.
-    expect((await getNext(db, p.id)).map((n) => n.ref)).toEqual(["MCP-2"]);
+    expect(await nextRefs(db, p.id)).toEqual(["MCP-2"]);
     await close();
   });
 

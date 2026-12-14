@@ -10,7 +10,7 @@ import { createProject } from "./projects";
 import { createItem, deleteItem, editItem, getItem, getItemDetail, listItems } from "./items";
 import { addComment, listComments } from "./comments";
 import { getSection, setSection } from "./context";
-import { getNext, setNext } from "./next";
+import { nextRefs, setNext } from "./next";
 import { getLayout, setLayout } from "./layout";
 import { renameItems, renamedTo, rewriteKeyedRefs, rewriteRefs } from "./rename";
 import { dependencyRefs } from "./dependencies";
@@ -54,7 +54,7 @@ describe("renaming refs", () => {
     expect(await dependencyRefs(db, after!.id)).toEqual(["MCP-1"]);
     expect(await dependencyRefs(db, (await getItem(db, p.id, "DATA-1"))!.id)).toEqual(["TOOL-1.1"]);
     expect((await listComments(db, { projectId: p.id, itemId: after!.id })).map((c) => c.body)).toEqual(["careful with the schema"]);
-    expect((await getNext(db, p.id)).map((n) => n.ref)).toEqual(["TOOL-1.2"]);
+    expect(await nextRefs(db, p.id)).toEqual(["TOOL-1.2"]);
     expect(await refs(db, p.id)).toEqual(["DATA-1:schema", "MCP-1:server", "TOOL-1:tools", "TOOL-1.1:read tools", "TOOL-1.2:write tools"]);
     // One event per item moved, as one operation.
     const renamed = await db.select().from(events).where(eq(events.kind, "renamed"));
