@@ -21,7 +21,8 @@ import type { OwnedProjectId } from "../domain/owned";
 import { createProjectWithDefaults, DEFAULT_PROTOCOL } from "../domain/projects";
 import { setSection } from "../domain/context";
 import { addComment, SHORT_ID } from "../domain/comments";
-import { BOARD_SHOWN, INSTRUCTIONS, MEMBERS_SHOWN, registerTools } from "./tools";
+import { BOARD_SHOWN, INSTRUCTIONS, registerTools } from "./tools";
+import { MEMBERS_SHOWN } from "../../scripts/nextBoard";
 import { LINKS_SHOWN } from "../domain/links";
 import { ensureUser } from "../domain/users";
 

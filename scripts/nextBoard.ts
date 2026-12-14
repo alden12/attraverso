@@ -1,9 +1,8 @@
 /**
  * Where each item is drawn on the Next board (`PROJ-16`): Now, then the Next list as groups, each item once.
  *
- * Node-free, beside `tickets.ts`, because three things are to draw this board: `get_project` does today, and the
- * viewer's Next pane and board view move onto it in `VIEW-75.1`. Each deciding the groups for itself is how they
- * would come to disagree.
+ * Node-free, beside `tickets.ts`, because more than one thing draws this board: `get_project` and `set_next`'s reply,
+ * and the viewer's Next pane (`VIEW-75.1`). Each deciding the groups for itself is how they would come to disagree.
  *
  * **A push is an ordinary item whose deps are its work**, so nothing here marks one: any entry with open deps or
  * open children is drawn as a group of them, one level deep, and an entry with neither is a plain row. A member that
@@ -68,6 +67,17 @@ export interface NextBoard {
   /** Next entries drawn higher up rather than as their own tile, with their place kept. */
   hidden: (Place & { ref: string; position: number })[];
 }
+
+/** How many of a group's members are listed before the rest become a count: get_project's pack has a budget, and
+ *  the viewer's pane draws the same lane, so both stop at the same place. The item itself lists every link. */
+export const MEMBERS_SHOWN = 6;
+
+/** Where an item is drawn, in words, for a lane naming a member that shows higher up: one wording for the pack and
+ *  the pane. */
+export const describePlace = (place: Place & { ref: string }): string =>
+  place.tile === place.ref
+    ? `${place.ref} is ${place.section === "now" ? "in Now" : "its own entry on Next"}`
+    : `${place.ref} is under ${place.tile}${place.section === "now" ? " in Now" : ""}`;
 
 const isOpen = (item: BoardItem | null): boolean => item === null || STATUSES[item.status].open;
 /** The statuses that put a Next entry in Now. */

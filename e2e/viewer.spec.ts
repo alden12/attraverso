@@ -638,15 +638,15 @@ test.describe("several projects in one store", () => {
     const list = page.locator('aside.detail[aria-label="Next"]');
     await expect(list).toHaveCount(0);
     await page.locator(".topbar .toolbtn", { hasText: "next" }).click();
-    await expect(list.locator(".next__item")).toHaveCount(2);
-    await expect(list.locator(".next__item").first()).toContainText("MCP-2");
+    await expect(list.locator(".next-tile__main")).toHaveCount(2);
+    await expect(list.locator(".next-tile__main").first()).toContainText("MCP-2");
 
     // The point of the list: a jump list into the graph, not a second copy of it. The item takes the pane, with
     // the way back to the list.
-    await list.locator(".next__item").first().click();
+    await list.locator(".next-tile__main").first().click();
     await expect(page.locator(".detail__id")).toHaveText("MCP-2");
     await page.getByRole("button", { name: "Back to Next" }).click();
-    await expect(list.locator(".next__item")).toHaveCount(2);
+    await expect(list.locator(".next-tile__main")).toHaveCount(2);
 
     // Dismissible, leaving the sidebar's button with the count (VIEW-73), so closing it does not hide that an order
     // exists, and the button opens it again.
@@ -654,7 +654,94 @@ test.describe("several projects in one store", () => {
     await expect(list).toHaveCount(0);
     await expect(page.locator(".topbar .toolbtn", { hasText: "next" })).toBeEnabled();
     await page.locator(".topbar .toolbtn", { hasText: "next" }).click();
-    await expect(list.locator(".next__item")).toHaveCount(2);
+    await expect(list.locator(".next-tile__main")).toHaveCount(2);
+  });
+
+  test("draws Now and Next as tiles, a push's open work under it, and keeps a fold (VIEW-75.1)", async ({ page }) => {
+    await page.route("**/api/store", (route) =>
+      route.fulfill({
+        json: {
+          path: "/tmp/two.yaml",
+          store: {
+            projects: [
+              {
+                key: "apm",
+                name: "AI PM",
+                next: ["PUSH-1", "MCP-4", "PUSH-2", "PUSH-3", "MCP-1"],
+                items: [
+                  // `apm:MCP-6` names this project by its own key: valid, and resolved here as get_project resolves it.
+                  { ref: "PUSH-1", area: "PUSH", title: "the release", status: "to-do", deps: ["MCP-1", "MCP-3", "apm:MCP-6", "web:VIEW-1"] },
+                  { ref: "PUSH-2", area: "PUSH", title: "a big push", status: "to-do", deps: ["BIG-1", "BIG-2", "BIG-3", "BIG-4", "BIG-5", "BIG-6", "BIG-7"] },
+                  { ref: "PUSH-3", area: "PUSH", title: "its only work drawn above", status: "to-do", deps: ["MCP-1"] },
+                  { ref: "MCP-1", area: "MCP", title: "the stdio server", status: "to-do" },
+                  { ref: "MCP-3", area: "MCP", title: "already shipped", status: "done" },
+                  { ref: "MCP-4", area: "MCP", title: "being built", status: "in-progress" },
+                  { ref: "MCP-5", area: "MCP", title: "in progress, not on Next", status: "in-progress" },
+                  { ref: "MCP-6", area: "MCP", title: "also shipped", status: "done" },
+                  ...[1, 2, 3, 4, 5, 6, 7].map((n) => ({ ref: `BIG-${n}`, area: "BIG", title: `piece ${n}`, status: "to-do" })),
+                ],
+              },
+              { key: "web", name: "Web", items: [{ ref: "VIEW-1", area: "VIEW", title: "the other plan's piece", status: "review" }] },
+            ],
+          },
+        },
+      }),
+    );
+    await page.goto("/#apm");
+    await page.locator(".topbar .toolbtn", { hasText: "next" }).click();
+    const pane = page.locator('aside.detail[aria-label="Next"]');
+
+    // Now is the Next entries in progress or in review, numbered by their place on Next (MCP-5 is in progress but not on
+    // Next, so not there). The push is
+    // numbered by its place on Next, its progress counting the done pieces (the self-scoped one resolved, not drawn as
+    // a plan not loaded) and its lane only the open ones, another plan's with its key.
+    const tileOf = (ref: string) =>
+      pane.locator(".next-tile").filter({ has: page.locator(".next-tile__main .next__id", { hasText: new RegExp(`^${ref}$`) }) });
+    const now = pane.getByRole("region", { name: "Now" });
+    await expect(now.locator(".next-tile__main")).toHaveText([/MCP-4/]);
+    await expect(now.locator(".next__pos")).toHaveText(["2"]);
+    const push = tileOf("PUSH-1");
+    await expect(push.locator(".next-tile__main .next__pos")).toHaveText("1");
+    await expect(push.locator(".next-tile__main")).toContainText("2 of 4 done");
+    await expect(push.locator(".next-tile__member")).toHaveText([/web:VIEW-1/, /MCP-1/]);
+    // Numbered by place on Next, MCP-4's 2 drawn in Now; MCP-1, drawn under PUSH-1 rather than as its own tile, keeps
+    // its 5 beside it there, so every gap is explained where the item is, with no footnote.
+    await expect(pane.getByRole("region", { name: "Next entries" }).locator(".next-tile__main .next__pos")).toHaveText(["1", "3", "4"]);
+    await expect(push.locator(".next-tile__member", { hasText: "MCP-1" }).locator(".next-tile__place")).toHaveText("#5");
+    await expect(pane.getByText("Also on Next")).toHaveCount(0);
+
+    // A lane past MEMBERS_SHOWN ends in a jump to the push for the rest.
+    const big = tileOf("PUSH-2");
+    await expect(big.locator(".next-tile__member")).toHaveCount(6);
+    await expect(big.locator(".next-tile__more")).toHaveText("and 1 more");
+    // A lane holding only work drawn above says where, and its fold shows no count of open members, which would be 0.
+    const above = tileOf("PUSH-3");
+    await expect(above.locator(".next-tile__member")).toHaveCount(0);
+    await expect(above.locator(".next-tile__note")).toHaveText("drawn above: MCP-1 is under PUSH-1");
+    await above.getByRole("button", { name: "Fold PUSH-3" }).click();
+    await expect(above.getByRole("button", { name: "Unfold PUSH-3" })).toHaveText("▸");
+    await above.getByRole("button", { name: "Unfold PUSH-3" }).click();
+
+    // A member is a jump to its item, as a tile is.
+    await push.locator(".next-tile__member", { hasText: "MCP-1" }).click();
+    await expect(page.locator(".detail__id")).toHaveText("MCP-1");
+    await page.getByRole("button", { name: "Back to Next" }).click();
+
+    // Folded, kept in this browser for the project, and still folded when the pane is drawn afresh. (Not a reload:
+    // this suite clears storage on every load.)
+    await push.getByRole("button", { name: "Fold PUSH-1" }).click();
+    await expect(push.locator(".next-tile__member")).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("attraverso.next.folded.apm"))).toBe('["PUSH-1"]');
+    await pane.getByRole("button", { name: "Close" }).click();
+    await page.locator(".topbar .toolbtn", { hasText: "next" }).click();
+    await expect(push.getByRole("button", { name: "Unfold PUSH-1" })).toBeVisible();
+    await expect(push.locator(".next-tile__member")).toHaveCount(0);
+
+    // Another loaded plan's member opens that plan with the item selected, as its card in a nested box does.
+    await push.getByRole("button", { name: "Unfold PUSH-1" }).click();
+    await push.locator(".next-tile__member", { hasText: "web:VIEW-1" }).click();
+    await expect(page).toHaveURL(/#web\/VIEW-1$/);
+    await expect(page.locator(".detail__id")).toHaveText("VIEW-1");
   });
 
   test("lays the items out by status and area on the board, in the agreed order, from the Next pane (VIEW-46)", async ({ page }) => {
@@ -1479,13 +1566,13 @@ test.describe("an optional package's tab", () => {
     await withNext(page);
     await page.goto("/#apm");
     await page.locator(".topbar .toolbtn", { hasText: "next" }).click();
-    await expect(nextPane(page).locator(".next__item")).toHaveCount(2);
+    await expect(nextPane(page).locator(".next-tile__main")).toHaveCount(2);
     await page.getByRole("tab", { name: "Reviews" }).click();
     await expect(page.locator("iframe.page-frame")).toBeVisible();
     await expect(nextPane(page)).toBeVisible();
     await expectDockedBeside(page);
 
-    await nextPane(page).locator(".next__item").first().click();
+    await nextPane(page).locator(".next-tile__main").first().click();
     await expect(page.locator(".detail__id")).toHaveText("MCP-2");
     await expect(page.locator("iframe.page-frame")).toBeVisible();
     await expect(page.getByRole("tab", { name: "graph" })).toHaveAttribute("aria-selected", "false");
@@ -1504,7 +1591,7 @@ test.describe("an optional package's tab", () => {
     await expect(nextPane(page)).toHaveCount(0);
     // Hidden over the page, not closed: on to the graph, it shows there as it would going straight from the board.
     await page.getByRole("tab", { name: "graph" }).click();
-    await expect(nextPane(page).locator(".next__item")).toHaveCount(2);
+    await expect(nextPane(page).locator(".next-tile__main")).toHaveCount(2);
     await page.getByRole("tab", { name: "board" }).click();
     await page.getByRole("tab", { name: "Reviews" }).click();
     await expect(nextPane(page)).toHaveCount(0);
@@ -1512,7 +1599,7 @@ test.describe("an optional package's tab", () => {
     // Asked for over the page, it opens there, and its row opens the item beside the page.
     await page.getByTitle("The order agreed with set_next").click();
     await expectDockedBeside(page);
-    await nextPane(page).locator(".next__item").first().click();
+    await nextPane(page).locator(".next-tile__main").first().click();
     await expect(page.locator(".detail__id")).toHaveText("MCP-2");
     await expect(page.locator("iframe.page-frame")).toBeVisible();
   });

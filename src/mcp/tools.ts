@@ -28,7 +28,7 @@ import { itemLinks, LINKS_SHOWN, type ItemLinks, type Link } from "../domain/lin
 import type { Mentions } from "../domain/mentions";
 import { resumeProject, type ContextPack, type PackBoard } from "../domain/memory";
 import { boardOf, setNext } from "../domain/next";
-import type { BoardTile, NextBoard, Place } from "../../scripts/nextBoard";
+import { describePlace, MEMBERS_SHOWN, type BoardTile, type NextBoard } from "../../scripts/nextBoard";
 import { listAreas, MAX_AREA_DESCRIPTION, MAX_AREA_NAME, MAX_SHOW_RECENT, MIN_AREA_BODY, setArea, type AreaSummary } from "../domain/areas";
 import { aggregateSeries, listMetrics, recordMeasurements, type Measurement } from "../domain/measurements";
 import { toRecords } from "../serialise/measurements";
@@ -349,18 +349,11 @@ function fmtBoard(board: PackBoard): string[] {
   return lines.filter((line, index) => !(line === "" && index === lines.length - 1));
 }
 
-/** How many of a group's members a line of text carries before naming the rest. A push can have dozens, and the
- *  pack's budget is what keeps `get_project` worth calling; `get_item` lists every link. */
-export const MEMBERS_SHOWN = 6;
-
-const fmtPlace = (place: Place & { ref: string }): string =>
-  place.tile === place.ref ? `${place.ref} is ${place.section === "now" ? "in Now" : "its own entry on Next"}` : `${place.ref} is under ${place.tile}${place.section === "now" ? " in Now" : ""}`;
-
 /** A group's members drawn higher up, on one line and to the same cap as its members: a push being adopted can have
  *  most of its pieces ranked above it, and a line each would cost the pack what `MEMBERS_SHOWN` saves. */
 const fmtElsewhere = (places: BoardTile["elsewhere"]): string => {
   const rest = places.length - MEMBERS_SHOWN;
-  return places.slice(0, MEMBERS_SHOWN).map(fmtPlace).join("; ") + (rest > 0 ? `; and ${rest} more` : "");
+  return places.slice(0, MEMBERS_SHOWN).map(describePlace).join("; ") + (rest > 0 ? `; and ${rest} more` : "");
 };
 
 /**

@@ -24,7 +24,7 @@ import { Metrics } from "./Metrics";
 // for (VIEW-4).
 import { canWrite, emptyViewNotice, saveLayout, setInNext, type Plan, type Selection } from "./store";
 import { useExtensions } from "./extensions";
-import { areasOf, STATUSES, type Status, splitScope } from "../scripts/tickets";
+import { areaOf, areasOf, STATUSES, type Status, splitScope } from "../scripts/tickets";
 import { areaColours, areaIdFor, areaOfId, boundsOf, buildGraph, buildEdges, EDGE_LIT, EDGE_REST, elsewhereProjectOf, endOnBoxes, filteredOut, foreignBoxIdFor, isAreaId, isElsewhere, memoryOf, nestedEdges, overviewIdFor, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 import { ItemNodeView } from "./ItemNode";
 import { AreaGroupNode, AreaOverviewNode } from "./AreaGroupNode";
@@ -48,6 +48,8 @@ import { ZoomFade } from "./ZoomFade";
 import { PanFromEdges } from "./PanFromEdges";
 import { picturesOf, sizeOf } from "./picture";
 import { Board } from "./Board";
+import { NextPane } from "./NextPane";
+import { nextBoard } from "../scripts/nextBoard";
 
 const nodeTypes = { item: ItemNodeView, area: AreaGroupNode, ticket: TicketGroupNode, ghost: GhostNodeView, overview: AreaOverviewNode, frame: PlanFrameView };
 const STATUS_KEYS = Object.keys(STATUSES) as Status[];
@@ -160,6 +162,19 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   const items = project?.items ?? NO_ITEMS; // fetched once and held in state above, so the reference is stable
   const areas = useMemo(() => areasOf(items), [items]);
   const colours = useMemo(() => areaColours(areas, project?.areaOrder), [areas, project?.areaOrder]);
+  // Every loaded plan's area colours, so a push's member from a nested plan (`key:REF`) is drawn in its own area's
+  // colour on Next, as it is on that plan's graph. Worked out the same way, from that plan's areas and order.
+  const coloursByProject = useMemo(
+    () => new Map(plan.projects.map((p) => [p.key, p.key === project?.key ? colours : areaColours(areasOf(p.items), p.areaOrder)])),
+    [plan.projects, project?.key, colours],
+  );
+  const nextColourOf = useCallback(
+    (ref: string): string | undefined => {
+      const scope = splitScope(ref);
+      return scope === null ? colours[areaOf(ref)] : coloursByProject.get(scope.project)?.[areaOf(scope.ref)];
+    },
+    [colours, coloursByProject],
+  );
   /** An area's own name (PROJ-3), where the plan gives it one other than its key. */
   const areaName = (area: string): string | null => {
     const name = project?.areaInfo[area]?.name;
@@ -365,12 +380,21 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
     () => (project?.next ?? NO_REFS).flatMap((ref) => items.find((item) => item.id === ref) ?? []),
     [project, items],
   );
-  // An empty next list has nothing to show, so asking for it shows nothing rather than an empty pane.
+  // The pane's board (PROJ-16): Now, then the Next entries as tiles with their open work, laid out by the same
+  // `nextBoard` as get_project's text, so the two agree on every place and number. Every loaded project's items
+  // resolve a push's `key:REF` members, this one's included, as `boardOf` seeds them: a dep naming this project by its
+  // own key is valid, and leaving the key out would draw it as a plan not loaded. One not loaded is drawn as such.
+  const nextTiles = useMemo(() => {
+    const elsewhere = new Map(plan.projects.map((p) => [p.key, p.key === project?.key ? items : p.items] as const));
+    return nextBoard({ next: project?.next ?? NO_REFS, items, elsewhere });
+  }, [plan.projects, project, items]);
+  const nextEmpty = nextTiles.now.length === 0 && nextTiles.next.length === 0;
+  // An empty board has nothing to show, so asking for it shows nothing rather than an empty pane.
   // The board shows the agreed order as its first lane, so the pane would only repeat it there. Over a package's page
   // it opens docked beside the page as any pane does, unless it is the board's suppressed one (`showPage`).
   const onBoard = view === "board" && pageShown === null;
   const nextSuppressed = onBoard || (pageShown !== null && nextHiddenByBoard);
-  const listPane = listShown === "next" && (next.length === 0 || nextSuppressed) ? null : listShown;
+  const listPane = listShown === "next" && (nextEmpty || nextSuppressed) ? null : listShown;
 
   // The pane's width, dragged by its left edge and remembered in this browser: how much of the graph to give up
   // is a matter of screen and taste, not of the plan, so it is not saved anywhere shared.
@@ -1444,7 +1468,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               <button
                 className="toolbtn"
                 data-on={listPane === "next"}
-                disabled={next.length === 0}
+                disabled={nextEmpty}
                 title="The order agreed with set_next"
                 onClick={() => (listPane === "next" ? setListShown(null) : openList("next"))}
               >
@@ -1574,14 +1598,14 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
           {view === "graph" && (project !== null || projectFab) && (
           <div className="fabs">
           {projectFab}
-          {narrow && next.length > 0 && (
+          {narrow && !nextEmpty && (
             <button
               className="next-fab"
               data-on={listPane === "next"}
               onClick={() => (listPane === "next" ? setListShown(null) : openList("next"))}
               title="The order agreed with set_next"
             >
-              Next<span className="chip__count">{next.length}</span>
+              Next<span className="chip__count">{nextTiles.now.length + nextTiles.next.length}</span>
             </button>
           )}
           </div>
@@ -1628,9 +1652,9 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               onDates={setCalendarDates}
               // The calendar's own Next button only on a phone: a wide screen has it in the sidebar (VIEW-73).
               nextList={
-                next.length === 0 || !narrow
+                nextEmpty || !narrow
                   ? undefined
-                  : { count: next.length, open: listPane === "next", toggle: () => (listPane === "next" ? setListShown(null) : openList("next")) }
+                  : { count: nextTiles.now.length + nextTiles.next.length, open: listPane === "next", toggle: () => (listPane === "next" ? setListShown(null) : openList("next")) }
               }
               selected={project && selectedId ? { project: project.key, ref: selectedId } : null}
               onSelect={selectInProject}
@@ -1954,39 +1978,25 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
             </div>
           </aside>
         )}
-        {!selected && areaShown === null && listPane === "next" && (
-          <aside className="detail" aria-label="Next">
-            <div className="detail__head">
-              <span className="detail__id">Next</span>
-              <button className="detail__close" onClick={() => setListShown(null)} aria-label="Close">
-                ×
-              </button>
-            </div>
-            <ol className="next__list area-pane__list">
-              {next.map((item, index) => (
-                <li key={item.id}>
-                  {/* Clicking a row selects the node, which the detail pane and the graph highlight already handle -
-                      that is what makes this a jump list rather than a second copy of the graph. A row filtered out
-                      of the graph is dimmed rather than dropped: the agreed order is the agreed order, and silently
-                      shortening it under a filter would misreport it. */}
-                  <button
-                    className="next__item"
-                    data-hidden={hiddenIds.has(item.id)}
-                    onClick={() => {
-                      goToItem(item);
-                      setCameFrom("next");
-                    }}
-                  >
-                    <span className="next__pos">{index + 1}</span>
-                    <span className="next__id" style={{ color: colours[item.area] }}>
-                      {item.id}
-                    </span>
-                    <span className="next__title">{item.title}</span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          </aside>
+        {!selected && areaShown === null && listPane === "next" && project !== null && (
+          <NextPane
+            key={project.key}
+            board={nextTiles}
+            project={project.key}
+            colourOf={nextColourOf}
+            hidden={hiddenIds}
+            onPick={(ref) => {
+              const item = items.find((candidate) => candidate.id === ref);
+              if (item === undefined) return;
+              goToItem(item);
+              setCameFrom("next");
+            }}
+            // The route a nested plan's card on the graph takes (`onNodeClick`): writing the hash is the navigation.
+            onOpenElsewhere={(key, ref) => {
+              window.location.hash = `${encodeURIComponent(key)}/${encodeURIComponent(ref)}`;
+            }}
+            onClose={() => setListShown(null)}
+          />
         )}
         {!selected && areaShown === null && listPane === "search" && project !== null && (
           <Search

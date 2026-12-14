@@ -14,7 +14,7 @@ import { uuidv7, timestamp } from "../db/ids";
 import { ensureUser } from "../domain/users";
 import { setSection } from "../domain/context";
 import { addComment, MAX_BODY } from "../domain/comments";
-import { nextRefs, setNext } from "../domain/next";
+import { boardOf, nextRefs, setNext } from "../domain/next";
 import { getLayout, setLayout } from "../domain/layout";
 import { buildBundle, packBundle, storeOf, unpackBundle } from "./bundle";
 import { recordMeasurements } from "../domain/measurements";
@@ -460,6 +460,25 @@ describe("asPlan (VIEW-15)", () => {
     expect(items.find((i) => i.ref === "MCP-1")?.deps).toEqual([]);
     expect(items.find((i) => i.ref === "MCP-2")?.parent).toBeUndefined();
     expect(items.map((i) => i.ref)).toEqual(["MCP-1", "MCP-2"]);
+    await close();
+  });
+  it("keeps the Next entries get_project numbers, in review included, so the pane numbers them alike (PROJ-16)", async () => {
+    // The pane numbers Next by this filtered list and `get_project` by `boardOf`'s, so a drift between the two filters
+    // renumbers every entry after the one they disagree on, in one of the two places only.
+    const { db, ownerId, close } = await freshDb();
+    const p = await createProject(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    for (const status of ["review", "done", "context", "to-do", "in-progress"]) {
+      await createItem(db, { projectId: p.id, area: "MCP", title: status, status }, ACTOR);
+    }
+    const deleted = await createItem(db, { projectId: p.id, area: "MCP", title: "deleted" }, ACTOR);
+    await setNext(db, p.id, ["MCP-1", "MCP-2", "MCP-3", "MCP-6", "MCP-4", "MCP-5"], ACTOR);
+    await deleteItem(db, { projectId: p.id, ref: deleted.ref }, ACTOR);
+
+    const plan = one(asPlan(await exportStore(db, ownerId)).projects);
+    expect(plan.next).toEqual(["MCP-1", "MCP-4", "MCP-5"]);
+    const board = await boardOf(db, p.id);
+    const positions = [...board.now, ...board.next].map((t) => [t.ref, t.position] as const);
+    expect(new Map(positions)).toEqual(new Map(plan.next?.map((ref, index) => [ref, index + 1] as const)));
     await close();
   });
 });
