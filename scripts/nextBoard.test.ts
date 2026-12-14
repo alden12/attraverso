@@ -72,6 +72,25 @@ describe("nextBoard", () => {
     expect(board.hidden[0]).toMatchObject({ position: 2, section: "now" });
   });
 
+  it("lets a Now tile hold a member ranked above it on Next, since Now is drawn above every Next position", () => {
+    const items = [item("B-1"), item("A-1", "in-progress", ["B-1"]), item("C-1", "to-do", ["B-1"])];
+    const board = nextBoard({ next: ["B-1", "A-1", "C-1"], items });
+    // B-1 ranks first on Next, but A-1 is in progress, so B-1 is drawn under it in Now and only there.
+    expect(shape(board)).toEqual({ now: [["A-1", ["B-1"]]], next: [["C-1", []]], hidden: ["B-1 in A-1", "A-1 in A-1"] });
+    expect(board.hidden[0]).toMatchObject({ position: 1, section: "now" });
+    expect(board.next[0]!.elsewhere).toEqual([{ ref: "B-1", tile: "A-1", section: "now" }]);
+  });
+
+  it("holds a member in a Next lane only when the lane's entry ranks above it", () => {
+    const items = [item("B-1"), item("C-1", "to-do", ["B-1"])];
+    // Ranked below its member, the entry names where the member is rather than drawing it again.
+    const below = nextBoard({ next: ["B-1", "C-1"], items });
+    expect(shape(below)).toEqual({ now: [], next: [["B-1", []], ["C-1", []]], hidden: [] });
+    expect(below.next[1]!.elsewhere).toEqual([{ ref: "B-1", tile: "B-1", section: "next" }]);
+    // Ranked above it, the entry draws it and its own entry is hidden.
+    expect(shape(nextBoard({ next: ["C-1", "B-1"], items }))).toEqual({ now: [], next: [["C-1", ["B-1"]]], hidden: ["B-1 in C-1"] });
+  });
+
   it("draws an item in two pushes under the higher one, and the lower names where it is", () => {
     const items = [item("PUSH-1", "to-do", ["DIST-8"]), item("PUSH-2", "to-do", ["DIST-8", "MCP-1"]), item("DIST-8"), item("MCP-1")];
     const board = nextBoard({ next: ["PUSH-1", "PUSH-2"], items });
