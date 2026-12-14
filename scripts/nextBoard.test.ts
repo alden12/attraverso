@@ -33,26 +33,31 @@ describe("nextBoard", () => {
     expect(push!.position).toBe(1);
   });
 
-  it("keeps an in-progress member in its lane, and puts other active items in Now", () => {
+  it("keeps an in-progress member in its lane, and leaves active items not on Next out of Now", () => {
     const items = [item("PUSH-1", "to-do", ["DIST-17"]), item("DIST-17", "in-progress"), item("VIEW-76", "review"), item("DIST-9", "in-progress")];
-    expect(shape(nextBoard({ next: ["PUSH-1"], items }))).toEqual({
-      now: [
-        ["DIST-9", []],
+    expect(shape(nextBoard({ next: ["PUSH-1"], items }))).toEqual({ now: [], next: [["PUSH-1", ["DIST-17"]]], hidden: [] });
+    // On Next, the one in progress is in Now; the one in review keeps its place on Next.
+    expect(shape(nextBoard({ next: ["PUSH-1", "VIEW-76", "DIST-9"], items }))).toEqual({
+      now: [["DIST-9", []]],
+      next: [
+        ["PUSH-1", ["DIST-17"]],
         ["VIEW-76", []],
       ],
-      next: [["PUSH-1", ["DIST-17"]]],
-      hidden: [],
+      hidden: ["DIST-9 in DIST-9"],
     });
   });
 
-  it("keeps an active item in Now when what holds it ranks below it on Next", () => {
+  it("puts an in-progress entry in Now wherever it ranks, and the entry holding it names that", () => {
     // A blocker is a member too: VIEW-75 depending on VIEW-74 must not pull an in-progress VIEW-74 out of Now.
     const items = [item("VIEW-74", "in-progress"), item("VIEW-75", "to-do", ["VIEW-74"])];
-    const board = nextBoard({ next: ["VIEW-74", "VIEW-75"], items });
-    expect(shape(board)).toEqual({ now: [["VIEW-74", []]], next: [["VIEW-75", []]], hidden: ["VIEW-74 in VIEW-74"] });
-    expect(board.next[0]!.elsewhere).toEqual([{ ref: "VIEW-74", tile: "VIEW-74", section: "now" }]);
-    // Ranked below the entry holding it, it stays in that lane.
-    expect(shape(nextBoard({ next: ["VIEW-75", "VIEW-74"], items }))).toEqual({ now: [], next: [["VIEW-75", ["VIEW-74"]]], hidden: ["VIEW-74 in VIEW-75"] });
+    for (const next of [
+      ["VIEW-74", "VIEW-75"],
+      ["VIEW-75", "VIEW-74"],
+    ]) {
+      const board = nextBoard({ next, items });
+      expect(shape(board)).toEqual({ now: [["VIEW-74", []]], next: [["VIEW-75", []]], hidden: ["VIEW-74 in VIEW-74"] });
+      expect(board.next[0]!.elsewhere).toEqual([{ ref: "VIEW-74", tile: "VIEW-74", section: "now" }]);
+    }
   });
 
   it("draws an entry whose members are all done as a plain row", () => {
@@ -91,49 +96,32 @@ describe("nextBoard", () => {
     expect(shape(nextBoard({ next: ["DIST-8"], items })).next).toEqual([["DIST-8", []]]);
   });
 
-  it("never loses an active item under an entry that is itself drawn under a higher one", () => {
-    // Every ref drawn anywhere, as a tile or as a member: an active item must be one of them.
-    const drawn = (board: NextBoard) => new Set([...board.now, ...board.next].flatMap((t) => [t.ref, ...t.members.map((m) => m.ref)]));
+  it("leaves an in-progress item off the board when it is neither on Next nor in an entry's lane", () => {
     const items = [item("PUSH-1", "to-do", ["DIST-17"]), item("DIST-17", "to-do", ["IMP-21"]), item("IMP-21", "in-progress")];
-    // DIST-17 is drawn in PUSH-1's lane and hidden as an entry, so it has no lane to keep IMP-21 in.
-    const board = nextBoard({ next: ["PUSH-1", "DIST-17"], items });
-    expect(shape(board)).toEqual({ now: [["IMP-21", []]], next: [["PUSH-1", ["DIST-17"]]], hidden: ["DIST-17 in PUSH-1"] });
-    // The same without DIST-17 on Next, and with it ranked first, where its own lane does keep IMP-21.
-    expect(shape(nextBoard({ next: ["PUSH-1"], items })).now).toEqual([["IMP-21", []]]);
+    // DIST-17 is drawn in PUSH-1's lane and hidden as an entry, so nothing draws IMP-21.
+    expect(shape(nextBoard({ next: ["PUSH-1", "DIST-17"], items }))).toEqual({ now: [], next: [["PUSH-1", ["DIST-17"]]], hidden: ["DIST-17 in PUSH-1"] });
+    // Ranked first, DIST-17's own lane holds it; on Next itself, it is in Now.
     expect(shape(nextBoard({ next: ["DIST-17", "PUSH-1"], items }))).toEqual({ now: [], next: [["DIST-17", ["IMP-21"]], ["PUSH-1", []]], hidden: [] });
-    // Hidden under an item in Now rather than a lane: the same holds.
-    const underNow = [item("VIEW-1", "in-progress", ["DIST-17"]), ...items.slice(1)];
-    const held = nextBoard({ next: ["DIST-17"], items: underNow });
-    expect(shape(held)).toEqual({ now: [["IMP-21", []], ["VIEW-1", ["DIST-17"]]], next: [], hidden: ["DIST-17 in VIEW-1"] });
-    // Two levels of hiding, and a review item at the bottom.
-    const deep = [item("PUSH-1", "to-do", ["PUSH-2"]), item("PUSH-2", "to-do", ["DIST-17"]), item("DIST-17", "to-do", ["IMP-21"]), item("IMP-21", "review")];
-    const both = nextBoard({ next: ["PUSH-1", "PUSH-2", "DIST-17"], items: deep });
-    expect(drawn(both).has("IMP-21")).toBe(true);
-    expect(drawn(both).has("DIST-17")).toBe(true);
+    expect(shape(nextBoard({ next: ["PUSH-1", "IMP-21"], items })).now).toEqual([["IMP-21", []]]);
   });
 
   it("draws a member of an item in Now under it, and the push it belongs to names that", () => {
     const items = [item("VIEW-74", "in-progress"), item("VIEW-74.1", "done"), item("VIEW-74.2"), item("PUSH-1", "to-do", ["VIEW-74.2", "DIST-8"]), item("DIST-8")];
-    const board = nextBoard({ next: ["PUSH-1"], items });
+    const board = nextBoard({ next: ["VIEW-74", "PUSH-1"], items });
     expect(shape(board).now).toEqual([["VIEW-74", ["VIEW-74.2"]]]);
     expect(board.next[0]!.elsewhere).toEqual([{ ref: "VIEW-74.2", tile: "VIEW-74", section: "now" }]);
   });
 
-  it("leaves out an in-progress parent whose active children all show in a lane", () => {
-    const items = [item("CTX-19", "in-progress"), item("CTX-19.2", "in-progress"), item("PUSH-1", "to-do", ["CTX-19.2"])];
-    expect(shape(nextBoard({ next: ["PUSH-1"], items })).now).toEqual([]);
-    // On Next itself, it is in Now, and draws the child there.
-    expect(shape(nextBoard({ next: ["PUSH-1", "CTX-19"], items })).now).toEqual([["CTX-19", ["CTX-19.2"]]]);
-    // With nothing drawing the child, the parent is in Now and holds it.
-    expect(shape(nextBoard({ next: [], items })).now).toEqual([["CTX-19", ["CTX-19.2"]]]);
-  });
-
-  it("draws an active item under the nearest active one kept, not under one that is itself held", () => {
-    const items = [item("A-1", "in-progress", ["B-1"]), item("B-1", "in-progress", ["C-1"]), item("C-1", "review")];
-    expect(shape(nextBoard({ next: [], items })).now).toEqual([
-      ["A-1", ["B-1"]],
-      ["C-1", []],
-    ]);
+  it("draws an in-progress entry under the nearest one kept, not under one that is itself held", () => {
+    const items = [item("A-1", "in-progress", ["B-1"]), item("B-1", "in-progress", ["C-1"]), item("C-1", "in-progress")];
+    expect(shape(nextBoard({ next: ["A-1", "B-1", "C-1"], items }))).toEqual({
+      now: [
+        ["A-1", ["B-1"]],
+        ["C-1", []],
+      ],
+      next: [],
+      hidden: ["A-1 in A-1", "B-1 in A-1", "C-1 in C-1"],
+    });
   });
 
   it("orders a lane in progress, then review, then by place on Next, then by ref", () => {

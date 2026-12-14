@@ -645,10 +645,15 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     await setStatus(db, { projectId: project.id, ref: "MCP-1", status: "in-progress" }, ACTOR);
     const tools = toolsOf(db, ownerId);
     await tools.get("set_next")!({ project: "apm", refs: ["MCP-5"] });
+    // In progress but not on Next: not in Now, only counted.
+    const off = said(await tools.get("get_project")!({ project: "apm" }));
+    expect(off).not.toContain("## Now");
+    expect(off).toContain(`- ${FULL_BOARD_LIMIT} more open items (${FULL_BOARD_LIMIT - 1} to-do, 1 in-progress) - list_items`);
+    await tools.get("set_next")!({ project: "apm", refs: ["MCP-5", "MCP-1"] });
 
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
     expect(pack).toContain("## Now (1)\n- MCP-1 [in-progress] title 0");
-    expect(pack).toContain("## Next (1)\n1. MCP-5 [to-do] title 4");
+    expect(pack).toContain("## Next (2)\n1. MCP-5 [to-do] title 4\n(also on Next, drawn above: 2. MCP-1 is in Now)");
     expect(pack).not.toContain("## Open items");
     // "More open items", never "items": the groups above are a partial view of the same set, so a count that
     // silently overlapped them would get misread once and then distrusted.
@@ -664,7 +669,7 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     await createItem(db, { projectId: project.id, area: "PUSH", title: "a release", deps }, ACTOR);
     await createItem(db, { projectId: project.id, area: "VIEW", title: "a view", status: "in-progress", deps: ["MCP-3"] }, ACTOR);
     const tools = toolsOf(db, ownerId);
-    await tools.get("set_next")!({ project: "apm", refs: ["PUSH-1"] });
+    await tools.get("set_next")!({ project: "apm", refs: ["PUSH-1", "VIEW-1"] });
 
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
     expect(pack).toContain("## Now (1)\n- VIEW-1 [in-progress] a view (0 of 1 done)\n  - MCP-3 [to-do] title 2");

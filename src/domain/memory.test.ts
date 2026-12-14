@@ -225,14 +225,16 @@ describe("resume", () => {
 
     const { board } = await resumeProject(db, p.id);
     if (board.kind !== "trimmed") throw new Error("expected a trimmed board");
-    // MCP-2 is both in flight and agreed next: it is drawn once, in Now, and its place on Next is kept.
-    expect(board.groups.now.map((tile) => tile.ref)).toEqual(["MCP-2", "MCP-1"]);
+    // MCP-2 is both in flight and agreed next: it is drawn once, in Now, and its place on Next is kept. MCP-1 is in
+    // flight but not on Next, so it is only counted.
+    expect(board.groups.now.map((tile) => tile.ref)).toEqual(["MCP-2"]);
     expect(board.groups.next.map((tile) => tile.ref)).toEqual(["MCP-4"]);
     expect(board.groups.hidden).toEqual([{ ref: "MCP-2", position: 2, tile: "MCP-2", section: "now" }]);
     // Exactly the open items not listed above, so the count can never overlap what was just printed.
-    expect(board.held.total).toBe(FULL_BOARD_LIMIT + 1 - 3);
+    expect(board.held.total).toBe(FULL_BOARD_LIMIT + 1 - 2);
     expect(board.held.byStatus).toEqual([
       { status: "to-do", count: FULL_BOARD_LIMIT + 1 - 4 },
+      { status: "in-progress", count: 1 },
       { status: "planning", count: 1 },
     ]);
     await close();

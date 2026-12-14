@@ -9,17 +9,16 @@
  * open children is drawn as a group of them, one level deep, and an entry with neither is a plain row. A member that
  * is a parent stands for its open children and shows as one row with their count, not as its subtree.
  *
- * **Each item is drawn once, in the highest place it would show.** Now comes first: what is in progress or in
- * review, derived from status, so it cannot drift. Then the Next entries in order. An entry already drawn higher up
- * is hidden as an entry but keeps its place, so it comes back when what drew it leaves; a lane's member drawn higher
- * up is named with where it is, since the lane's progress still counts it.
+ * **Each item is drawn once, in the highest place it would show.** Now comes first: the Next entries in progress,
+ * derived from status, so it cannot drift. Then the other Next entries in order. An entry already drawn higher up is
+ * hidden as an entry but keeps its place, so it comes back when what drew it leaves; a lane's member drawn higher up
+ * is named with where it is, since the lane's progress still counts it.
  *
- * Two rules keep Now about what is actually being done rather than every status that says so:
- * - **A member of a Next entry stays in that entry's lane**, unless the entry is itself in progress or in review
- *   (and so in Now with its lane), or the member is on Next above it. Otherwise every in-progress piece of a release
- *   would leave the release.
- * - **A parent whose active children all show in a lane is left out of Now**, unless it is on Next itself: an
- *   in-progress parent mostly means "a child is under way", and that child is already drawn.
+ * **Now holds only what is on Next** (Alden, 2026-12-14). It was every item in progress or in review anywhere in the
+ * project, which on this repo's plan was 17 tiles, mostly reviews long merged and never closed, and buried the list it
+ * sat above. An in-progress item that is not on Next is in the lane of an entry that holds it, or not on the board:
+ * putting it on Next is how it gets into Now, which keeps Now a choice rather than whatever a status still says. A
+ * member in progress stays in its entry's lane, where it is drawn first.
  */
 import { parentRef, splitScope, STATUSES, type RoadmapItem } from "./tickets";
 
@@ -44,8 +43,8 @@ export interface BoardMember {
 export interface BoardTile {
   ref: string;
   item: BoardItem;
-  /** Its place on Next, from 1, or null for an item in Now that is not on it. */
-  position: number | null;
+  /** Its place on Next, from 1: every tile, Now's included, is a Next entry. */
+  position: number;
   /** Its open members not drawn higher up: in progress, then review, then by their own place on Next, then by ref. */
   members: BoardMember[];
   /** Its open members drawn higher up, and where. */
@@ -62,7 +61,6 @@ export interface NextBoard {
   hidden: (Place & { ref: string; position: number })[];
 }
 
-const ACTIVE = new Set<string>(["in-progress", "review"]);
 const isOpen = (item: BoardItem | null): boolean => item === null || STATUSES[item.status].open;
 const statusRank = (item: BoardItem | null): number => (item?.status === "in-progress" ? 0 : item?.status === "review" ? 1 : 2);
 
@@ -172,111 +170,72 @@ export function nextBoard({
     const item = here.byRef.get(ref);
     return item !== undefined && isOpen(item) ? [item] : [];
   });
-  const layout = (unlaned: ReadonlySet<string>): NextBoard => {
-    // What a Next entry keeps in its lane: the open members of each entry not itself in Now nor drawn under another
-    // (`unlaned`, below), except one on Next above it, which is drawn at its own place (and so in Now when active). A
-    // blocker is a member too, so without that an in-progress item would leave Now because something ranked below it
-    // depends on it.
-    const inLane = new Set(
-      entries
-        .filter((entry) => !ACTIVE.has(entry.status) && !unlaned.has(entry.id))
-        .flatMap((entry) =>
-          openMembers(entry.id)
-            .filter((m) => (position.get(m.ref) ?? Infinity) > position.get(entry.id)!)
-            .map((m) => m.ref),
-        ),
-    );
+  const active = entries.filter((entry) => entry.status === "in-progress");
+  // An entry in progress drawn under another's tile is not a tile of its own, unless that other one is itself drawn
+  // under a third: then it is the nearest one kept that holds it. A cycle (two entries each the other's member) keeps
+  // the one asked about first.
+  const holds = new Map(active.map((c) => [c.id, new Set(openMembers(c.id).map((m) => m.ref))]));
+  const kept = new Map<string, boolean>();
+  const asking = new Set<string>();
+  const isKept = (ref: string): boolean => {
+    const known = kept.get(ref);
+    if (known !== undefined) return known;
+    if (asking.has(ref)) return true;
+    asking.add(ref);
+    const held = active.some((c) => c.id !== ref && holds.get(c.id)!.has(ref) && isKept(c.id));
+    asking.delete(ref);
+    kept.set(ref, !held);
+    return !held;
+  };
+  // Already in Next order, since `entries` is.
+  const roots = active.filter((c) => isKept(c.id));
 
-    const candidates = items.filter((item) => {
-      if (!ACTIVE.has(item.status) || inLane.has(item.id)) return false;
-      if (item.status !== "in-progress" || position.has(item.id)) return true;
-      const active = (here.children.get(item.id) ?? []).filter((child) => ACTIVE.has(child.status));
-      return !(active.length > 0 && active.every((child) => inLane.has(child.id)));
-    });
-    // A candidate drawn under another candidate's tile is not a tile of its own, unless that other one is itself drawn
-    // under a third: then it is the nearest one kept that holds it. A cycle (two items each the other's member) keeps
-    // the one asked about first.
-    const holds = new Map(candidates.map((c) => [c.id, new Set(openMembers(c.id).map((m) => m.ref))]));
-    const kept = new Map<string, boolean>();
-    const asking = new Set<string>();
-    const isKept = (ref: string): boolean => {
-      const known = kept.get(ref);
-      if (known !== undefined) return known;
-      if (asking.has(ref)) return true;
-      asking.add(ref);
-      const held = candidates.some((c) => c.id !== ref && holds.get(c.id)!.has(ref) && isKept(c.id));
-      asking.delete(ref);
-      kept.set(ref, !held);
-      return !held;
-    };
-    const roots = candidates
-      .filter((c) => isKept(c.id))
+  const drawn = new Map<string, Place>();
+  for (const root of roots) drawn.set(root.id, { tile: root.id, section: "now" });
+  const tile = (item: BoardItem, section: Place["section"]): BoardTile => {
+    const all = membersOf(item.id);
+    const members: BoardMember[] = [];
+    const away: BoardTile["elsewhere"] = [];
+    const ordered = all
+      .filter((member) => isOpen(member.item))
       .sort(
         (a, b) =>
-          (position.get(a.id) ?? Infinity) - (position.get(b.id) ?? Infinity) || statusRank(a) - statusRank(b) || compareRefs(a.id, b.id),
+          statusRank(a.item) - statusRank(b.item) ||
+          (position.get(a.ref) ?? Infinity) - (position.get(b.ref) ?? Infinity) ||
+          compareRefs(a.ref, b.ref),
       );
-
-    const drawn = new Map<string, Place>();
-    for (const root of roots) drawn.set(root.id, { tile: root.id, section: "now" });
-    const tile = (item: BoardItem, section: Place["section"]): BoardTile => {
-      const all = membersOf(item.id);
-      const members: BoardMember[] = [];
-      const away: BoardTile["elsewhere"] = [];
-      const ordered = all
-        .filter((member) => isOpen(member.item))
-        .sort(
-          (a, b) =>
-            statusRank(a.item) - statusRank(b.item) ||
-            (position.get(a.ref) ?? Infinity) - (position.get(b.ref) ?? Infinity) ||
-            compareRefs(a.ref, b.ref),
-        );
-      for (const member of ordered) {
-        const place = drawn.get(member.ref);
-        if (place !== undefined) away.push({ ref: member.ref, ...place });
-        else {
-          drawn.set(member.ref, { tile: item.id, section });
-          members.push(member);
-        }
-      }
-      // Nothing open, nothing to show progress on: an item whose one blocker is done is a plain row.
-      const done = all.filter((member) => member.item?.status === "done").length;
-      const anyOpen = members.length + away.length > 0;
-      return {
-        ref: item.id,
-        item,
-        position: position.get(item.id) ?? null,
-        members,
-        elsewhere: away,
-        progress: anyOpen ? { done, total: all.length } : null,
-      };
-    };
-
-    const now = roots.map((root) => tile(root, "now"));
-    const lanes: BoardTile[] = [];
-    const hidden: NextBoard["hidden"] = [];
-    for (const entry of entries) {
-      const place = drawn.get(entry.id);
-      if (place !== undefined) hidden.push({ ref: entry.id, position: position.get(entry.id)!, ...place });
+    for (const member of ordered) {
+      const place = drawn.get(member.ref);
+      if (place !== undefined) away.push({ ref: member.ref, ...place });
       else {
-        drawn.set(entry.id, { tile: entry.id, section: "next" });
-        lanes.push(tile(entry, "next"));
+        drawn.set(member.ref, { tile: item.id, section });
+        members.push(member);
       }
     }
-    return { now, next: lanes, hidden };
+    // Nothing open, nothing to show progress on: an item whose one blocker is done is a plain row.
+    const done = all.filter((member) => member.item?.status === "done").length;
+    const anyOpen = members.length + away.length > 0;
+    return {
+      ref: item.id,
+      item,
+      position: position.get(item.id)!,
+      members,
+      elsewhere: away,
+      progress: anyOpen ? { done, total: all.length } : null,
+    };
   };
 
-  // Laid out until no entry drawn higher up keeps members back for a lane: an entry hidden under a higher one is
-  // never drawn as a lane, so its members must not be held back for one, or an in-progress member of it would be
-  // drawn nowhere (`PUSH-1` depending on `DIST-17`, both on Next, and `DIST-17` on an in-progress `IMP-21`). Which
-  // entries are hidden depends on what is in Now, which depends on what the lanes keep, so it is found by repeating:
-  // each round only adds to the entries kept out of lanes, so it ends within one round per entry, and in practice in
-  // one or two.
-  const unlaned = new Set<string>();
-  for (;;) {
-    const board = layout(unlaned);
-    const fresh = board.hidden.filter((entry) => !unlaned.has(entry.ref));
-    if (fresh.length === 0) return board;
-    for (const entry of fresh) unlaned.add(entry.ref);
+  const now = roots.map((root) => tile(root, "now"));
+  const lanes: BoardTile[] = [];
+  const hidden: NextBoard["hidden"] = [];
+  for (const entry of entries) {
+    const place = drawn.get(entry.id);
+    if (place !== undefined) hidden.push({ ref: entry.id, position: position.get(entry.id)!, ...place });
+    else {
+      drawn.set(entry.id, { tile: entry.id, section: "next" });
+      lanes.push(tile(entry, "next"));
+    }
   }
+  return { now, next: lanes, hidden };
 }
 

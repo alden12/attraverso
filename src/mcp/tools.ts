@@ -336,9 +336,9 @@ function fmtBoard(board: PackBoard): string[] {
     return ["## Open items", board.items.length > 0 ? board.items.map(fmtItem).join("\n") : "(none)"];
   }
   const lines = fmtNowAndNext(board.groups);
-  // Nothing in flight and no agreed order, on a board too big to carry: say so rather than print a heading
+  // No agreed order (and so nothing in Now either), on a board too big to carry: say so rather than print a heading
   // over nothing. `fmtHeld` still names the count and the tool, so this is not a dead end.
-  if (lines.length === 0) lines.push("## Board", `nothing in progress, and no order recorded - set one with set_next, or list the backlog with list_items`);
+  if (lines.length === 0) lines.push("## Board", `no order recorded - set one with set_next, or list the backlog with list_items`);
   // Only in the trimmed case, and that is the point: while the full listing is carried it already shows every
   // area, so this would be a second copy. Once it is replaced, nothing else says that CAL or SCHED exist.
   if (board.areas.length > 0) lines.push("## Areas", fmtAreas(board.areas), "");
@@ -881,7 +881,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         // that pass silently would look like the write dropped it.
         const listed = new Set([...board.next.map((tile) => tile.ref), ...board.hidden.map((entry) => entry.ref)]);
         const dropped = new Set(refs).size - listed.size;
-        // Now as well as Next, as `get_project` draws them: an entry in progress or in review is placed "in Now", and
+        // Now as well as Next, as `get_project` draws them: an entry in progress is placed "in Now", and
         // the reply has to show that section for the line saying so to point at anything.
         const sections = fmtNowAndNext(board);
         return text(
