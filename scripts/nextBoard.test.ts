@@ -33,17 +33,17 @@ describe("nextBoard", () => {
     expect(push!.position).toBe(1);
   });
 
-  it("keeps an in-progress member in its lane, and leaves active items not on Next out of Now", () => {
+  it("keeps an in-progress member in its lane, puts entries in progress or review in Now, and leaves others out", () => {
     const items = [item("PUSH-1", "to-do", ["DIST-17"]), item("DIST-17", "in-progress"), item("VIEW-76", "review"), item("DIST-9", "in-progress")];
     expect(shape(nextBoard({ next: ["PUSH-1"], items }))).toEqual({ now: [], next: [["PUSH-1", ["DIST-17"]]], hidden: [] });
-    // On Next, the one in progress is in Now; the one in review keeps its place on Next.
+    // On Next, both are in Now, in their Next order: review is current work too, so it is drawn with what is in progress.
     expect(shape(nextBoard({ next: ["PUSH-1", "VIEW-76", "DIST-9"], items }))).toEqual({
-      now: [["DIST-9", []]],
-      next: [
-        ["PUSH-1", ["DIST-17"]],
+      now: [
         ["VIEW-76", []],
+        ["DIST-9", []],
       ],
-      hidden: ["DIST-9 in DIST-9"],
+      next: [["PUSH-1", ["DIST-17"]]],
+      hidden: ["VIEW-76 in VIEW-76", "DIST-9 in DIST-9"],
     });
   });
 

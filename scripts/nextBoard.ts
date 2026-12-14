@@ -9,8 +9,8 @@
  * open children is drawn as a group of them, one level deep, and an entry with neither is a plain row. A member that
  * is a parent stands for its open children and shows as one row with their count, not as its subtree.
  *
- * **Each item is drawn once, in the highest place it would show.** Now comes first: the Next entries in progress,
- * derived from status, so it cannot drift. Then the other Next entries in order. An entry already drawn higher up is
+ * **Each item is drawn once, in the highest place it would show.** Now comes first: the Next entries in progress or
+ * in review, derived from status, so it cannot drift. Then the other Next entries in order. An entry already drawn higher up is
  * hidden as an entry but keeps its place, so it comes back when what drew it leaves; a lane's member drawn higher up
  * is named with where it is, since the lane's progress still counts it.
  *
@@ -18,7 +18,12 @@
  * project, which on this repo's plan was 17 tiles, mostly reviews long merged and never closed, and buried the list it
  * sat above. An in-progress item that is not on Next is in the lane of an entry that holds it, or not on the board:
  * putting it on Next is how it gets into Now, which keeps Now a choice rather than whatever a status still says. A
- * member in progress stays in its entry's lane, where it is drawn first.
+ * member in progress or in review stays in its entry's lane, where it is drawn first.
+ *
+ * **Review is part of Now** (Alden, 2026-12-14): "Now" means what is being looked at, and an entry whose pull request
+ * is up is exactly that, even when not all of it has been looked at yet. A Review section of its own was weighed and
+ * dropped, because a push in review drew its to-do members under a "Review" heading, which read wrong. Once Now held
+ * only Next entries, the stale reviews that had buried it could no longer get in.
  */
 import { parentRef, splitScope, STATUSES, type RoadmapItem } from "./tickets";
 
@@ -62,6 +67,9 @@ export interface NextBoard {
 }
 
 const isOpen = (item: BoardItem | null): boolean => item === null || STATUSES[item.status].open;
+/** The statuses that put a Next entry in Now. */
+const ACTIVE = new Set<string>(["in-progress", "review"]);
+
 const statusRank = (item: BoardItem | null): number => (item?.status === "in-progress" ? 0 : item?.status === "review" ? 1 : 2);
 
 /** Refs in reading order: this project's before another's, then by area, then numerically part by part, so
@@ -170,8 +178,8 @@ export function nextBoard({
     const item = here.byRef.get(ref);
     return item !== undefined && isOpen(item) ? [item] : [];
   });
-  const active = entries.filter((entry) => entry.status === "in-progress");
-  // An entry in progress drawn under another's tile is not a tile of its own, unless that other one is itself drawn
+  const active = entries.filter((entry) => ACTIVE.has(entry.status));
+  // An entry in Now drawn under another's tile is not a tile of its own, unless that other one is itself drawn
   // under a third: then it is the nearest one kept that holds it. A cycle (two entries each the other's member) keeps
   // the one asked about first.
   const holds = new Map(active.map((c) => [c.id, new Set(openMembers(c.id).map((m) => m.ref))]));

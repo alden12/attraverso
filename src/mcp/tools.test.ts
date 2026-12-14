@@ -762,7 +762,7 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     expect(pack).toContain(`## Now (${active})`);
     expect(pack).toContain(`- MCP-${BOARD_SHOWN.pack} [in-progress]`);
     expect(pack).not.toContain(`- MCP-${BOARD_SHOWN.pack + 1} [in-progress]`);
-    expect(pack).toContain("(and 2 more in progress on Next: list_items with status in-progress lists them, among the rest)");
+    expect(pack).toContain("(and 2 more in Now: list_items with status in-progress or review lists them, among the rest)");
     // get_next carries more, so all of them.
     expect(said(await tools.get("get_next")!({ project: "apm" }))).toContain(`- MCP-${active} [in-progress]`);
   });

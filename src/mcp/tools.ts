@@ -392,7 +392,7 @@ function fmtTile(tile: BoardTile, lead: string): string[] {
  *
  * `get_project` runs on every load and needs only the top of a ranked list, so it carries the fewest; `get_next` and
  * `set_next`'s reply are asked for, so they carry more, and `get_next` pages through the rest. Now takes the same
- * cap: it is the Next entries in progress, as long as that list in principle.
+ * cap: it is the Next entries in progress or in review, as long as that list in principle.
  */
 export const BOARD_SHOWN = { pack: 10, read: 30 } as const;
 
@@ -433,7 +433,7 @@ function fmtNowAndNext(board: NextBoard, { from = 1, shown }: { from?: number; s
     lines.push(
       `## Now (${board.now.length})`,
       ...board.now.slice(0, shown).flatMap((tile) => fmtTile(tile, "-")),
-      ...(rest > 0 ? [`(and ${rest} more in progress on Next: list_items with status in-progress lists them, among the rest)`] : []),
+      ...(rest > 0 ? [`(and ${rest} more in Now: list_items with status in-progress or review lists them, among the rest)`] : []),
       "",
     );
   }
@@ -939,7 +939,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
     {
       annotations: READ,
       description:
-        "Read the board: Now (the Next entries in progress) and the Next list, in order, each item with open deps or " +
+        "Read the board: Now (the Next entries in progress or in review) and the Next list, in order, each item with open deps or " +
         "children drawn as a group of them. The same board get_project leads with and set_next replies with, for " +
         "checking what is next mid-conversation, after finishing something, without rewriting the order.",
       inputSchema: {
