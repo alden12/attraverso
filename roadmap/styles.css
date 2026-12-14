@@ -482,6 +482,11 @@ body {
   font-weight: 700;
   letter-spacing: 0.06em;
 }
+/* A status chip's icon, in its status's colour (the chip's `--area`), where an area chip has its dot. */
+.chip__icon {
+  color: var(--area, var(--muted));
+  line-height: 1;
+}
 .chip__count {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
