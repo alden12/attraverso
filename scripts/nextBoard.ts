@@ -8,8 +8,8 @@
  * open children is drawn as a group of them, one level deep, and an entry with neither is a plain row. A member that
  * is a parent stands for its open children and shows as one row with their count, not as its subtree.
  *
- * **Each item is drawn once, in the highest place it would show.** Now comes first: the Next entries in progress or
- * in review, derived from status, so it cannot drift. Then the other Next entries in order. An entry already drawn higher up is
+ * **Each item is drawn once, in the highest place it would show.** Now comes first: the Next entries in review, then
+ * those in progress, derived from status, so it cannot drift. Then the other Next entries in order. An entry already drawn higher up is
  * hidden as an entry but keeps its place, so it comes back when what drew it leaves; a lane's member drawn higher up
  * is named with where it is, since the lane's progress still counts it.
  *
@@ -52,7 +52,7 @@ export interface BoardTile {
   item: BoardItem;
   /** Its place on Next, from 1: every tile, Now's included, is a Next entry. */
   position: number;
-  /** Its open members not drawn higher up: in progress, then review, then by their own place on Next, then by ref. */
+  /** Its open members not drawn higher up: in review, then in progress, then by their own place on Next, then by ref. */
   members: BoardMember[];
   /** Its open members drawn higher up, and where. */
   elsewhere: (Place & { ref: string })[];
@@ -83,7 +83,13 @@ const isOpen = (item: BoardItem | null): boolean => item === null || STATUSES[it
 /** The statuses that put a Next entry in Now. */
 const ACTIVE = new Set<string>(["in-progress", "review"]);
 
-const statusRank = (item: BoardItem | null): number => (item?.status === "in-progress" ? 0 : item?.status === "review" ? 1 : 2);
+/**
+ * Review first, then in progress, then the rest (Alden, 2026-12-15): what is up for review is what is waiting on
+ * someone now, and leaving it under work still being built is how a pull request sits unread. Orders Now's tiles and
+ * every lane's members.
+ */
+const STATUS_RANK: Readonly<Record<string, number>> = { review: 0, "in-progress": 1 };
+const statusRank = (item: BoardItem | null): number => STATUS_RANK[item?.status ?? ""] ?? 2;
 
 /** Refs in reading order: this project's before another's, then by area, then numerically part by part, so
  *  `MCP-9` comes before `MCP-10`. */
@@ -209,8 +215,9 @@ export function nextBoard({
     kept.set(ref, !held);
     return !held;
   };
-  // Already in Next order, since `entries` is.
-  const roots = active.filter((c) => isKept(c.id));
+  // Review before in progress, each in Next order (`entries` is, and the sort is stable). Drawn in this order too, so
+  // a member two of them hold goes to the one drawn first.
+  const roots = active.filter((c) => isKept(c.id)).sort((a, b) => statusRank(a) - statusRank(b));
 
   const drawn = new Map<string, Place>();
   for (const root of roots) drawn.set(root.id, { tile: root.id, section: "now" });

@@ -39,6 +39,7 @@ import { spanBy, type CalendarDates } from "./calendarDates";
 import type { BoardGroup } from "./Board";
 import { Logo } from "./Logo";
 import { Search } from "./Search";
+import { Dependencies } from "./Dependencies";
 import { ProjectMenu, useShownNested } from "./ProjectMenu";
 import { fetchHostTabs, fetchItem, type HostTab, type ItemDetail, type SearchHit } from "./store";
 import { ReferencedBody } from "./References";
@@ -522,6 +523,15 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // The project another project's box or placeholder stands for, when this viewer has loaded it and so can open its
   // page: undefined for anything else, and for a project that isn't loaded here, which a click can't reach.
   const loadedKeys = useMemo(() => new Set(plan.projects.map((candidate) => candidate.key)), [plan.projects]);
+  /** The item a ref names: this plan's for a bare ref, another loaded plan's for `key:REF`, null when not loaded. */
+  const resolveRef = useCallback(
+    (ref: string): RoadmapItem | null => {
+      const scope = splitScope(ref);
+      const pool = scope === null ? items : plan.projects.find((candidate) => candidate.key === scope.project)?.items;
+      return pool?.find((item) => item.id === (scope?.ref ?? ref)) ?? null;
+    },
+    [items, plan.projects],
+  );
   const projectOpened = useCallback(
     (node: RoadmapNode): string | undefined => {
       if (node.type === "ghost") return loadedKeys.has(node.data.project) ? node.data.project : undefined;
@@ -1882,40 +1892,6 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 {[selected.start && `starts ${fmtDay(selected.start)}`, selected.due && `due ${fmtDay(selected.due)}`].filter(Boolean).join(", ")}
               </div>
             )}
-            {selected.deps.length > 0 && (
-              <div className="detail__deps">
-                depends on:{" "}
-                {selected.deps.map((dep, index) => {
-                  // A dependency naming another project (`key:REF`) opens that project on the item when this viewer
-                  // has it loaded, as a calendar entry from another project does (a push's work often lives in a
-                  // nested plan, PROJ-16). One that isn't loaded has nowhere to go, so it stays plain text rather
-                  // than a button that would do nothing - the ref itself is the answer to "where does this go".
-                  const scope = splitScope(dep);
-                  return (
-                    <span key={dep}>
-                      {index > 0 && ", "}
-                      {scope === null ? (
-                        <button className="detail__dep" onClick={() => setSelectedId(dep)}>
-                          {dep}
-                        </button>
-                      ) : loadedKeys.has(scope.project) ? (
-                        <button
-                          className="detail__dep"
-                          title={`Open ${scope.ref} in the ${scope.project} project`}
-                          onClick={() => selectInProject(scope.project, scope.ref)}
-                        >
-                          {dep}
-                        </button>
-                      ) : (
-                        <span className="detail__dep detail__dep--elsewhere" title={`${scope.ref} in the ${scope.project} project, which is not open here`}>
-                          {dep}
-                        </span>
-                      )}
-                    </span>
-                  );
-                })}
-              </div>
-            )}
             <div className="detail__doc">
               {loaded !== null ? (
                 <ReferencedBody body={loaded.body} references={loaded.references} />
@@ -1929,6 +1905,24 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 </p>
               )}
             </div>
+            {/* First below the prose: what has to be done before it, each with its status and title. A dependency
+                naming another project (`key:REF`) opens that project on the item when this viewer has it loaded, as a
+                calendar entry from another project does (a push's work often lives in a nested plan, PROJ-16); one
+                that isn't loaded has nowhere to go, so its row says so and takes no click. */}
+            {selected.deps.length > 0 && (
+              <Dependencies
+                deps={selected.deps}
+                resolve={resolveRef}
+                colourOf={nextColourOf}
+                hidden={hiddenIds}
+                pick={(dep) => {
+                  const scope = splitScope(dep);
+                  if (scope === null) return () => setSelectedId(dep);
+                  return loadedKeys.has(scope.project) ? () => selectInProject(scope.project, scope.ref) : undefined;
+                }}
+                {...sectionProps("dependencies")}
+              />
+            )}
             {/* Below the prose and above the attachments: the body is the item's settled reasoning, and its
                 measurements are evidence about it, which is the slot attachments already established. */}
             {project && <Metrics metrics={project.metrics.get(selected.id) ?? EMPTY} {...sectionProps("metrics")} />}

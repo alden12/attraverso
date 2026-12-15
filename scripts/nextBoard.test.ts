@@ -36,7 +36,7 @@ describe("nextBoard", () => {
   it("keeps an in-progress member in its lane, puts entries in progress or review in Now, and leaves others out", () => {
     const items = [item("PUSH-1", "to-do", ["DIST-17"]), item("DIST-17", "in-progress"), item("VIEW-76", "review"), item("DIST-9", "in-progress")];
     expect(shape(nextBoard({ next: ["PUSH-1"], items }))).toEqual({ now: [], next: [["PUSH-1", ["DIST-17"]]], hidden: [] });
-    // On Next, both are in Now, in their Next order: review is current work too, so it is drawn with what is in progress.
+    // On Next, both are in Now: review is current work too, so it is drawn with what is in progress, and first.
     expect(shape(nextBoard({ next: ["PUSH-1", "VIEW-76", "DIST-9"], items }))).toEqual({
       now: [
         ["VIEW-76", []],
@@ -45,6 +45,8 @@ describe("nextBoard", () => {
       next: [["PUSH-1", ["DIST-17"]]],
       hidden: ["VIEW-76 in VIEW-76", "DIST-9 in DIST-9"],
     });
+    // Review leads Now whatever their Next order, since it is waiting on someone: DIST-9 ranks higher, VIEW-76 is drawn first.
+    expect(shape(nextBoard({ next: ["DIST-9", "VIEW-76"], items })).now.map(([ref]) => ref)).toEqual(["VIEW-76", "DIST-9"]);
   });
 
   it("puts an in-progress entry in Now wherever it ranks, and the entry holding it names that", () => {
@@ -143,7 +145,7 @@ describe("nextBoard", () => {
     });
   });
 
-  it("orders a lane in progress, then review, then by place on Next, then by ref", () => {
+  it("orders a lane in review, then in progress, then by place on Next, then by ref", () => {
     const items = [
       item("PUSH-1", "to-do", ["MCP-10", "MCP-9", "MCP-2", "MCP-5", "MCP-7"]),
       item("MCP-10"),
@@ -152,7 +154,7 @@ describe("nextBoard", () => {
       item("MCP-5", "in-progress"),
       item("MCP-7"),
     ];
-    expect(shape(nextBoard({ next: ["PUSH-1", "MCP-10"], items })).next[0]![1]).toEqual(["MCP-5", "MCP-2", "MCP-10", "MCP-7", "MCP-9"]);
+    expect(shape(nextBoard({ next: ["PUSH-1", "MCP-10"], items })).next[0]![1]).toEqual(["MCP-2", "MCP-5", "MCP-10", "MCP-7", "MCP-9"]);
   });
 
   it("resolves another project's members in its plan, and draws an unloaded one as open", () => {

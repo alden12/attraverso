@@ -220,12 +220,15 @@ test.describe("the served store", () => {
     );
     await page.goto("/#apm/MCP-1");
     await page.reload();
-    const deps = page.locator(".detail__deps", { hasText: "depends on" });
-    // Not loaded here: plain text, with nothing to click.
-    await expect(deps.locator(".detail__dep--elsewhere", { hasText: "gone:GONE-1" })).toBeVisible();
-    await expect(deps.getByRole("button", { name: "gone:GONE-1" })).toHaveCount(0);
-    // Loaded: a link that switches project with the item open.
-    await deps.getByRole("button", { name: "other:OTH-1" }).click();
+    const deps = page.locator(".dependencies");
+    // Not loaded here: its row says so, and takes no click.
+    const gone = deps.locator(".item-row", { hasText: "gone:GONE-1" });
+    await expect(gone).toContainText("its plan is not loaded");
+    await expect(gone).toBeDisabled();
+    // Loaded: its status and title, and a click that switches project with the item open.
+    const other = deps.locator(".item-row", { hasText: "other:OTH-1" });
+    await expect(other).toContainText("a thing elsewhere");
+    await other.click();
     await expect(page).toHaveURL(/#other\/OTH-1$/);
     await expect(page.locator(".detail .detail__id")).toHaveText("OTH-1");
   });
@@ -239,7 +242,7 @@ test.describe("the served store", () => {
     await expect(detail.locator(".detail__title")).toHaveText(items.find((item) => item.ref === "DATA-1")!.title);
     // The body is the ticket's stored prose, so this proves the detail pane shows the right ticket's description.
     await expect(detail.locator(".detail__doc")).toContainText("Drizzle ORM over");
-    await expect(detail.locator(".detail__deps")).toContainText("PLAT-1");
+    await expect(detail.locator(".dependencies")).toContainText("PLAT-1");
   });
 
   test("shows the status as a label, not a control, because the dev server may never write", async ({ page }) => {
@@ -254,11 +257,21 @@ test.describe("the served store", () => {
     await expect(detail.locator("select.detail__status")).toHaveCount(0);
   });
 
-  test("navigates to a dependency from the detail pane", async ({ page }) => {
+  test("lists a ticket's dependencies with their status and title, folds them, and goes to one", async ({ page }) => {
     await page.locator(".item-node", { hasText: "DATA-3" }).first().click();
+    const dependency = items.find((item) => item.ref === "DATA-1")!;
     // Anchored: a ref is a prefix of its siblings' (DATA-1 of DATA-14), so a substring match is a trap here.
-    await page.locator(".detail__dep", { hasText: /^DATA-1$/ }).click();
+    const row = page.locator(".dependencies .item-row").filter({ has: page.locator(".next__id", { hasText: /^DATA-1$/ }) });
+    await expect(row.locator(".next__title")).toHaveText(dependency.title);
+    await expect(row.locator(".item-row__status")).toHaveAttribute("title", dependency.status);
 
+    // A section like the others: folded to its heading and count, and open again.
+    const head = page.getByRole("button", { name: /^Depends on/ });
+    await head.click();
+    await expect(page.locator(".dependencies")).toHaveCount(0);
+    await head.click();
+
+    await row.click();
     await expect(page.locator(".detail__id")).toHaveText("DATA-1");
   });
 
@@ -710,10 +723,20 @@ test.describe("several projects in one store", () => {
     await expect(push.locator(".next-tile__member", { hasText: "MCP-1" }).locator(".next-tile__place")).toHaveText("#5");
     await expect(pane.getByText("Also on Next")).toHaveCount(0);
 
-    // A lane past MEMBERS_SHOWN ends in a jump to the push for the rest.
+    // A lane past MEMBERS_SHOWN lists its first six, and opens out in place to the rest, and back.
     const big = tileOf("PUSH-2");
     await expect(big.locator(".next-tile__member")).toHaveCount(6);
-    await expect(big.locator(".next-tile__more")).toHaveText("and 1 more");
+    const more = big.locator(".next-tile__more");
+    await expect(more).toHaveText("and 1 more");
+    await more.click();
+    await expect(big.locator(".next-tile__member")).toHaveCount(7);
+    await expect(more).toHaveText("show fewer");
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    // Still the pane: listing the rest selects nothing.
+    await expect(page.locator('aside.detail[aria-label="Next"]')).toBeVisible();
+    await more.click();
+    await expect(big.locator(".next-tile__member")).toHaveCount(6);
+    await expect(more).toHaveText("and 1 more");
     // A lane holding only work drawn above says where, and its fold shows no count of open members, which would be 0.
     const above = tileOf("PUSH-3");
     await expect(above.locator(".next-tile__member")).toHaveCount(0);

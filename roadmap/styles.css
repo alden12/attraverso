@@ -719,6 +719,17 @@ a.toolbtn {
   padding: 0 16px 12px;
 }
 
+/* An item's dependencies (Dependencies), as a Next lane's rows in a lane's frame. */
+.dependencies {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
 /* An item's comments, at the end of the pane (VIEW-5). Each a small card, its metadata a muted line above, and
    Claude's own notes set slightly apart so they read as the agent's working record rather than a person's. */
 .comments {
@@ -962,7 +973,6 @@ a.toolbtn {
   cursor: pointer;
 }
 .next-tile__main:hover,
-.next-tile__member:hover:not(:disabled),
 .next-tile__more:hover {
   background: var(--panel-2);
 }
@@ -1009,13 +1019,14 @@ a.toolbtn {
   border-top: 1px solid var(--line);
   background: var(--panel-2);
 }
-.next-tile__member,
+/* One item as a row (ItemRow): a Next lane's member, and an item's dependency in its pane. */
+.item-row,
 .next-tile__more {
   display: flex;
   align-items: baseline;
   gap: 6px;
   width: 100%;
-  padding: 5px 10px 5px 28px;
+  padding: 5px 10px;
   border: 0;
   background: none;
   color: var(--text);
@@ -1023,18 +1034,29 @@ a.toolbtn {
   text-align: left;
   cursor: pointer;
 }
-.next-tile__member:disabled {
+.item-row:hover:not(:disabled) {
+  background: var(--panel-2);
+}
+.item-row:disabled {
   cursor: default;
 }
-.next-tile__member[data-hidden="true"] {
+.item-row[data-hidden="true"] {
   opacity: 0.4;
+}
+.item-row__status {
+  font-size: 11px;
+}
+.item-row__key {
+  color: var(--muted);
+  font-weight: 400;
+}
+/* Indented under its tile's head, past the number column. */
+.next-tile__member,
+.next-tile__more {
+  padding-left: 28px;
 }
 .next-tile__more {
   color: var(--muted);
-}
-.next-tile__key {
-  color: var(--muted);
-  font-weight: 400;
 }
 .next-tile__count,
 .next-tile__place {
@@ -1627,17 +1649,6 @@ a.toolbtn {
   color: var(--muted);
   font-size: 12px;
 }
-.detail__dep {
-  background: none;
-  border: none;
-  color: #7fb2ff;
-  cursor: pointer;
-  padding: 0;
-  font-size: 12px;
-}
-.detail__dep:hover {
-  text-decoration: underline;
-}
 .detail__doc {
   padding: 4px 16px 24px;
   /* The whole pane scrolls now, so the prose does not need a scroller of its own; a wide table or code block
@@ -1866,14 +1877,6 @@ a.toolbtn {
 }
 .attachments__remove:disabled {
   cursor: default;
-}
-
-/* A dependency naming another project (PROJ-11). Muted and not a link: the item it names may not be loaded,
-   so there is nothing to select, and a blue ref that did nothing when clicked would read as broken. */
-.detail__dep--elsewhere {
-  color: var(--muted);
-  cursor: help;
-  border-bottom: 1px dotted var(--line);
 }
 
 /* Another project's items, as placeholders (PROJ-11) ------------------------ */
