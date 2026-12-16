@@ -9,9 +9,9 @@
  * is a parent stands for its open children and shows as one row with their count, not as its subtree.
  *
  * **Each item is drawn once, in the highest place it would show.** Now comes first: the Next entries in review, then
- * those in progress, derived from status, so it cannot drift. Then the other Next entries in order. An entry already drawn higher up is
- * hidden as an entry but keeps its place, so it comes back when what drew it leaves; a lane's member drawn higher up
- * is named with where it is, since the lane's progress still counts it.
+ * those in progress, derived from status, so it cannot drift. Then the other Next entries in order. An entry already
+ * drawn higher up is hidden as an entry but keeps its place, so it comes back when what drew it leaves; a lane's
+ * member drawn higher up is named with where it is, since the lane's progress still counts it.
  *
  * **Now holds only what is on Next** (Alden, 2026-12-14). It was every item in progress or in review anywhere in the
  * project, which on this repo's plan was 17 tiles, mostly reviews long merged and never closed, and buried the list it

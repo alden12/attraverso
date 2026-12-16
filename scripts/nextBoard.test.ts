@@ -45,7 +45,8 @@ describe("nextBoard", () => {
       next: [["PUSH-1", ["DIST-17"]]],
       hidden: ["VIEW-76 in VIEW-76", "DIST-9 in DIST-9"],
     });
-    // Review leads Now whatever their Next order, since it is waiting on someone: DIST-9 ranks higher, VIEW-76 is drawn first.
+    // Review leads Now whatever their Next order, since it is waiting on someone: DIST-9 ranks higher, VIEW-76 is
+    // drawn first.
     expect(shape(nextBoard({ next: ["DIST-9", "VIEW-76"], items })).now.map(([ref]) => ref)).toEqual(["VIEW-76", "DIST-9"]);
   });
 
