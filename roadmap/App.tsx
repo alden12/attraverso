@@ -40,6 +40,7 @@ import type { BoardGroup } from "./Board";
 import { Logo } from "./Logo";
 import { Search } from "./Search";
 import { Dependencies } from "./Dependencies";
+import type { Missing } from "./ItemRow";
 import { ProjectMenu, useShownNested } from "./ProjectMenu";
 import { fetchHostTabs, fetchItem, type HostTab, type ItemDetail, type SearchHit } from "./store";
 import { ReferencedBody } from "./References";
@@ -523,12 +524,14 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   // The project another project's box or placeholder stands for, when this viewer has loaded it and so can open its
   // page: undefined for anything else, and for a project that isn't loaded here, which a click can't reach.
   const loadedKeys = useMemo(() => new Set(plan.projects.map((candidate) => candidate.key)), [plan.projects]);
-  /** The item a ref names: this plan's for a bare ref, another loaded plan's for `key:REF`, null when not loaded. */
+  /** The item a ref names: this plan's for a bare ref, another loaded plan's for `key:REF`, or why there is none,
+   *  kept apart so a dangling dependency in a loaded plan does not read as that plan being missing. */
   const resolveRef = useCallback(
-    (ref: string): RoadmapItem | null => {
+    (ref: string): RoadmapItem | Missing => {
       const scope = splitScope(ref);
       const pool = scope === null ? items : plan.projects.find((candidate) => candidate.key === scope.project)?.items;
-      return pool?.find((item) => item.id === (scope?.ref ?? ref)) ?? null;
+      if (pool === undefined) return "plan-not-loaded";
+      return pool.find((item) => item.id === (scope?.ref ?? ref)) ?? "not-in-plan";
     },
     [items, plan.projects],
   );
@@ -1888,7 +1891,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               </div>
             )}
             {(selected.start !== undefined || selected.due !== undefined) && (
-              <div className="detail__deps">
+              <div className="detail__planned">
                 {[selected.start && `starts ${fmtDay(selected.start)}`, selected.due && `due ${fmtDay(selected.due)}`].filter(Boolean).join(", ")}
               </div>
             )}

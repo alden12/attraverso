@@ -24,7 +24,7 @@
  * dropped, because a push in review drew its to-do members under a "Review" heading, which read wrong. Once Now held
  * only Next entries, the stale reviews that had buried it could no longer get in.
  */
-import { parentRef, splitScope, STATUSES, type RoadmapItem } from "./tickets";
+import { parentRef, splitScope, STATUSES, type RoadmapItem, type Status } from "./tickets";
 
 /** What the board needs of an item. `deps` may name another project's item as `key:REF`. */
 export type BoardItem = Pick<RoadmapItem, "id" | "status" | "title" | "deps">;
@@ -88,8 +88,8 @@ const ACTIVE = new Set<string>(["in-progress", "review"]);
  * someone now, and leaving it under work still being built is how a pull request sits unread. Orders Now's tiles and
  * every lane's members.
  */
-const STATUS_RANK: Readonly<Record<string, number>> = { review: 0, "in-progress": 1 };
-const statusRank = (item: BoardItem | null): number => STATUS_RANK[item?.status ?? ""] ?? 2;
+const STATUS_RANK: Readonly<Partial<Record<Status, number>>> = { review: 0, "in-progress": 1 };
+const statusRank = (item: BoardItem | null): number => (item === null ? 2 : (STATUS_RANK[item.status] ?? 2));
 
 /** Refs in reading order: this project's before another's, then by area, then numerically part by part, so
  *  `MCP-9` comes before `MCP-10`. */

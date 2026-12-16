@@ -3,17 +3,26 @@
  * plan's), its title, and whatever the caller adds at the end. A click picks it.
  *
  * Shared by the Next pane's lanes and the item pane's dependencies (Alden, 2026-12-15), so an item reads the same
- * wherever it is listed as part of something else. An item whose plan is not loaded has no status or title to show
- * and nowhere to go, so it says so and takes no click.
+ * wherever it is listed as part of something else. An item that cannot be found has no status or title to show and
+ * nowhere to go, so it says why and takes no click: its plan is not loaded here, or its plan is loaded and does not
+ * have it (a dangling dependency, which `apm:check` reports but a hand edit still loads).
  */
 import type { ReactNode } from "react";
 import { splitScope, STATUSES, type RoadmapItem } from "../scripts/tickets";
 
+/** Why a row has no item to show. */
+export type Missing = "plan-not-loaded" | "not-in-plan";
+
+const MISSING_TEXT = {
+  "plan-not-loaded": "its plan is not loaded",
+  "not-in-plan": "not in its plan",
+} satisfies Record<Missing, string>;
+
 interface Props {
   /** The ref as written where it is listed: bare for this plan's, `key:REF` for another's. */
   itemRef: string;
-  /** The item, or null when its plan is not loaded here. */
-  item: Pick<RoadmapItem, "status" | "title"> | null;
+  /** The item, or why there is none to show. */
+  item: Pick<RoadmapItem, "status" | "title"> | Missing;
   colour: string | undefined;
   /** Filtered out of the graph: dimmed, never dropped. */
   hidden?: boolean;
@@ -27,22 +36,26 @@ interface Props {
 
 export function ItemRow({ itemRef, item, colour, hidden = false, onPick, className, children }: Props) {
   const scope = splitScope(itemRef);
-  const status = item === null ? null : STATUSES[item.status];
+  const found = typeof item === "string" ? null : item;
+  const status = found === null ? null : STATUSES[found.status];
+  const text = typeof item === "string" ? MISSING_TEXT[item] : item.title;
   return (
     <button
       className={className === undefined ? "item-row" : `item-row ${className}`}
       data-hidden={hidden}
-      disabled={item === null || onPick === undefined}
+      disabled={found === null || onPick === undefined}
       onClick={onPick}
+      // The title is cut with an ellipsis in a narrow pane, so the whole of it is a hover away, as in the area pane.
+      title={text}
     >
-      <span className="item-row__status" style={{ color: status?.colour }} title={status?.label ?? "its plan is not loaded"}>
+      <span className="item-row__status" style={{ color: status?.colour }} title={status?.label ?? text}>
         {status?.icon ?? "?"}
       </span>
       <span className="next__id" style={{ color: colour }}>
         {scope !== null && <span className="item-row__key">{scope.project}:</span>}
         {scope?.ref ?? itemRef}
       </span>
-      <span className="next__title">{item?.title ?? "its plan is not loaded"}</span>
+      <span className="next__title">{text}</span>
       {children}
     </button>
   );

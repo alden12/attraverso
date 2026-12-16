@@ -10,11 +10,12 @@
 import { ItemRow } from "./ItemRow";
 import { Section } from "./Section";
 import type { RoadmapItem } from "../scripts/tickets";
+import type { Missing } from "./ItemRow";
 
 interface Props {
   deps: readonly string[];
-  /** The item a ref names, this plan's or another loaded plan's; null when its plan is not loaded. */
-  resolve: (ref: string) => RoadmapItem | null;
+  /** The item a ref names, this plan's or another loaded plan's, or why there is none. */
+  resolve: (ref: string) => RoadmapItem | Missing;
   colourOf: (ref: string) => string | undefined;
   /** Filtered out of the graph, so dimmed. */
   hidden: ReadonlySet<string>;

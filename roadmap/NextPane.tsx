@@ -78,7 +78,8 @@ export function NextPane({
         <ItemRow
           className="next-tile__member"
           itemRef={m.ref}
-          item={m.item}
+          // `nextBoard` drops a dangling dependency, so a member with no item is one whose plan is not loaded.
+          item={m.item ?? "plan-not-loaded"}
           colour={colourOf(m.ref)}
           hidden={scope === null && hidden.has(m.ref)}
           onPick={() => (scope === null ? onPick(m.ref) : onOpenElsewhere(scope.project, scope.ref))}

@@ -724,10 +724,6 @@ a.toolbtn {
   list-style: none;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  overflow: hidden;
 }
 
 /* An item's comments, at the end of the pane (VIEW-5). Each a small card, its metadata a muted line above, and
@@ -944,12 +940,16 @@ a.toolbtn {
   margin: 0;
   padding: 0;
 }
-.next-tile {
-  margin-bottom: 6px;
+/* One frame for a lane and the item pane's dependencies, so the rows `ItemRow` draws in each sit alike. */
+.next-tile,
+.dependencies {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
   overflow: hidden;
+}
+.next-tile {
+  margin-bottom: 6px;
 }
 .next-tile[data-hidden="true"] {
   opacity: 0.4;
@@ -1643,7 +1643,7 @@ a.toolbtn {
   color: var(--muted);
   font-size: 12px;
 }
-.detail__deps {
+.detail__planned {
   padding: 8px 16px;
   border-bottom: 1px solid var(--line);
   color: var(--muted);

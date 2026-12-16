@@ -103,8 +103,8 @@ export type PackBoard =
     };
 
 /**
- * `groups` on either kind is the board a session acts on (`PROJ-16`): Now, the Next entries in progress, then the
- * other Next entries in order, an entry with open deps or children drawn as a group of them, each item once. It is
+ * `groups` on either kind is the board a session acts on (`PROJ-16`): Now, the Next entries in review then in progress,
+ * then the other Next entries in order, an entry with open deps or children drawn as a group of them, each item once. It is
  * `nextBoard`'s, as `set_next`'s reply, `get_next` and the viewer's pane are, so every one of them draws Next alike;
  * only what follows it depends on the project's size.
  */

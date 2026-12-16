@@ -180,7 +180,7 @@ test.describe("the served store", () => {
           path: "/tmp/two.yaml",
           store: {
             projects: [
-              { key: "apm", name: "AI PM", items: [{ ref: "MCP-1", area: "MCP", title: "the server", status: "to-do", deps: ["other:OTH-1", "gone:GONE-1"] }] },
+              { key: "apm", name: "AI PM", items: [{ ref: "MCP-1", area: "MCP", title: "the server", status: "to-do", deps: ["other:OTH-1", "gone:GONE-1", "other:OTH-9", "MCP-404"] }] },
               { key: "other", name: "Other", items: [{ ref: "OTH-1", area: "OTH", title: "a thing elsewhere", status: "to-do" }] },
             ],
           },
@@ -211,7 +211,7 @@ test.describe("the served store", () => {
           path: "/tmp/two.yaml",
           store: {
             projects: [
-              { key: "apm", name: "AI PM", items: [{ ref: "MCP-1", area: "MCP", title: "the server", status: "to-do", deps: ["other:OTH-1", "gone:GONE-1"] }] },
+              { key: "apm", name: "AI PM", items: [{ ref: "MCP-1", area: "MCP", title: "the server", status: "to-do", deps: ["other:OTH-1", "gone:GONE-1", "other:OTH-9", "MCP-404"] }] },
               { key: "other", name: "Other", items: [{ ref: "OTH-1", area: "OTH", title: "a thing elsewhere", status: "to-do" }] },
             ],
           },
@@ -225,9 +225,17 @@ test.describe("the served store", () => {
     const gone = deps.locator(".item-row", { hasText: "gone:GONE-1" });
     await expect(gone).toContainText("its plan is not loaded");
     await expect(gone).toBeDisabled();
+    // Loaded, but without it (a dangling dependency, here or in another plan): says so rather than blaming the plan.
+    for (const dangling of ["other:OTH-9", "MCP-404"]) {
+      const row = deps.locator(".item-row", { hasText: dangling });
+      await expect(row).toContainText("not in its plan");
+      await expect(row).toBeDisabled();
+    }
     // Loaded: its status and title, and a click that switches project with the item open.
     const other = deps.locator(".item-row", { hasText: "other:OTH-1" });
     await expect(other).toContainText("a thing elsewhere");
+    // A title cut short in the narrow pane is a hover away.
+    await expect(other).toHaveAttribute("title", "a thing elsewhere");
     await other.click();
     await expect(page).toHaveURL(/#other\/OTH-1$/);
     await expect(page.locator(".detail .detail__id")).toHaveText("OTH-1");
