@@ -8,12 +8,19 @@ Context manager for AI agents: durable, structured project memory over [MCP](htt
 (Model Context Protocol), version-controlled in your repo. It keeps the plan, the reasoning behind it and what
 was decided, hands the agent just the slice it needs, and shows you all of it as a graph, a board and a calendar.
 
+**Stop throwing away valuable context.** Everything a session works out - what was decided and why, what was tried
+and didn't work, what comes next - is kept, and comes back at the start of the next one.
+
 ## Why
 
 An agent's context window is small, and it forgets everything between sessions. The usual workaround is
 a `CLAUDE.md` file that grows unmaintainably, cannot be queried, and rots. Attraverso manages that context
 instead: everything worth remembering goes into a real store, and the agent gets back a budget-bounded
 slice of what matters now, with the rest a tool call away rather than dumped in wholesale.
+
+Without it, a conversation that ends or compacts takes what it learned with it, and the next one starts by asking
+you again, or by guessing. With it, you open a new session weeks later, say "let's carry on", and the agent already
+knows the project's direction, what was done last time, what is next and why each choice was made.
 
 The plan lives as version-controlled YAML committed alongside your code, so it is reviewable in a pull request
 like any other file, and is rebuilt into an in-memory Postgres ([PGlite](https://pglite.dev)) on load.
@@ -30,11 +37,20 @@ on, so it is both the way to explore your project and a window into what the age
 Needs Node 22 or newer. In your repo, with [Claude Code](https://claude.com/claude-code):
 
 ```bash
-npm install --save-dev attraverso && claude mcp add --scope project attraverso -- npx attraverso
-# installs attraverso and adds its server to the repo's .mcp.json
+npm install --save-dev attraverso
+claude mcp add --scope project attraverso -- npx --no attraverso
+npx --no attraverso install-hooks
 ```
 
-With yarn, `yarn add --dev attraverso` in place of the `npm install`.
+With yarn, `yarn add --dev attraverso` in place of the `npm install`. The three lines:
+
+- **Install it as a dev dependency**, which pins its version in your `package.json` and lockfile, so everyone on
+  the repo runs the same attraverso and it only changes when you upgrade it (see [Upgrading](#upgrading)).
+- **Add its server to the repo's `.mcp.json`.** The `--no` keeps the pin: `npx` runs the repo's own copy, and if it
+  isn't installed (a fresh clone before `npm install`) it fails rather than quietly downloading the latest release,
+  which a plain `npx` does when nothing can ask you first, as when Claude Code starts the server.
+- **Add the compaction hook** to `.claude/settings.json` (alpha), so a long session keeps what it learned: after
+  each compaction, the session files it into the plan (comments, context items) and leaves a LOG item linking to it.
 
 Claude Code loads its servers when a session starts, so start a new one (or restart one already open) and approve
 the attraverso server when it asks. Then tell the agent something like:
@@ -44,19 +60,11 @@ the attraverso server when it asks. Then tell the agent something like:
 And see the plan:
 
 ```bash
-npx attraverso viewer --open
+npx --no attraverso viewer --open
 ```
 
-Optionally, so a long session keeps what it learned (alpha):
-
-```bash
-npx attraverso install-hooks
-# adds a hook to .claude/settings.json: after each compaction, the session files what it
-# learned into the plan (comments, context items) and leaves a LOG item linking to them
-```
-
-Then ask the agent to set up the LOG area, so each LOG item stays a short past-tense note on what happened,
-with its links in comments, and the newest few open every session:
+Then ask the agent to set up the LOG area the hook writes to, so each LOG item stays a short past-tense note on what
+happened, with its links in comments, and the newest few open every session:
 
 > Set the LOG area's name to "Log", its max_body to 500 and its show_recent to 3.
 
@@ -77,14 +85,15 @@ add by hand:
   "mcpServers": {
     "attraverso": {
       "command": "npx",
-      "args": ["attraverso"]
+      "args": ["--no", "attraverso"]
     }
   }
 }
 ```
 
-To try it without installing, make the args `["-y", "attraverso"]`: `npx` then fetches the latest release on first
-run instead of using the repo's pinned copy.
+To try it without installing, make the args `["-y", "attraverso"]`: `npx` then fetches the latest release instead of
+using a pinned copy. That is fine for a look, but it upgrades without asking whenever a new release comes out, so
+install it before relying on it.
 
 The plan, `attraverso.yaml`, is created at the root of the repo on first run. Commit it: it is the source of
 truth, and its diffs are the history of the plan. Readings, attachments and the graph's layout go in an
@@ -98,7 +107,7 @@ themselves, and `get_project` returns the project's protocol - its operating man
 Ask the agent to open the viewer (the `open_viewer` tool), or open it yourself from a terminal, in the project:
 
 ```bash
-npx attraverso viewer --open
+npx --no attraverso viewer --open
 ```
 
 Either way it serves the plan on a `127.0.0.1` address, so it only opens on the machine running it. The terminal
@@ -138,18 +147,33 @@ To keep the plan somewhere else - under another name, in a subfolder, or one fil
 name it with `--store`. A relative path is resolved from the repo root, where Claude Code starts the server:
 
 ```json
-"args": ["-y", "attraverso", "--store", "../plans/shared.yaml"]
+"args": ["--no", "attraverso", "--store", "../plans/shared.yaml"]
 ```
 
 Repeat `--store` to load a plan split across files; the first one named is where new projects go.
 
-### Upgrading from 0.x
+### Upgrading
 
-attraverso 1.0 reads only the current plan format, and refuses a plan that 0.x wrote with a message saying so. Run
-this once, in the folder holding your plan:
+Upgrade on purpose, and commit the result like any other dependency bump:
 
 ```bash
-npx attraverso upgrade
+npm install --save-dev attraverso@latest   # or: yarn add --dev attraverso@latest
+```
+
+Then restart Claude Code (or reconnect the server from its `/mcp` menu), since it keeps the server running across a
+session.
+
+A compaction hook installed before this version runs `npx -y`, which fetches the latest release when the repo has no
+copy of its own; `npx --no attraverso install-hooks --force` replaces it with the pinned one.
+
+### Upgrading from 0.x
+
+attraverso 1.0 reads only the current plan format, and refuses a plan that 0.x wrote with a message saying so.
+Install 1.0 first (as above: the `upgrade` command is new in it, so a pinned 0.x copy doesn't have it), then run this
+once, in the folder holding your plan:
+
+```bash
+npx --no attraverso upgrade
 ```
 
 It converts every plan the server would load from there (or the files and folders you name after it), renames an

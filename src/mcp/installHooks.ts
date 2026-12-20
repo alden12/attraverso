@@ -11,8 +11,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { repoRootAbove } from "../serialise/store";
 
-/** What a project's hook runs: its own install when it has one, which `npx` finds before fetching. */
-export const HOOK_COMMAND = "npx -y attraverso compacted";
+/** What a project's hook runs: its own pinned install, never a download of the latest (`--no`), as the README sets it up. */
+export const HOOK_COMMAND = "npx --no attraverso compacted";
 
 type Hook = { type?: string; command?: string };
 type Matcher = { matcher?: string; hooks?: Hook[] };
