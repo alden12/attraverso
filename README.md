@@ -4,23 +4,27 @@
 
 # attraverso
 
-Context manager for AI agents: durable, structured project memory over [MCP](https://modelcontextprotocol.io)
-(Model Context Protocol), version-controlled in your repo. It keeps the plan, the reasoning behind it and what
-was decided, hands the agent just the slice it needs, and shows you all of it as a graph, a board and a calendar.
+Context manager for AI agents, against context decay. **Stop throwing away valuable context**: attraverso builds a
+durable, structured memory of your project over [MCP](https://modelcontextprotocol.io) (Model Context Protocol), and
+it grows as the project does, so coming back to a topic weeks later picks up where it was left rather than starting
+over.
 
-**Stop throwing away valuable context.** Everything a session works out - what was decided and why, what was tried
-and didn't work, what comes next - is kept, and comes back at the start of the next one.
+That context is version-controlled in your repo: the plan, the reasoning behind it and what was decided. The agent
+gets just the slice it needs, and the viewer shows you all of it as a graph, a board and a calendar, so your
+projects' context is there whenever you or your agents need it.
 
 ## Why
 
-An agent's context window is small, and it forgets everything between sessions. The usual workaround is
+An agent's context window is small, and what it worked out fades as the window fills and is gone once it moves on.
+The usual workaround is
 a `CLAUDE.md` file that grows unmaintainably, cannot be queried, and rots. Attraverso manages that context
 instead: everything worth remembering goes into a real store, and the agent gets back a budget-bounded
 slice of what matters now, with the rest a tool call away rather than dumped in wholesale.
 
-Without it, a conversation that ends or compacts takes what it learned with it, and the next one starts by asking
-you again, or by guessing. With it, you open a new session weeks later, say "let's carry on", and the agent already
-knows the project's direction, what was done last time, what is next and why each choice was made.
+Without it, what was decided and why, what was tried and didn't work, and what comes next all decay with the
+context that held them, and coming back to a topic means explaining it again, or the agent guessing. With it, you
+come back weeks later, say "let's carry on", and the agent already knows the project's direction, what was done
+last, what is next and why each choice was made.
 
 The plan lives as version-controlled YAML committed alongside your code, so it is reviewable in a pull request
 like any other file, and is rebuilt into an in-memory Postgres ([PGlite](https://pglite.dev)) on load.
@@ -49,8 +53,8 @@ With yarn, `yarn add --dev attraverso` in place of the `npm install`. The three 
 - **Add its server to the repo's `.mcp.json`.** The `--no` keeps the pin: `npx` runs the repo's own copy, and if it
   isn't installed (a fresh clone before `npm install`) it fails rather than quietly downloading the latest release,
   which a plain `npx` does when nothing can ask you first, as when Claude Code starts the server.
-- **Add the compaction hook** to `.claude/settings.json` (alpha), so a long session keeps what it learned: after
-  each compaction, the session files it into the plan (comments, context items) and leaves a LOG item linking to it.
+- **Add the compaction hook** to `.claude/settings.json` (alpha), so what was worked out before a compaction is kept:
+  after each one, the agent files it into the plan (comments, context items) and leaves a LOG item linking to it.
 
 Claude Code loads its servers when a session starts, so start a new one (or restart one already open) and approve
 the attraverso server when it asks. Then tell the agent something like:
@@ -64,7 +68,7 @@ npx --no attraverso viewer --open
 ```
 
 Then ask the agent to set up the LOG area the hook writes to, so each LOG item stays a short past-tense note on what
-happened, with its links in comments, and the newest few open every session:
+happened, with its links in comments, and the newest few come back with the rest of the project's context:
 
 > Set the LOG area's name to "Log", its max_body to 500 and its show_recent to 3.
 
