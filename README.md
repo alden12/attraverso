@@ -14,22 +14,15 @@ Visualise all of your projects' context in a graph viewer. Fully searchable for 
 
 ## Why
 
-An agent's context window is small, and what it worked out fades as the window fills and is gone once it moves on.
-The usual workaround is
-a `CLAUDE.md` file that grows unmaintainably, cannot be queried, and rots. Attraverso manages that context
-instead: everything worth remembering goes into a real store, and the agent gets back a budget-bounded
-slice of what matters now, with the rest a tool call away rather than dumped in wholesale.
+An agent's context window is small, and what it worked out fades as the window fills. The usual workaround is a
+`CLAUDE.md` that grows unmaintainably, can't be queried, and rots. Attraverso keeps that context in a real store
+instead, and hands the agent a budget-bounded slice of what matters now, with the rest a tool call away.
 
-Without it, what was decided and why, what was tried and didn't work, and what comes next all decay with the
-context that held them, and coming back to a topic means explaining it again, or the agent guessing. With it, you
-come back weeks later, say "let's carry on", and the agent already knows the project's direction, what was done
-last, what is next and why each choice was made.
+So you can come back to a topic weeks later, say "let's carry on", and the agent already knows the direction, what
+was done last, what's next and why each choice was made.
 
-The plan lives as version-controlled YAML committed alongside your code, so it is reviewable in a pull request
-like any other file, and is rebuilt into an in-memory Postgres ([PGlite](https://pglite.dev)) on load.
-
-And you can see it. The viewer draws the plan as a map, every item grouped by area and linked by what it depends
-on, so it is both the way to explore your project and a window into what the agent remembers about it.
+The plan is YAML committed beside your code, reviewable in a pull request like any other file, and loaded into an
+in-memory Postgres ([PGlite](https://pglite.dev)) to query.
 
 <p align="center">
   <img src="docs/screenshots/desktop-graph.jpg" alt="The graph: each area a coloured box of its items, summarised when zoomed out" width="760">
@@ -45,37 +38,19 @@ claude mcp add --scope project attraverso -- node node_modules/attraverso/server
 npx attraverso install-hooks
 ```
 
-With yarn, `yarn add --dev attraverso` in place of the `npm install`. The three lines:
+That installs Attraverso (its version pinned in your lockfile), adds its server to the repo's `.mcp.json`, and adds a
+hook that files what the agent learned into the plan each time its context compacts. With yarn, the first line is
+`yarn add --dev attraverso`.
 
-- **Install it as a dev dependency**, which pins its version in your `package.json` and lockfile, so everyone on
-  the repo runs the same Attraverso and it only changes when you upgrade it (see [Upgrading](#upgrading)).
-- **Add its server to the repo's `.mcp.json`**, run by `node` from the installed package. That keeps the pin: it can
-  only run the repo's own copy, and if that isn't installed (a fresh clone before `npm install`) it fails rather than
-  fetching anything. `npx attraverso` would run the same copy, but where it isn't installed and nothing can ask you
-  first, as when Claude Code starts a server, `npx` quietly downloads the latest release instead.
-- **Add the compaction hook** to `.claude/settings.json` (alpha), so what was worked out before a compaction is kept:
-  after each one, the agent files it into the plan (comments, context items) and leaves a LOG item linking to it.
-  The hook runs the installed package with `node` too.
-
-The commands you type yourself use `npx`: in a terminal it runs the repo's copy, and asks before downloading
-anything when there isn't one. With Yarn's Plug'n'Play (no `node_modules` folder), use `yarn attraverso` for those,
-and `yarn` with the args `["attraverso"]` in place of `node` for the server.
-
-Claude Code loads its servers when a session starts, so start a new one (or restart one already open) and approve
-the Attraverso server when it asks. Then tell the agent something like:
+Restart Claude Code, approve the Attraverso server when it asks, and tell the agent something like:
 
 > Create an Attraverso project for this repo, and add items for what we're working on.
 
-And see the plan:
+Then see the plan:
 
 ```bash
 npx attraverso viewer --open
 ```
-
-Then ask the agent to set up the LOG area the hook writes to, so each LOG item stays a short past-tense note on what
-happened, with its links in comments, and the newest few come back with the rest of the project's context:
-
-> Set the LOG area's name to "Log", its max_body to 500 and its show_recent to 3.
 
 | | | |
 | :-: | :-: | :-: |
@@ -84,117 +59,69 @@ happened, with its links in comments, and the newest few come back with the rest
 
 ## Using it
 
-### In Claude Code
+### The plan file
 
-The quick start's `claude mcp add` writes this to the `.mcp.json` at the root of your repo, which you can also
-add by hand:
+The plan, `attraverso.yaml`, is created at the root of the repo on first run, with an `.attraverso/` folder beside it
+for readings, attachments and the graph's layout. Commit both: the plan is the source of truth, and its diffs are its
+history.
 
-```json
-{
-  "mcpServers": {
-    "attraverso": {
-      "command": "node",
-      "args": ["node_modules/attraverso/server.js"]
-    }
-  }
-}
-```
-
-To try it without installing, make the command `npx` and the args `["-y", "attraverso"]`: `npx` then fetches the
-latest release instead of using a pinned copy. That is fine for a look, but it upgrades without asking whenever a new release comes out, so
-install it before relying on it.
-
-The plan, `attraverso.yaml`, is created at the root of the repo on first run. Commit it: it is the source of
-truth, and its diffs are the history of the plan. Readings, attachments and the graph's layout go in an
-`.attraverso/` folder beside it, committed too.
-
-Then ask the agent to call `get_project`, or just to create a project and start planning. The tools describe
-themselves, and `get_project` returns the project's protocol - its operating manual - first.
-
-### Seeing it
-
-Ask the agent to open the viewer (the `open_viewer` tool), or open it yourself from a terminal, in the project:
-
-```bash
-npx attraverso viewer --open
-```
-
-Either way it serves the plan on a `127.0.0.1` address, so it only opens on the machine running it. The terminal
-command finds the plan the way the server does (or takes `--store <path>`), prints the URL, and opens it with
-`--open`. `--project <key>` picks which project it lands on. It can edit the plan as the agent's viewer can, and
-is safe to run beside a connected server on the same file. Ctrl+C stops it.
-
-### Where a claim came from
-
-When something in the plan rests on more than the agent's own reasoning, it can say so. A claim is followed by a
-short pointer, and the agent records what stands behind it:
-
-```markdown
-The production database runs Postgres 18.4 [ref pg18].
-```
-
-A source is one of `user` (your words, verbatim), `test` (the command that checks it), `search` (the URL), `docs`
-(the file or page) or `code` (lines of a file at a commit, `src/db/schema.ts:120-140@345a746`). A claim can gather
-several over time. It is all optional: anything without a pointer is simply the agent's own reasoning.
-
-When the agent reads the item, each pointer comes back with its sources beside the claim. If the claim has been
-edited since a source vouched for it, or the code a `code` source points at has changed, it says so. In the viewer,
-references show as numbers - **[1]**, or **[2?]** when one deserves a second look - and clicking one highlights the
-claim and shows where it came from. Nothing is ever refused over a reference; it is there to help, not to gate.
-
-### Where the plan lives
-
-In order of precedence:
-
-1. `--store <path>` (repeatable: a plan can span several files), or `APM_STORE_PATH`.
-2. The nearest `attraverso.yaml` found walking up from the working directory, like `tsconfig.json`. Inside a git
-   repo the search stops at the repo's root.
-3. In a git repo with no plan yet, `attraverso.yaml` at the repo's root, created on first run.
-4. Outside any repo, `~/.ai-project-manager/attraverso.yaml`, for a personal project with no repo to live in.
-
-To keep the plan somewhere else - under another name, in a subfolder, or one file shared by several repos -
-name it with `--store`. A relative path is resolved from the repo root, where Claude Code starts the server:
+The server finds it the way `tsconfig.json` is found: the nearest `attraverso.yaml` walking up from where it starts,
+stopping at the repo's root. Outside any repo it uses `~/.ai-project-manager/attraverso.yaml`. To keep it somewhere
+else, name it with `--store` (repeatable, for a plan split across files):
 
 ```json
 "args": ["node_modules/attraverso/server.js", "--store", "../plans/shared.yaml"]
 ```
 
-Repeat `--store` to load a plan split across files; the first one named is where new projects go.
+### The viewer
+
+Ask the agent to open it (`open_viewer`), or run `npx attraverso viewer --open` in the project. It serves the plan
+on `127.0.0.1`, can edit it, and is safe to run beside the agent's server. `--project <key>` picks the project it
+opens on.
+
+### After a compaction
+
+The hook from the quick start leaves a LOG item for each compaction, linking to what it filed. Ask the agent to set
+the LOG area up so those stay short and the newest few come back with the project's context:
+
+> Set the LOG area's name to "Log", its max_body to 500 and its show_recent to 3.
+
+### Where a claim came from
+
+When something in the plan rests on more than the agent's own reasoning, it can say so with a pointer after the
+claim, and record the source: your words, a test command, a URL, a doc, or lines of code at a commit.
+
+```markdown
+The production database runs Postgres 18.4 [ref pg18].
+```
+
+Reading the item brings each source back beside its claim, flagged when the claim or the code has changed since. In
+the viewer they show as **[1]**, or **[2?]** when one deserves a second look. It's all optional.
 
 ### Upgrading
 
-Upgrade on purpose, and commit the result like any other dependency bump:
-
 ```bash
-npm install --save-dev attraverso@latest   # or: yarn add --dev attraverso@latest
+npm install --save-dev attraverso@latest
 ```
 
-Then restart Claude Code (or reconnect the server from its `/mcp` menu), since it keeps the server running across a
-session.
+Commit the lockfile, and restart Claude Code, which keeps the server running. The server and hook run the installed
+copy with `node` rather than `npx`, so nothing changes until you upgrade: where the package is missing, `npx` would
+quietly fetch the latest release. A hook installed before 1.0 still uses `npx`; `npx attraverso install-hooks --force`
+replaces it.
 
-A compaction hook installed before 1.0 runs `npx -y attraverso`, which fetches the latest release when the repo has no
-copy of its own; `npx attraverso install-hooks --force` replaces it with one that runs the installed package.
+**From 0.x:** 1.0 refuses a plan 0.x wrote. Install 1.0, then run `npx attraverso upgrade` once in the folder
+holding the plan, and look over and commit what it changes (it renames `*.apm.yaml` to `attraverso.yaml` and
+`.apm/` to `.attraverso/`).
 
-### Upgrading from 0.x
+### Yarn Plug'n'Play
 
-Attraverso 1.0 reads only the current plan format, and refuses a plan that 0.x wrote with a message saying so.
-Install 1.0 first (as above: the `upgrade` command is new in it, so a pinned 0.x copy doesn't have it), then run this
-once, in the folder holding your plan:
-
-```bash
-npx attraverso upgrade
-```
-
-It converts every plan the server would load from there (or the files and folders you name after it), renames an
-old `*.apm.yaml` to `attraverso.yaml` and its `.apm/` folder to `.attraverso/`, and leaves the result for you to look
-over and commit. Two old plans sharing one folder are left alone, to merge into one by hand first. Each plan file
-now records its format (`format: 1`), so a plan written by a newer Attraverso is refused rather than half read, and
-one without the line is refused until the upgrade adds it, even when nothing else in it needs converting.
+With no `node_modules` folder, run the commands as `yarn attraverso ...`, and give the server the command `yarn` and
+the args `["attraverso"]`.
 
 ### Claude Desktop
 
-Claude Desktop starts servers without your shell's `PATH`, so a bare `npx` or `node` is often not found. See
-[docs/claude-desktop.md](docs/claude-desktop.md) for the setup and the three ways it silently breaks.
+Claude Desktop needs absolute paths, since it starts servers without your shell's `PATH`. See
+[docs/claude-desktop.md](docs/claude-desktop.md).
 
 ### From a program
 
@@ -229,10 +156,7 @@ yarn build:standalone && yarn test:package   # the packed package, used from Nod
 To try a change against a real plan, run the server from source over any store: `yarn mcp:dev --store
 <path>`, or point a `.mcp.json` at `node_modules/.bin/vite-node src/mcp/server.ts`.
 
-Releasing is `yarn release` (`--dry-run` to rehearse), from an up-to-date checkout of this repo: it verifies,
-builds, checks the build starts with clean stdout and that the library works once installed, publishes to npm
-and tags the version. The server in the published package is a single self-contained build that needs nothing
-installed but Node; the library beside it declares its own dependencies.
+Releasing is `yarn release` (`--dry-run` to rehearse), from an up-to-date checkout of this repo.
 
 ## How this repo is maintained
 
