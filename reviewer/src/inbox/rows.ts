@@ -1,7 +1,7 @@
 /**
  * The home page's list (INBOX-1): every open PR in this repo and the repos nested in it, joined with the reviews kept
  * on this machine.
- * Node-free, so the app and its tests share it; the reviewer's server fetches the GitHub half (`pipeline/inbox.ts`) and the
+ * Node-free, so the app and its tests share it; the reviewer's server fetches the GitHub half (`host/inbox.ts`) and the
  * reviews (`api/reviews`).
  *
  * One list, newest first, rather than groups by who is waiting on whom (Alden, 2026-11-22): who wrote each PR shows
@@ -278,14 +278,29 @@ export function pastReviews(inbox: Inbox, reviews: ReviewSummary[]): PastReview[
 }
 
 /**
- * The command that starts a review of a PR, or sends a run back to fetch the PR's new head. A review committed in this
- * package has no run to send back (`back` reads the runs beside the plan only), so its PR is started afresh.
+ * What to ask Claude for a run of the pipeline: the task, then the runner's command it starts from. A prompt rather than
+ * a command to paste into a terminal, since the run stops at its first agent step until a session drives it (the
+ * `review-pr` skill), and the session gets the package however it is installed.
  */
-export function reviewCommand(row: Row, here: string | null): string {
+export const skillPrompt = (task: string, command: string): string =>
+  `${task}, with the review-pr skill (\`npx @traverso/pr-reviewer ${command}\`)`;
+
+/**
+ * What to ask Claude to start a review of a PR, or to send a run back to fetch the PR's new head. A review committed in
+ * this package has no run to send back (`back` reads the runs beside the plan only), so its PR is started afresh. A PR
+ * of another repo is named in full, which the runner finds among the checkouts under the plan's folder.
+ */
+export function reviewPrompt(row: Row, here: string | null): string {
   if (row.review.kind === "outdated" && row.review.canGoBack)
-    return `npx @traverso/pr-reviewer back ${row.review.name} fetch`;
-  const clone = row.pr.repo === here ? "" : " --clone <path to its clone>";
-  return `npx @traverso/pr-reviewer start ${row.pr.number}${clone}`;
+    return skillPrompt(
+      `Update the review ${row.review.name} for the PR's new commits`,
+      `back ${row.review.name} fetch`,
+    );
+  const repo = row.pr.repo === here ? "" : row.pr.repo;
+  return skillPrompt(
+    `Review PR ${repo}#${row.pr.number}`,
+    `start ${repo === "" ? row.pr.number : `${repo}#${row.pr.number}`}`,
+  );
 }
 
 /**

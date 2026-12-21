@@ -5,12 +5,16 @@
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { reviewsExtension } from "./reviews";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { homeStorePath } from "../serialise/store";
+import { reviewsExtension, reviewsExtensions } from "./reviews";
 
 const cleanup: (() => void)[] = [];
-afterEach(() => cleanup.splice(0).forEach((done) => done()));
+afterEach(() => {
+  cleanup.splice(0).forEach((done) => done());
+  vi.unstubAllEnvs();
+});
 
 /** A plan's folder holding one run's review, `example-7`. */
 const planWithReview = (): string => {
@@ -26,9 +30,18 @@ const planWithReview = (): string => {
 const at = (path: string, init?: RequestInit) => new Request(`http://127.0.0.1${path}`, init);
 
 describe("the reviews served beside the plan", () => {
+  it("serves them only beside a plan file, and never beside the home store", () => {
+    const plan = planWithReview();
+    expect(reviewsExtensions([plan, "/elsewhere/attraverso.yaml"]).map((extension) => extension.prefix)).toEqual(["/reviews"]);
+    // No plan file (a database-backed store), or only the home store, the fallback outside any repo: no Reviews tab.
+    expect(reviewsExtensions([])).toEqual([]);
+    vi.stubEnv("HOME", dirname(dirname(plan)));
+    expect(reviewsExtensions([homeStorePath()])).toEqual([]);
+  });
+
   it("lists the primary plan's reviews and serves their diffs under /reviews/api/", async () => {
     const plan = planWithReview();
-    const { prefix, label, handle } = reviewsExtension({ plans: [plan, "/elsewhere/attraverso.yaml"] });
+    const { prefix, label, handle } = reviewsExtension({ plan });
     expect({ prefix, label }).toEqual({ prefix: "/reviews", label: "reviews" });
 
     const reviews = await handle(at("/reviews/api/reviews"));
@@ -39,7 +52,7 @@ describe("the reviews served beside the plan", () => {
 
   it("logs reading into the run's folder, and leaves the page and other paths unanswered", async () => {
     const plan = planWithReview();
-    const { handle } = reviewsExtension({ plans: [plan] });
+    const { handle } = reviewsExtension({ plan });
     const event = { at: "2026-12-21T10:00:00.000Z", action: "open", path: "a.ts", hunkIndex: 0, kind: "imports" };
     const posted = await handle(
       at("/reviews/api/reading/example-7", {

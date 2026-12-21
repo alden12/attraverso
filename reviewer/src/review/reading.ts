@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * One fold the reader opened, or folded back, by hand (KNOW-4): what kind of thing it was. The app sends these and the
- * server logs them (`pipeline/host.ts`), so the schema is shared: the server takes nothing it can't parse.
+ * server logs them (`host/host.ts`), so the schema is shared: the server takes nothing it can't parse.
  */
 export const readingEventSchema = z.strictObject({
   at: z.string(),

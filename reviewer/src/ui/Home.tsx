@@ -9,7 +9,7 @@ import {
   inboxSchema,
   openLabel,
   pastReviews,
-  reviewCommand,
+  reviewPrompt,
   rowsOf,
   type Filters,
   type Inbox,
@@ -77,14 +77,14 @@ function ReviewPill({ review, live }: { review: Row["review"]; live: RunState | 
   );
 }
 
-/** Start a review, or send an out-of-date one back for the new head: copies the command until the app can run it. */
+/** Start a review, or send an out-of-date one back for the new head: copies what to ask Claude until the app can. */
 function ReviewButton({ row, here }: { row: Row; here: string | null }) {
   const [copied, copy] = useCopy();
   const label = row.review.kind === "outdated" ? "Review again" : "Review";
-  const command = reviewCommand(row, here);
+  const prompt = reviewPrompt(row, here);
   return (
-    <button className="action" onClick={() => copy(command)} title={`Copies: ${command}`}>
-      {copied ? "Command copied" : label}
+    <button className="action" onClick={() => copy(prompt)} title={`Copies, to ask Claude: ${prompt}`}>
+      {copied ? "Prompt copied" : label}
     </button>
   );
 }
@@ -315,7 +315,7 @@ function PastReviews({ inbox, reviews }: { inbox: Inbox; reviews: ReviewSummary[
  * The reviewer's home page (INBOX-1): the open PRs of the repos ticked among this one and those nested in it (by
  * default only the reader's and those asking for their review), newest first, with its review's state and
  * the one thing to do next; then the reviews kept here whose PR has merged or closed. The data comes from the
- * reviewer's server, which asks GitHub (`api/inbox`, `pipeline/host.ts`); the reviews come from it too (`api/reviews`).
+ * reviewer's server, which asks GitHub (`api/inbox`, `host/host.ts`); the reviews come from it too (`api/reviews`).
  */
 export function Home({ reviews, names }: { reviews: ReviewSummary[]; names: string[] }) {
   const [found, setFound] = useState<{ here: string | null; repos: string[] } | null>(null);

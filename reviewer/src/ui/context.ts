@@ -1,6 +1,7 @@
 import { createContext, useContext, type Dispatch } from "react";
 import type { Review } from "../review/model";
 import { languageOf } from "./highlight";
+import { skillPrompt } from "../inbox/rows";
 import { shownReview } from "./pane";
 import type { Action, ViewState } from "./state";
 
@@ -44,8 +45,11 @@ export function distinctNames(paths: readonly string[]): Map<string, string> {
 export const hasTests = (tests: { files: unknown[]; tested: unknown[]; gaps: unknown[] }): boolean =>
   tests.files.length + tests.tested.length + tests.gaps.length > 0;
 
-/** The command that sends this review back for another round of review, naming the review shown (`shownReview`). */
-export const reReviewCommand = (): string => `npx @traverso/pr-reviewer back ${shownReview() ?? "<name>"} review`;
+/** What to ask Claude to send this review back for another round of review, naming the review shown (`shownReview`). */
+export const reReviewPrompt = (): string => {
+  const name = shownReview() ?? "<name>";
+  return skillPrompt(`Re-review the commits in ${name} that weren't reviewed again`, `back ${name} review`);
+};
 
 /**
  * A verdict in words, for the review's header and the home page alike: "comment" alone read as a badge about a comment,

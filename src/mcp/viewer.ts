@@ -45,7 +45,7 @@ import type { Caller } from "./tools";
 import { createFileMediaStore, mediaDirFor, unacceptable, type MediaStore } from "../media/store";
 import { layoutSave, nextChange, parseBody, readBody, ticketChange } from "./requests";
 import { extensionFor, serveExtension, type ViewerExtension } from "./extensions";
-import { reviewsExtension } from "./reviews";
+import { reviewsExtensions } from "./reviews";
 import { nestingOf } from "../serialise/nesting";
 
 /** Above the dev server's 5176 so both can run at once (developing the viewer while a Desktop server is up). */
@@ -189,7 +189,7 @@ export function createViewerHost(
   store: StoreAccess,
   caller: Caller,
   // What is served beside the plan under its own path (`extensions.ts`), made for the plans served; a test makes its own.
-  { extensions: make = (plans) => [reviewsExtension({ plans })] }: { extensions?: (plans: string[]) => ViewerExtension[] } = {},
+  { extensions: make = reviewsExtensions }: { extensions?: (plans: string[]) => ViewerExtension[] } = {},
 ): ViewerHost {
   let started: Promise<string> | null = null;
   let server: Server | null = null;

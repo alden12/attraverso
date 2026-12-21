@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { useCopy } from "./useCopy";
 import type { Fixed, Severity } from "../review/schema";
-import { anchorLanguage, reReviewCommand, useReview, VERDICT_LABEL } from "./context";
+import { anchorLanguage, reReviewPrompt, useReview, VERDICT_LABEL } from "./context";
 import { Decision } from "./Decision";
 import { SinceReview } from "./SinceReview";
 import { ViewSwitches } from "./Toolbar";
@@ -9,7 +9,7 @@ import { SeverityPill } from "./Finding";
 import { Prose } from "./Prose";
 import { commentId } from "./state";
 
-/** A command to run, with a button to copy it. */
+/** A command to run, or a prompt to give Claude, with a button to copy it. */
 function CopyCommand({ label, command }: { label: string; command: string }) {
   const [copied, copy] = useCopy();
   return (
@@ -189,7 +189,7 @@ export function PrHeader() {
         <ViewSwitches />
         <CopyCommand label="Try it:" command={pr.tryIt} />
         {pr.notReReviewed && pr.notReReviewed.length > 0 && (
-          <CopyCommand label="Re-review them:" command={reReviewCommand()} />
+          <CopyCommand label="Ask Claude to re-review them:" command={reReviewPrompt()} />
         )}
       </details>
     </section>

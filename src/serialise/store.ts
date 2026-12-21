@@ -298,7 +298,7 @@ export function displayPath(path: string): string {
  * The home store: `attraverso.yaml`, unless only the pre-rename `project.apm.yaml` is there (`IMP-20`), which is
  * then the one found, so it is refused naming the upgrade rather than a new, empty plan made beside it.
  */
-function homeStorePath(): string {
+export function homeStorePath(): string {
   // The directory keeps its pre-rename name for now: moving it is a migration of its own. Read on each call
   // rather than once at import, so a test can point `HOME` somewhere disposable.
   const dir = join(homedir(), ".ai-project-manager");

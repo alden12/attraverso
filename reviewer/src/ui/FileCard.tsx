@@ -3,7 +3,7 @@ import { useCopy } from "./useCopy";
 import { useReadProgress } from "./readProgress";
 import { functionLine, type DiffLine, type Hunk } from "../diff/parseDiff";
 import { changedRanges, noteParagraphs, segmentHunk, stripMarker, type Segment } from "../review/comments";
-import { reReviewCommand, useReview } from "./context";
+import { reReviewPrompt, useReview } from "./context";
 import { Decision } from "./Decision";
 import { Finding } from "./Finding";
 import { highlightLine, languageOf } from "./highlight";
@@ -529,17 +529,17 @@ function PathLabel({ path }: { path: string }) {
 
 /**
  * A file changed after the review by commits it didn't look at again (a nit's fix, a plan-only commit, one past the
- * round): said on the file itself, never shown as if an agent had read it. Clicking copies the command to review it.
+ * round): said on the file itself, never shown as if an agent had read it. Clicking copies what to ask Claude to review it.
  */
 function ChangedSinceReview({ shas }: { shas: string[] }) {
   const [copied, copy] = useCopy();
   return (
     <button
       className="pill unreviewed"
-      onClick={() => copy(reReviewCommand())}
-      title={`Changed after the review by ${shas.join(", ")}, which wasn't reviewed again. Click to copy the command that reviews it.`}
+      onClick={() => copy(reReviewPrompt())}
+      title={`Changed after the review by ${shas.join(", ")}, which wasn't reviewed again. Click to copy what to ask Claude to review it.`}
     >
-      {copied ? "command copied" : "changed during review"}
+      {copied ? "prompt copied" : "changed during review"}
     </button>
   );
 }

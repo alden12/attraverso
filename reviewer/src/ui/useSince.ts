@@ -27,7 +27,7 @@ const ask = (query: URLSearchParams): Promise<SinceState> => {
 };
 
 /**
- * Whether the PR has commits this review doesn't cover. The server asks GitHub (`api/since`, `pipeline/host.ts`); a
+ * Whether the PR has commits this review doesn't cover. The server asks GitHub (`api/since`, `host/host.ts`); a
  * built file opened on its own has no one to ask, and a review that never recorded its head has nothing to compare,
  * so both say they couldn't check rather than guess.
  */

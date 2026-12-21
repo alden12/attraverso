@@ -21,7 +21,7 @@ export interface Target {
   render: (page: ReactNode) => void;
 }
 
-/** JSON from the reviewer's server (`pipeline/host.ts`), or null when there is none. */
+/** JSON from the reviewer's server (`host/host.ts`), or null when there is none. */
 const ask = async (path: string): Promise<unknown> => {
   try {
     const response = await fetch(apiUrl(path));

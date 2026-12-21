@@ -8,15 +8,26 @@
  * strips the prefix as the reviewer's own export does. The page itself is drawn by the viewer, so nothing else under
  * the prefix is answered.
  */
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { mountedAt, reviewerHost, reviewsFolderOf } from "@reviewer-host/host.ts";
+import { homeStorePath } from "../serialise/store";
 import type { ViewerExtension } from "./extensions";
 
 export const REVIEWS_PREFIX = "/reviews";
 
-/** The reviews under `plans[0]` (the primary plan), and its folder's repos. */
-export function reviewsExtension({ plans }: { plans: string[] }): ViewerExtension {
-  const plan = plans[0] ?? join(process.cwd(), "attraverso.yaml");
+/**
+ * The Reviews page's data for the plans served, the first being the primary: none without a plan file to read reviews
+ * beside (a store served from a database has none), and none for the home store, the fallback outside any repo, whose
+ * folder holds no repos to list PRs from. So the tab shows only where a review can be made. It fell back to the
+ * working folder before, which put the tab on every local viewer whether or not anything was there (Alden, 2026-12-21).
+ */
+export function reviewsExtensions(plans: readonly string[]): ViewerExtension[] {
+  const plan = plans[0];
+  return plan === undefined || plan === homeStorePath() ? [] : [reviewsExtension({ plan })];
+}
+
+/** The reviews under the primary plan's folder, and the repos in it. */
+export function reviewsExtension({ plan }: { plan: string }): ViewerExtension {
   // Named, never made: the viewer starting is no reason to put a folder in someone's repo, and this only reads.
   const host = reviewerHost({ runs: reviewsFolderOf(plan), clone: dirname(plan) });
 
