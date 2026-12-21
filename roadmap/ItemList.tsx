@@ -14,6 +14,13 @@
  * Next tile's bar: enough to tell a push half done from one not started without opening it. Each opened row can open
  * its own, so a deep tree is a few clicks rather than a cap. Not kept: a row opened to look is not a setting, so the
  * pane keys each list by its item to start them folded.
+ *
+ * **What a row opens is its members as a Next lane counts them**: its sub-items and what it depends on (Alden,
+ * 2026-12-21). A push is an item whose deps are its work, so a row of children alone opened nothing on one, and its
+ * ring disagreed with the bar on its Next tile. Only the open deps are listed, since what is left is why you would
+ * look, but the ring counts the done ones too, as the bar does. Each fold is one level and one click, and the deps
+ * graph has no cycles, so it cannot run away. With both kinds, each gets a small heading, as "part of" and "needed
+ * by" read differently.
  */
 import { useState, type ReactNode } from "react";
 import { ItemRow } from "./ItemRow";
@@ -28,6 +35,9 @@ export interface Rows {
   resolve: (ref: string) => RoadmapItem | Missing;
   /** An item's direct sub-items, named as its ref is (`key:REF.1` under `key:REF`); none for one not found. */
   childrenOf: (ref: string) => readonly string[];
+  /** What an item depends on, each named from this plan (another plan's bare dep as `key:REF`, this plan's own
+   *  without its key), so it resolves here; none for one not found. */
+  depsOf: (ref: string) => readonly string[];
   colourOf: (ref: string) => string | undefined;
   /** Filtered out of the graph, so dimmed. */
   hidden: ReadonlySet<string>;
@@ -40,6 +50,19 @@ interface Props extends Rows {
   refs: readonly string[];
   open: boolean;
   onToggle: () => void;
+}
+
+/** What a row opens: its sub-items, all of them as the pane lists them, and its open deps (one also a sub-item
+ *  listed once, there), with the progress of every one, done deps included, as a Next tile's bar counts. An
+ *  unloaded plan's dep is listed, since it may well be open; a dangling one is not, having nothing to show. */
+export function membersOf(ref: string, rows: Pick<Rows, "resolve" | "childrenOf" | "depsOf">) {
+  const children = rows.childrenOf(ref);
+  const deps = rows.depsOf(ref).filter((dep) => !children.includes(dep));
+  const openDeps = deps.filter((dep) => {
+    const item = rows.resolve(dep);
+    return item === "plan-not-loaded" || (typeof item !== "string" && STATUSES[item.status].open);
+  });
+  return { children, deps: openDeps, progress: progressOf([...children, ...deps], rows.resolve) };
 }
 
 const rank = (item: RoadmapItem | Missing) => (typeof item === "string" ? STATUS_VALUES.length : STATUS_ORDER[item.status]);
@@ -91,12 +114,12 @@ export function ProgressRing({ progress }: { progress: Progress }) {
   );
 }
 
-/** `label` names the outer list, for a screen reader and a test; a nested one is named by the row above it. */
-function List({ refs, label, rows }: { refs: readonly string[]; label?: string; rows: Rows }) {
+/** `label` names the list, for a screen reader and a test: the pane's by its section, a nested one by what it holds. */
+function List({ refs, label, nested, rows }: { refs: readonly string[]; label: string; nested?: boolean; rows: Rows }) {
   const sorted = refs.map((ref) => ({ ref, item: rows.resolve(ref) }));
   sorted.sort((a, b) => rank(a.item) - rank(b.item) || compareRefs(a.ref, b.ref));
   return (
-    <ul className={label === undefined ? "item-list item-list--nested" : "item-list"} aria-label={label}>
+    <ul className={nested ? "item-list item-list--nested" : "item-list"} aria-label={label}>
       {sorted.map(({ ref, item }) => (
         <li key={ref}>
           <ExpandableRow itemRef={ref} item={item} rows={rows} />
@@ -110,6 +133,8 @@ function List({ refs, label, rows }: { refs: readonly string[]; label?: string; 
  * One row that opens its sub-items under it: the arrow before it (a blank of the same width when it has none, so every
  * row's status lines up), the row, and its sub-items' ring at the end. The caller wraps it in its `<li>`.
  */
+const NOTHING = { children: [], deps: [], progress: { done: 0, review: 0, total: 0 } } as const;
+
 export function ExpandableRow({
   itemRef,
   item,
@@ -126,16 +151,16 @@ export function ExpandableRow({
   extra?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const children = typeof item === "string" ? [] : rows.childrenOf(itemRef);
-  const progress = progressOf(children, rows.resolve);
+  const { children, deps, progress } = typeof item === "string" ? NOTHING : membersOf(itemRef, rows);
+  const what = children.length === 0 ? "dependencies" : deps.length === 0 ? "sub-items" : "sub-items and dependencies";
   return (
     <>
       <div className="item-list__head">
-        {children.length > 0 ? (
+        {children.length + deps.length > 0 ? (
           <button
             className="item-list__fold"
             aria-expanded={open}
-            aria-label={open ? `Fold ${itemRef}'s sub-items` : `Unfold ${itemRef}'s sub-items`}
+            aria-label={`${open ? "Fold" : "Unfold"} ${itemRef}'s ${what}`}
             onClick={() => setOpen(!open)}
           >
             {open ? "▾" : "▸"}
@@ -152,11 +177,18 @@ export function ExpandableRow({
           onPick={rows.pick(itemRef)}
         >
           {extra}
-          {/* Sub-items all context have no work to show progress on. */}
+          {/* Members all context have no work to show progress on. */}
           {progress.total > 0 && <ProgressRing progress={progress} />}
         </ItemRow>
       </div>
-      {open && <List refs={children} rows={rows} />}
+      {open && (
+        <div className="item-list__members">
+          {children.length > 0 && deps.length > 0 && <p className="item-list__subhead">Sub-items</p>}
+          {children.length > 0 && <List refs={children} label={`${itemRef}'s sub-items`} nested rows={rows} />}
+          {children.length > 0 && deps.length > 0 && <p className="item-list__subhead">Depends on</p>}
+          {deps.length > 0 && <List refs={deps} label={`${itemRef}'s dependencies`} nested rows={rows} />}
+        </div>
+      )}
     </>
   );
 }

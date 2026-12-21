@@ -580,6 +580,21 @@ export function App({
     for (const other of plan.projects) add(other.key, other.key === project?.key ? items : other.items);
     return (ref: string): readonly string[] => index.get(ref) ?? NO_REFS;
   }, [items, plan.projects, project]);
+  /** What an item depends on, named from this plan: another plan's item names its own deps bare, which here are
+   *  `key:REF`, and one naming this plan by its key is this plan's own, so bare, as the rows resolve them. */
+  const depsOf = useCallback(
+    (ref: string): readonly string[] => {
+      const item = resolveRef(ref);
+      if (typeof item === "string") return NO_REFS;
+      const from = splitScope(ref)?.project ?? null;
+      return item.deps.map((dep) => {
+        const scope = splitScope(dep);
+        if (scope === null) return from === null ? dep : `${from}:${dep}`;
+        return scope.project === project?.key ? scope.ref : dep;
+      });
+    },
+    [resolveRef, project],
+  );
   const projectOpened = useCallback(
     (node: RoadmapNode): string | undefined => {
       if (node.type === "ghost") return loadedKeys.has(node.data.project) ? node.data.project : undefined;
@@ -1030,6 +1045,7 @@ export function App({
   const itemListRows = {
     resolve: resolveRef,
     childrenOf,
+    depsOf,
     colourOf: nextColourOf,
     hidden: hiddenIds,
     pick: (ref: string) => {
