@@ -1,6 +1,6 @@
 /**
  * The reviewer's data as the viewer host serves it (VIEW-74.2.3): the reviewer's own routes under `/reviews/`, reading
- * the primary plan's `.attraverso/reviews/`, plus `api/host`. The routes themselves are the reviewer's, tested there;
+ * the primary plan's `.attraverso/reviews/`. The routes themselves are the reviewer's, tested there;
  * this is the mount.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -35,11 +35,6 @@ describe("the reviews served beside the plan", () => {
     expect(await reviews?.json()).toEqual({ "../reviews.local/example-7/review.json": { pr: { number: 7 } } });
     expect(await (await handle(at("/reviews/api/diff/example-7")))?.json()).toEqual([]);
     expect((await handle(at("/reviews/api/diff/example-8")))?.status).toBe(404);
-  });
-
-  it("says where the plan is, for the PR list's link back, which only a viewer answers", async () => {
-    const { handle } = reviewsExtension({ plans: [planWithReview()] });
-    expect(await (await handle(at("/reviews/api/host")))?.json()).toEqual({ plan: "/" });
   });
 
   it("logs reading into the run's folder, and leaves the page and other paths unanswered", async () => {

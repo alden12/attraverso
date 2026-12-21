@@ -5,8 +5,8 @@
  *
  * The routes are the reviewer's own (`host/host.ts` in its package), compiled in from its source as its app is
  * (`scripts/reviewerSource.ts`), so the two never answer one path differently, and mounted by its `mountedAt`, which
- * strips the prefix and adds `api/host` (the plan the PR list links back to) as the reviewer's own export does. The
- * page itself is drawn by the viewer, so nothing else under the prefix is answered.
+ * strips the prefix as the reviewer's own export does. The page itself is drawn by the viewer, so nothing else under
+ * the prefix is answered.
  */
 import { dirname, join } from "node:path";
 import { mountedAt, reviewerHost, reviewsFolderOf } from "@reviewer-host/host.ts";
