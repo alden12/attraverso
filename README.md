@@ -67,10 +67,17 @@ history.
 
 The server finds it the way `tsconfig.json` is found: the nearest `attraverso.yaml` walking up from where it starts,
 stopping at the repo's root. Outside any repo it uses `~/.ai-project-manager/attraverso.yaml`. To keep it somewhere
-else, name it with `--store` (repeatable, for a plan split across files):
+else, name it with `--store` in the server's args in `.mcp.json` (repeatable, for a plan split across files):
 
 ```json
-"args": ["node_modules/attraverso/server.js", "--store", "../plans/shared.yaml"]
+{
+  "mcpServers": {
+    "attraverso": {
+      "command": "node",
+      "args": ["node_modules/attraverso/server.js", "--store", "../plans/shared.yaml"]
+    }
+  }
+}
 ```
 
 ### The viewer
@@ -120,19 +127,12 @@ claude mcp add --scope project attraverso -- node node_modules/attraverso/server
 npx attraverso install-hooks
 ```
 
-Then set each repo up as in the quick start. Started in `~/code`, the server keeps its own plan there and loads every
-`attraverso.yaml` below it, including repos the outer one ignores, up to three folders down. Each repo's plan stays in
-that repo, and what the agent changes there from `~/code` is written to the repo's own file, to commit with it.
+Started in `~/code`, the server keeps its own plan there and loads every `attraverso.yaml` below it, including repos
+the outer one ignores, up to three folders down. Each repo's plan stays in that repo, and what the agent changes there
+from `~/code` is written to the repo's own file, to commit with it.
 
-If the outer repo is already on GitHub (made there first, or set up on another machine), don't clone it into the
-folder holding your repos: `git clone` refuses a folder that isn't empty. Set git up in place and pull it in instead:
-
-```bash
-git init
-git remote add origin <the outer repo's URL>
-git fetch origin
-git checkout -t origin/main
-```
+To keep the outer folder on GitHub, `git init` it first and then add the remote, rather than cloning it there:
+`git clone` refuses a folder that isn't empty.
 
 To search deeper or skip a folder, add `settings` to the outer plan:
 
