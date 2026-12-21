@@ -127,6 +127,9 @@ claude mcp add --scope project attraverso -- node node_modules/attraverso/server
 npx attraverso install-hooks
 ```
 
+To give a repo its own plan, ask the agent in `~/code` to create a project in that repo's folder, then reconnect the
+server (Claude Code's `/mcp` menu) so it loads the new file.
+
 Started in `~/code`, the server keeps its own plan there and loads every `attraverso.yaml` below it, including repos
 the outer one ignores, up to three folders down. Each repo's plan stays in that repo, and what the agent changes there
 from `~/code` is written to the repo's own file, to commit with it.
