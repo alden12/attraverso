@@ -26,7 +26,7 @@ import { useState, type ReactNode } from "react";
 import { ItemRow } from "./ItemRow";
 import { Section } from "./Section";
 import { compareRefs, type Progress } from "../scripts/nextBoard";
-import { STATUS_ORDER, STATUS_VALUES, STATUSES, type RoadmapItem } from "../scripts/tickets";
+import { splitScope, STATUS_ORDER, STATUS_VALUES, STATUSES, type RoadmapItem } from "../scripts/tickets";
 import type { Missing } from "./ItemRow";
 
 /** What drawing a row and opening its sub-items needs, from whoever holds the plan. */
@@ -63,6 +63,21 @@ export function membersOf(ref: string, rows: Pick<Rows, "resolve" | "childrenOf"
     return item === "plan-not-loaded" || (typeof item !== "string" && STATUSES[item.status].open);
   });
   return { children, deps: openDeps, progress: progressOf([...children, ...deps], rows.resolve) };
+}
+
+/**
+ * An item's deps, named from the plan open here (`current`, its key) so each resolves as the rows do: an item of
+ * another plan (`ref` scoped) names its own deps bare, which here are scoped by its plan, and one naming this plan by
+ * its key is this plan's own, so bare, as `childrenOf` and `hidden` name them; a dep naming a third plan is kept.
+ * Pure and separate from `App`'s lookup so the three cases are testable without a plan.
+ */
+export function depsNamedFrom(ref: string, deps: readonly string[], current: string | undefined): readonly string[] {
+  const from = splitScope(ref)?.project ?? null;
+  return deps.map((dep) => {
+    const scope = splitScope(dep);
+    if (scope === null) return from === null ? dep : `${from}:${dep}`;
+    return scope.project === current ? scope.ref : dep;
+  });
 }
 
 const rank = (item: RoadmapItem | Missing) => (typeof item === "string" ? STATUS_VALUES.length : STATUS_ORDER[item.status]);
@@ -129,12 +144,14 @@ function List({ refs, label, nested, rows }: { refs: readonly string[]; label: s
   );
 }
 
-/**
- * One row that opens its sub-items under it: the arrow before it (a blank of the same width when it has none, so every
- * row's status lines up), the row, and its sub-items' ring at the end. The caller wraps it in its `<li>`.
- */
+/** What a row that can't be found opens: nothing, having no item to read members from. */
 const NOTHING = { children: [], deps: [], progress: { done: 0, review: 0, total: 0 } } as const;
 
+/**
+ * One row that opens its members under it (its sub-items and open deps, as `membersOf` gives them): the arrow before
+ * it (a blank of the same width when it has none, so every row's status lines up), the row, and their ring at the end.
+ * The caller wraps it in its `<li>`.
+ */
 export function ExpandableRow({
   itemRef,
   item,

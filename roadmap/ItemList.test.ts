@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RoadmapItem, Status } from "../scripts/tickets";
 import type { Missing } from "./ItemRow";
-import { membersOf, progressOf, progressTitle } from "./ItemList";
+import { depsNamedFrom, membersOf, progressOf, progressTitle } from "./ItemList";
 
 const item = (id: string, status: Status): RoadmapItem => ({
   id,
@@ -59,5 +59,24 @@ describe("what a row opens (VIEW-85)", () => {
 
   it("keeps an unloaded plan's dep, which may be open, and drops a dangling one", () => {
     expect(membersOf("A-1", rows([], ["gone:B-1", "A-9"])).deps).toEqual(["gone:B-1"]);
+  });
+});
+
+describe("an item's deps, named from the plan open here (VIEW-85)", () => {
+  it("leaves this plan's own item's bare deps bare", () => {
+    expect(depsNamedFrom("A-1", ["A-2", "other:B-1"], "apm")).toEqual(["A-2", "other:B-1"]);
+  });
+
+  it("scopes another plan's item's bare deps by that plan", () => {
+    expect(depsNamedFrom("other:B-1", ["B-2", "B-3"], "apm")).toEqual(["other:B-2", "other:B-3"]);
+  });
+
+  it("unscopes a dep naming this plan by its key, and keeps one naming a third plan", () => {
+    expect(depsNamedFrom("other:B-1", ["apm:A-2", "third:C-1"], "apm")).toEqual(["A-2", "third:C-1"]);
+    expect(depsNamedFrom("A-1", ["apm:A-2"], "apm")).toEqual(["A-2"]);
+  });
+
+  it("keeps every scoped dep when no plan is open", () => {
+    expect(depsNamedFrom("other:B-1", ["apm:A-2"], undefined)).toEqual(["apm:A-2"]);
   });
 });

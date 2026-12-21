@@ -40,7 +40,7 @@ import { spanBy, type CalendarDates } from "./calendarDates";
 import type { BoardGroup } from "./Board";
 import { Logo } from "./Logo";
 import { Search } from "./Search";
-import { ItemList } from "./ItemList";
+import { depsNamedFrom, ItemList } from "./ItemList";
 import type { Missing } from "./ItemRow";
 import { ProjectMenu, useShownNested } from "./ProjectMenu";
 import { fetchHostTabs, fetchItem, pageHash, writeToken, type HostTab, type ItemDetail, type PageRoute, type SearchHit } from "./store";
@@ -580,18 +580,11 @@ export function App({
     for (const other of plan.projects) add(other.key, other.key === project?.key ? items : other.items);
     return (ref: string): readonly string[] => index.get(ref) ?? NO_REFS;
   }, [items, plan.projects, project]);
-  /** What an item depends on, named from this plan: another plan's item names its own deps bare, which here are
-   *  `key:REF`, and one naming this plan by its key is this plan's own, so bare, as the rows resolve them. */
+  /** What an item depends on, named from this plan (`depsNamedFrom`), as the rows resolve them. */
   const depsOf = useCallback(
     (ref: string): readonly string[] => {
       const item = resolveRef(ref);
-      if (typeof item === "string") return NO_REFS;
-      const from = splitScope(ref)?.project ?? null;
-      return item.deps.map((dep) => {
-        const scope = splitScope(dep);
-        if (scope === null) return from === null ? dep : `${from}:${dep}`;
-        return scope.project === project?.key ? scope.ref : dep;
-      });
+      return typeof item === "string" ? NO_REFS : depsNamedFrom(ref, item.deps, project?.key);
     },
     [resolveRef, project],
   );

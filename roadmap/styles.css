@@ -815,7 +815,6 @@ button.item-list__fold:hover {
 .next-tile__place + .progress-ring {
   margin-left: 6px;
 }
-/* Opened in place, indented under its row with a rule down the side, unframed since the frame is the outer list's. */
 /* What a row opens, indented under it with a rule down its left. With both sub-items and deps, each under a small
    heading, inside the same rule, so the two read as one row's. */
 .item-list__members {
@@ -1012,7 +1011,8 @@ button.item-list__fold:hover {
   margin: 0;
   padding: 0;
 }
-/* One frame for a lane and the item pane's lists, so the rows `ItemRow` draws in each sit alike. */
+/* One frame for a lane and the item pane's lists, so the rows `ItemRow` draws in each sit alike. A nested list is
+   left unframed, since the frame is the outer list's. */
 .next-tile,
 .item-list:not(.item-list--nested) {
   border: 1px solid var(--line);
