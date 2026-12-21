@@ -1351,9 +1351,10 @@ export function App({
             <span className="toolbtn__sub">Search</span>
           </button>
   );
-  // Writing the hash is the navigation: `hashchange` re-runs the selection in `main.tsx`.
+  // Writing the hash is the navigation: `hashchange` re-runs the selection in `main.tsx`. A page shown stays shown, at
+  // its route, since a page is the viewer's rather than the project's (VIEW-74.2.2): only the hash's project changes.
   const switchProject = (key: string) => {
-    window.location.hash = key;
+    window.location.hash = shownPageKey === null ? key : pageHash(key, { key: shownPageKey, route: page?.route ?? null });
   };
   // On a wide screen the switcher is a menu of our own rather than the browser's list (a phone keeps that, for its own
   // picker and the screen reader), because it holds more than a choice of one: the projects to switch to, and below
@@ -1423,10 +1424,7 @@ export function App({
                   className="picker__native"
                   aria-label="Project"
                   value={project?.key ?? ""}
-                  // Writing the hash is the navigation: `hashchange` re-runs the selection in `main.tsx`.
-                  onChange={(event) => {
-                    window.location.hash = event.target.value;
-                  }}
+                  onChange={(event) => switchProject(event.target.value)}
                 >
                   {project === null && <option value="">choose a project</option>}
                   {plan.projects.map((candidate) => (

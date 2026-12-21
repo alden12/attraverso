@@ -1584,6 +1584,18 @@ test.describe("the built-in reviews page", () => {
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(left - 60);
   });
 
+  test("stays shown, at its review, when the project is switched", async ({ page }) => {
+    // A phone's toolbar picker: on a wide screen the switcher floats over the views, which the page hides.
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto("/#demo/reviews/example-7");
+    await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+    // The header's PR number is a link to the PR.
+    await expect(page.getByRole("link", { name: "#7", exact: true })).toHaveAttribute("href", "https://github.com/example/app/pull/7");
+    await page.getByLabel("Project").selectOption("other");
+    await expect(page).toHaveURL(/#other\/reviews\/example-7$/);
+    await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+  });
+
   test("its tab goes back to the review last open", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/#demo/reviews/example-7");
