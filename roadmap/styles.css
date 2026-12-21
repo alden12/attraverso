@@ -1110,8 +1110,13 @@ button.item-list__fold:hover {
 .item-row .next__id[data-strike="true"] {
   text-decoration: line-through;
 }
+/* A fixed width with the icon centred in it, so a column of rows lines up whatever the status: the to-do circle
+   draws narrower than the others, and the ref after it would otherwise start a little further left. */
 .item-row__status {
   font-size: 11px;
+  flex: none;
+  width: 12px;
+  text-align: center;
 }
 /* Its place on Next, where the listing gives one, in the number column the Next pane's tiles use. */
 .item-row__lead {
