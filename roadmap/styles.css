@@ -9,6 +9,9 @@
   --line: #232c38;
   --text: #dce3ec;
   --muted: #8896a6;
+  /* A row under the pointer: a tint of the text colour, so it lightens on this dark theme (and would darken on a light
+     one) whatever the row sits on. --panel-2 darkened it, which on a near-black panel was hard to see. */
+  --row-hover: color-mix(in srgb, var(--text) 8%, transparent);
   color-scheme: dark;
 }
 
@@ -880,32 +883,6 @@ a.toolbtn {
   padding: 4px;
   overflow-y: auto;
 }
-.next__item {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: none;
-  color: var(--text);
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-.next__item:hover {
-  background: var(--panel);
-}
-.next__item[data-on="true"] {
-  border-color: #38455a;
-  background: var(--panel);
-}
-/* Filtered out of the graph, so clicking it would select something invisible. Dimmed rather than removed:
-   shortening the agreed order because of a view filter would misreport what was agreed. */
-.next__item[data-hidden="true"] {
-  opacity: 0.4;
-}
 .next__pos {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -1019,7 +996,7 @@ a.toolbtn {
   border-top: 1px solid var(--line);
   background: var(--panel-2);
 }
-/* One item as a row (ItemRow): a Next lane's member, and an item's dependency in its pane. */
+/* One item as a row (ItemRow): a Next lane's member, an item's dependency in its pane, and the area pane's lists. */
 .item-row,
 .next-tile__more {
   display: flex;
@@ -1035,16 +1012,24 @@ a.toolbtn {
   cursor: pointer;
 }
 .item-row:hover:not(:disabled) {
-  background: var(--panel-2);
+  background: var(--row-hover);
 }
 .item-row:disabled {
   cursor: default;
 }
+/* Filtered out of the graph, so clicking it would select something invisible. Dimmed rather than removed:
+   shortening the agreed order because of a view filter would misreport what was agreed. */
 .item-row[data-hidden="true"] {
   opacity: 0.4;
 }
 .item-row__status {
   font-size: 11px;
+}
+/* Its place on Next, where the listing gives one, in the number column the Next pane's tiles use. */
+.item-row__lead {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 1.2em;
 }
 .item-row__key {
   color: var(--muted);
@@ -2043,6 +2028,10 @@ a.toolbtn {
 .area-pane__list {
   padding: 4px 8px 10px;
   overflow: visible;
+}
+/* Unframed here, unlike a lane or the dependencies, so a hovered row is rounded off rather than a hard-edged band. */
+.area-pane__row {
+  border-radius: 6px;
 }
 
 /* The board (VIEW-46): status columns across, area lanes down, in one grid so every lane's cells line up with the

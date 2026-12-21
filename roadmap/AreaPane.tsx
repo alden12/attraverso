@@ -1,6 +1,7 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { STATUSES, type RoadmapItem, type Status } from "../scripts/tickets";
+import { ItemRow } from "./ItemRow";
 
 const STATUS_KEYS = Object.keys(STATUSES) as Status[];
 
@@ -47,17 +48,18 @@ export function AreaPane({
   const open = items.filter((item) => item.status !== "done");
   const done = counts.get("done") ?? 0;
 
-  const row = (item: RoadmapItem, lead: string | number) => (
+  // `ItemRow`, as every other listing of items, so a row here reads as it does on Next or under dependencies.
+  const row = (item: RoadmapItem, position?: number) => (
     <li key={item.id}>
-      <button className="next__item" data-hidden={hidden.has(item.id)} onClick={() => onPick(item)} title={item.title}>
-        <span className="next__pos" style={typeof lead === "string" ? { color: STATUSES[item.status].colour } : undefined}>
-          {lead}
-        </span>
-        <span className="next__id" style={{ color: colour }}>
-          {item.id}
-        </span>
-        <span className="next__title">{item.title}</span>
-      </button>
+      <ItemRow
+        itemRef={item.id}
+        item={item}
+        colour={colour}
+        hidden={hidden.has(item.id)}
+        onPick={() => onPick(item)}
+        className="area-pane__row"
+        lead={position}
+      />
     </li>
   );
 
@@ -123,7 +125,7 @@ export function AreaPane({
       )}
 
       <div className="settings__label area-pane__label">{open.length === 0 ? "Nothing open" : `Open (${open.length})`}</div>
-      {open.length > 0 && <ul className="next__list area-pane__list">{open.map((item) => row(item, STATUSES[item.status].icon))}</ul>}
+      {open.length > 0 && <ul className="next__list area-pane__list">{open.map((item) => row(item))}</ul>}
     </aside>
   );
 }

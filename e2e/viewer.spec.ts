@@ -397,10 +397,10 @@ test.describe("the served store", () => {
     await page.keyboard.press("Escape");
     await expect(pane.locator(".detail__title")).toHaveText("PLAT"); // no `areas` row in the fixture: the key stands in
     await expect(pane.locator(".area-pane__bar")).toHaveAttribute("aria-label", `${plat.length - open.length} of ${plat.length} done`);
-    await expect(pane.locator(".next__item")).toHaveCount(open.length); // none of them is in the fixture's next list
+    await expect(pane.locator(".item-row")).toHaveCount(open.length); // none of them is in the fixture's next list
 
     // A row selects its item, and the item's pane replaces the area's.
-    await pane.locator(".next__item", { hasText: open[0]!.ref }).click();
+    await pane.locator(".item-row", { hasText: open[0]!.ref }).click();
     await expect(page.locator('aside[aria-label="Area PLAT"]')).toHaveCount(0);
     await expect(page.locator("aside.detail .detail__id")).toHaveText(open[0]!.ref);
   });

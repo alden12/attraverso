@@ -2,8 +2,8 @@
  * One item as a row: its status, its ref in its area's colour (with the project's key before it when it is another
  * plan's), its title, and whatever the caller adds at the end. A click picks it.
  *
- * Shared by the Next pane's lanes and the item pane's dependencies (Alden, 2026-12-15), so an item reads the same
- * wherever it is listed as part of something else. An item that cannot be found has no status or title to show and
+ * Every listing of items uses it: the Next pane's lanes, the item pane's dependencies and the area pane's lists, so an
+ * item reads the same wherever it is listed (Alden, 2026-12-15 and 2026-12-21). An item that cannot be found has no status or title to show and
  * nowhere to go, so it says why and takes no click: its plan is not loaded here, or its plan is loaded and does not
  * have it (a dangling dependency, which `apm:check` reports but a hand edit still loads).
  */
@@ -30,11 +30,13 @@ interface Props {
   onPick: (() => void) | undefined;
   /** A class beside `item-row`, for where it is listed. */
   className?: string;
+  /** Shown before the status, such as its place on Next. */
+  lead?: ReactNode;
   /** Shown at the end of the row, right-aligned. */
   children?: ReactNode;
 }
 
-export function ItemRow({ itemRef, item, colour, hidden = false, onPick, className, children }: Props) {
+export function ItemRow({ itemRef, item, colour, hidden = false, onPick, className, lead, children }: Props) {
   const scope = splitScope(itemRef);
   const found = typeof item === "string" ? null : item;
   const status = found === null ? null : STATUSES[found.status];
@@ -48,6 +50,7 @@ export function ItemRow({ itemRef, item, colour, hidden = false, onPick, classNa
       // The title is cut with an ellipsis in a narrow pane, so the whole of it is a hover away, as in the area pane.
       title={text}
     >
+      {lead !== undefined && <span className="item-row__lead">{lead}</span>}
       <span className="item-row__status" style={{ color: status?.colour }} title={status?.label ?? text}>
         {status?.icon ?? "?"}
       </span>
