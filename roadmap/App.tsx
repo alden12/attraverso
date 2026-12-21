@@ -1020,6 +1020,13 @@ export function App({
   };
   /** What the item pane's lists of items share: a ref naming another project (`key:REF`) opens that project on the
    *  item when this viewer has it loaded; one that isn't loaded has nowhere to go, so its row says so. */
+  /** Open an item of this project from the Next pane, which its pane then offers the way back to. */
+  const pickFromNext = (ref: string) => {
+    const item = items.find((candidate) => candidate.id === ref);
+    if (item === undefined) return;
+    goToItem(item);
+    setCameFrom("next");
+  };
   const itemListRows = {
     resolve: resolveRef,
     childrenOf,
@@ -2034,18 +2041,10 @@ export function App({
             key={project.key}
             board={nextTiles}
             project={project.key}
-            colourOf={nextColourOf}
-            hidden={hiddenIds}
-            onPick={(ref) => {
-              const item = items.find((candidate) => candidate.id === ref);
-              if (item === undefined) return;
-              goToItem(item);
-              setCameFrom("next");
-            }}
-            // The route a nested plan's card on the graph takes (`onNodeClick`): writing the hash is the navigation.
-            onOpenElsewhere={(key, ref) => {
-              window.location.hash = `${encodeURIComponent(key)}/${encodeURIComponent(ref)}`;
-            }}
+            // A lane's rows go where the item pane's do, except that one of this project's is opened as from Next, so
+            // its pane offers the way back to the list.
+            rows={{ ...itemListRows, pick: (ref) => (splitScope(ref) === null ? () => pickFromNext(ref) : itemListRows.pick(ref)) }}
+            onPick={pickFromNext}
             onClose={() => setListShown(null)}
           />
         )}

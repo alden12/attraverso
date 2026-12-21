@@ -26,7 +26,7 @@ describe("nextBoard", () => {
     expect(shape(board)).toEqual({ next: [["PUSH-1", ["DIST-17", "DIST-8", "VIEW-79"]], ["MCP-3", []]], hidden: [] });
     const [push, plain] = board.next;
     // A parent member counts once, and shows its children's count.
-    expect(push!.progress).toEqual({ done: 1, total: 4 });
+    expect(push!.progress).toEqual({ done: 1, review: 0, total: 4 });
     expect(push!.members.find((m) => m.ref === "VIEW-79")!.children).toEqual({ open: 1, total: 2 });
     expect(plain!.progress).toBeNull();
     expect(push!.position).toBe(1);
@@ -77,7 +77,7 @@ describe("nextBoard", () => {
       ["PUSH-2", ["MCP-1"]],
     ]);
     expect(board.next[1]!.elsewhere).toEqual([{ ref: "DIST-8", tile: "PUSH-1" }]);
-    expect(board.next[1]!.progress).toEqual({ done: 0, total: 2 });
+    expect(board.next[1]!.progress).toEqual({ done: 0, review: 0, total: 2 });
   });
 
   it("hides an entry already in a higher push, and brings it back when the push leaves Next", () => {
@@ -113,8 +113,11 @@ describe("nextBoard", () => {
       item("MCP-1", "planning"),
       item("MCP-3", "planning"),
     ];
+    const board = nextBoard({ next: ["PUSH-1", "MCP-10", "MCP-3"], items });
+    // Its progress counts the one in review apart, for the pane's bar.
+    expect(board.next[0]!.progress).toEqual({ done: 0, review: 1, total: 7 });
     // Planning after every to-do, MCP-1 first by ref included, and within it MCP-3 first for its place on Next.
-    expect(shape(nextBoard({ next: ["PUSH-1", "MCP-10", "MCP-3"], items })).next[0]![1]).toEqual([
+    expect(shape(board).next[0]![1]).toEqual([
       "MCP-2",
       "MCP-5",
       "MCP-10",
@@ -134,7 +137,7 @@ describe("nextBoard", () => {
       ["gone:OPS-1", null, null],
     ]);
     // A dangling ref into a loaded plan is not counted; an unloaded one is, as open.
-    expect(push!.progress).toEqual({ done: 1, total: 3 });
+    expect(push!.progress).toEqual({ done: 1, review: 0, total: 3 });
   });
 
   it("skips closed and unknown entries, and context members", () => {

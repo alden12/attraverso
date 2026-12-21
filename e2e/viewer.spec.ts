@@ -252,11 +252,12 @@ test.describe("the served store", () => {
               {
                 key: "apm",
                 name: "AI PM",
+                next: ["MCP-1"],
                 items: [
                   item("MCP-1", "to-do", ["MCP-2", "other:OTH-1"]),
                   item("MCP-2", "in-progress"),
                   item("MCP-2.1", "done"),
-                  item("MCP-2.2", "to-do"),
+                  item("MCP-2.2", "review"),
                   item("MCP-2.2.1", "in-progress"),
                 ],
               },
@@ -272,10 +273,14 @@ test.describe("the served store", () => {
     // MCP-1 has no sub-items, so no such section.
     await expect(page.getByRole("button", { name: /^Sub-items/ })).toHaveCount(0);
 
-    // Folded, the button says how many are done, and its hover how many are at each status.
-    const fold = deps.getByRole("button", { name: "Unfold MCP-2's sub-items" });
-    await expect(fold).toHaveText("▸ 1/2");
-    await expect(fold).toHaveAttribute("title", "Sub-items: 1 done, 1 to-do");
+    // The arrow is before the row, and the ring at its end says how far along its sub-items are.
+    const mcp2 = deps.locator(".item-list__head", { has: page.locator(".next__id", { hasText: /^MCP-2$/ }) });
+    const fold = mcp2.getByRole("button", { name: "Unfold MCP-2's sub-items" });
+    await expect(fold).toHaveText("▸");
+    await expect(mcp2.locator(".progress-ring")).toHaveAttribute("title", "1 of 2 done, 1 of 2 in review");
+    // The whole row's hover is the item's full title, its status icon included.
+    await expect(mcp2.locator(".item-row")).toHaveAttribute("title", "title of MCP-2");
+    await expect(mcp2.locator(".item-row__status")).not.toHaveAttribute("title");
     await fold.click();
     const nested = deps.locator(".item-list--nested");
     await expect(nested.locator(".next__id")).toHaveText(["MCP-2.1", "MCP-2.2"]);
@@ -296,6 +301,14 @@ test.describe("the served store", () => {
     await expect(subItems.locator(":scope > li .next__id")).toHaveText(["MCP-2.1", "MCP-2.2"]);
     await subItems.locator(".item-row", { hasText: "MCP-2.1" }).click();
     await expect(page.locator(".detail .detail__id")).toHaveText("MCP-2.1");
+
+    // A Next lane's member opens its sub-items the same way, and its ring reads the same.
+    await page.locator(".detail").getByRole("button", { name: "Close" }).click();
+    await page.locator(".topbar .toolbtn", { hasText: "next" }).click();
+    const lane = page.locator('aside.detail[aria-label="Next"] .next-tile__lane');
+    await expect(lane.locator(".progress-ring").first()).toHaveAttribute("title", "1 of 2 done, 1 of 2 in review");
+    await lane.getByRole("button", { name: "Unfold MCP-2's sub-items" }).click();
+    await expect(lane.locator(".item-list--nested .next__id")).toHaveText(["MCP-2.1", "MCP-2.2"]);
   });
 
   test("opens the detail pane with the ticket's own prose", async ({ page }) => {
@@ -328,7 +341,7 @@ test.describe("the served store", () => {
     // Anchored: a ref is a prefix of its siblings' (DATA-1 of DATA-14), so a substring match is a trap here.
     const row = page.getByRole("list", { name: "Depends on" }).locator(".item-row").filter({ has: page.locator(".next__id", { hasText: /^DATA-1$/ }) });
     await expect(row.locator(".next__title")).toHaveText(dependency.title);
-    await expect(row.locator(".item-row__status")).toHaveAttribute("title", dependency.status);
+    await expect(row.locator(".item-row__status")).toHaveAttribute("aria-label", dependency.status);
     // A done one's ref is struck through, as on its card.
     await expect(row.locator(".next__id")).toHaveAttribute("data-strike", String(dependency.status === "done"));
 

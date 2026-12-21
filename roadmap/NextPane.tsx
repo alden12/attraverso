@@ -13,12 +13,14 @@
  *   the rest under them and "Show fewer" puts them back. It selected the tile's item before, which left the rest
  *   reachable only through that item's links. Not kept: a long lane read once is not a setting.
  * - **Filtered out of the graph is dimmed, never dropped**, as before: the agreed order is the agreed order.
+ * - **A member opens its sub-items in place**, as a row in the item pane does (`ExpandableRow`, VIEW-85), and ends in
+ *   their progress ring; the tile's bar counts done and in review in the same two colours, so the two read alike.
  */
 import { useState } from "react";
 import { z } from "zod/mini";
 import { describePlace, MEMBERS_SHOWN, type BoardMember, type BoardTile, type NextBoard } from "../scripts/nextBoard";
-import { splitScope, STATUSES } from "../scripts/tickets";
-import { ItemRow } from "./ItemRow";
+import { STATUSES } from "../scripts/tickets";
+import { ExpandableRow, progressTitle, type Rows } from "./ItemList";
 import { readStored } from "./stored";
 
 const foldedKey = (project: string) => `attraverso.next.folded.${project}`;
@@ -43,24 +45,20 @@ function useFolded(project: string): [Set<string>, (ref: string) => void] {
 export function NextPane({
   board,
   project,
-  colourOf,
-  hidden,
+  rows,
   onPick,
-  onOpenElsewhere,
   onClose,
 }: {
   board: NextBoard;
   project: string;
-  /** A ref's area colour, another project's `key:REF` included when its plan is loaded; undefined draws it uncoloured. */
-  colourOf: (ref: string) => string | undefined;
-  /** Refs filtered out of the graph, dimmed here. */
-  hidden: ReadonlySet<string>;
-  /** Select an item of this project. */
+  /** What a lane's rows need, as the item pane's lists have it: another project's member opens that project with the
+   *  item selected, and one whose plan is not loaded has nowhere to go. */
+  rows: Rows;
+  /** Select an item of this project, from a tile. */
   onPick: (ref: string) => void;
-  /** Open another loaded project with this item of its selected. */
-  onOpenElsewhere: (project: string, ref: string) => void;
   onClose: () => void;
 }) {
+  const { colourOf, hidden } = rows;
   const [folded, toggle] = useFolded(project);
   // The tiles whose whole lane is listed, past the first `MEMBERS_SHOWN`.
   const [listedWhole, setListedWhole] = useState<ReadonlySet<string>>(new Set());
@@ -71,34 +69,25 @@ export function NextPane({
       return refs;
     });
 
-  const member = (m: BoardMember) => {
-    const scope = splitScope(m.ref);
-    return (
-      <li key={m.ref}>
-        <ItemRow
-          className="next-tile__member"
-          itemRef={m.ref}
-          // `nextBoard` drops a dangling dependency, so a member with no item is one whose plan is not loaded.
-          item={m.item ?? "plan-not-loaded"}
-          colour={colourOf(m.ref)}
-          hidden={scope === null && hidden.has(m.ref)}
-          onPick={() => (scope === null ? onPick(m.ref) : onOpenElsewhere(scope.project, scope.ref))}
-        >
-          {m.children !== null && (
-            <span className="next-tile__count">
-              {m.children.open} of {m.children.total} open
-            </span>
-          )}
-          {/* An entry on Next drawn here rather than as its own tile keeps its number, said where the item is. */}
-          {m.position !== null && (
+  const member = (m: BoardMember) => (
+    <li key={m.ref}>
+      <ExpandableRow
+        className="next-tile__member"
+        itemRef={m.ref}
+        // `nextBoard` drops a dangling dependency, so a member with no item is one whose plan is not loaded.
+        item={m.item === null ? "plan-not-loaded" : rows.resolve(m.ref)}
+        rows={rows}
+        extra={
+          // An entry on Next drawn here rather than as its own tile keeps its number, said where the item is.
+          m.position !== null && (
             <span className="next-tile__place" title={`Number ${m.position} on Next`}>
               #{m.position}
             </span>
-          )}
-        </ItemRow>
-      </li>
-    );
-  };
+          )
+        }
+      />
+    </li>
+  );
 
   const tile = (t: BoardTile) => {
     const hasLane = t.members.length > 0 || t.elsewhere.length > 0;
@@ -109,7 +98,7 @@ export function NextPane({
     return (
       <li key={t.ref} className="next-tile" data-hidden={hidden.has(t.ref)}>
         <div className="next-tile__head">
-          <button className="next-tile__main" onClick={() => onPick(t.ref)}>
+          <button className="next-tile__main" onClick={() => onPick(t.ref)} title={t.item.title}>
             <span className="next__pos">{t.position}</span>
             <span className="next-tile__status" style={{ color: status.colour }} title={status.label}>
               {status.icon}
@@ -119,10 +108,12 @@ export function NextPane({
             </span>
             <span className="next-tile__title">{t.item.title}</span>
             {t.progress !== null && (
-              <span className="next-tile__progress">
+              <span className="next-tile__progress" title={progressTitle(t.progress)}>
                 <span className="next-tile__bar">
-                  {/* done's own colour, from STATUSES rather than a copy in the stylesheet that a change would miss */}
-                  <i style={{ width: `${Math.round((100 * t.progress.done) / t.progress.total)}%`, background: STATUSES.done.colour }} />
+                  {/* done's and review's own colours, from STATUSES rather than a copy in the stylesheet that a change
+                      would miss */}
+                  <i style={{ width: `${(100 * t.progress.done) / t.progress.total}%`, background: STATUSES.done.colour }} />
+                  <i style={{ width: `${(100 * t.progress.review) / t.progress.total}%`, background: STATUSES.review.colour }} />
                 </span>
                 {t.progress.done} of {t.progress.total} done
               </span>

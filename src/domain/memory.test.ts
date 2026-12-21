@@ -278,7 +278,7 @@ describe("resume", () => {
       // Its plan isn't loaded, so it has no status, and goes after every one that has.
       ["gone:OPS-1", null],
     ]);
-    expect(push!.progress).toEqual({ done: 1, total: 4 });
+    expect(push!.progress).toEqual({ done: 1, review: 0, total: 4 });
     expect(board.groups.hidden.map((h) => h.ref)).toEqual(["MCP-1"]);
     // 31 MCP items, one done and one drawn in the push; the push itself is drawn.
     expect(board.held.total).toBe(FULL_BOARD_LIMIT - 1);

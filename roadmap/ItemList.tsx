@@ -9,19 +9,21 @@
  * from what is left. One that can't be found has no status, and goes last.
  *
  * **A row with sub-items opens them in place** (Alden, 2026-12-21: a dependency's children, without leaving the item),
- * from a button at its end as a Next tile folds, so clicking the row still opens the item. Folded, the button says how
- * many are done ("2/5"), and its hover says how many are at each status: enough to tell a push half done from one not
- * started without opening it. Each opened row can open its own, so a deep tree is a few clicks rather than a cap.
- * Not kept: a row opened to look is not a setting, so the pane keys each list by its item to start them folded.
+ * here and in a Next lane alike (`ExpandableRow`), from an arrow in the space before the row, so clicking the row still
+ * opens the item. The row ends in a ring of its sub-items' progress, done then in review, the same two colours as a
+ * Next tile's bar: enough to tell a push half done from one not started without opening it. Each opened row can open
+ * its own, so a deep tree is a few clicks rather than a cap. Not kept: a row opened to look is not a setting, so the
+ * pane keys each list by its item to start them folded.
  */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ItemRow } from "./ItemRow";
 import { Section } from "./Section";
 import { compareRefs } from "../scripts/nextBoard";
 import { STATUS_ORDER, STATUS_VALUES, STATUSES, type RoadmapItem } from "../scripts/tickets";
 import type { Missing } from "./ItemRow";
 
-interface Rows {
+/** What drawing a row and opening its sub-items needs, from whoever holds the plan. */
+export interface Rows {
   /** The item a ref names, this plan's or another loaded plan's, or why there is none. */
   resolve: (ref: string) => RoadmapItem | Missing;
   /** An item's direct sub-items, named as its ref is (`key:REF.1` under `key:REF`); none for one not found. */
@@ -40,75 +42,129 @@ interface Props extends Rows {
   onToggle: () => void;
 }
 
+/** How far along some items are: done, in review, and all of them. */
+export interface Progress {
+  done: number;
+  review: number;
+  total: number;
+}
+
 const rank = (item: RoadmapItem | Missing) => (typeof item === "string" ? STATUS_VALUES.length : STATUS_ORDER[item.status]);
 
-/** Done of all of them, context ones aside (known rather than to do, as a Next lane counts), and the count at each
- *  status in the order every listing uses, for the fold's hover. */
-export function tally(refs: readonly string[], resolve: Rows["resolve"]) {
-  const statuses = refs.flatMap((ref) => {
+/** The progress of these items, context ones aside (known rather than to do, as a Next lane counts) and one that
+ *  can't be found skipped, having no status to count. */
+export function progressOf(refs: readonly string[], resolve: Rows["resolve"]): Progress {
+  const work = refs.flatMap((ref) => {
     const item = resolve(ref);
-    return typeof item === "string" ? [] : [item.status];
+    return typeof item === "string" || item.status === "context" ? [] : [item.status];
   });
-  const work = statuses.filter((status) => status !== "context");
-  const counts = STATUS_VALUES.map((status) => [status, statuses.filter((s) => s === status).length] as const)
-    .filter(([, count]) => count > 0)
-    .sort(([a], [b]) => STATUS_ORDER[a] - STATUS_ORDER[b]);
   return {
     done: work.filter((status) => status === "done").length,
+    review: work.filter((status) => status === "review").length,
     total: work.length,
-    breakdown: counts.map(([status, count]) => `${count} ${STATUSES[status].label}`).join(", "),
   };
 }
 
-/** The fold button's text: open or not, then done of all. Sub-items all context have no work to count, and "0/0"
- *  reads as empty, so they show the arrow alone. */
-export function foldText(open: boolean, counts: Pick<ReturnType<typeof tally>, "done" | "total">) {
-  const arrow = open ? "▾" : "▸";
-  return counts.total > 0 ? `${arrow} ${counts.done}/${counts.total}` : arrow;
+/** The hover on a ring or a tile's bar, one wording for both. */
+export const progressTitle = ({ done, review, total }: Progress): string =>
+  `${done} of ${total} done, ${review} of ${total} in review`;
+
+const RADIUS = 5;
+const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+
+/** A small ring: done in done's colour from the top, then review in review's, the rest the track. The colours are
+ *  read from `STATUSES` rather than copied into the stylesheet, where a change would miss them. */
+export function ProgressRing({ progress }: { progress: Progress }) {
+  const arc = (count: number) => (CIRCUMFERENCE * count) / progress.total;
+  const segment = (count: number, before: number, colour: string) =>
+    count > 0 && (
+      <circle r={RADIUS} cx="7" cy="7" stroke={colour} strokeDasharray={`${arc(count)} ${CIRCUMFERENCE}`} strokeDashoffset={-arc(before)} />
+    );
+  return (
+    <span className="progress-ring" title={progressTitle(progress)}>
+      <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
+        <circle r={RADIUS} cx="7" cy="7" className="progress-ring__track" />
+        {segment(progress.done, 0, STATUSES.done.colour)}
+        {segment(progress.review, progress.done, STATUSES.review.colour)}
+      </svg>
+    </span>
+  );
 }
 
 /** `label` names the outer list, for a screen reader and a test; a nested one is named by the row above it. */
-function List({ refs, label, ...rows }: Rows & { refs: readonly string[]; label?: string }) {
+function List({ refs, label, rows }: { refs: readonly string[]; label?: string; rows: Rows }) {
   const sorted = refs.map((ref) => ({ ref, item: rows.resolve(ref) }));
   sorted.sort((a, b) => rank(a.item) - rank(b.item) || compareRefs(a.ref, b.ref));
   return (
     <ul className={label === undefined ? "item-list item-list--nested" : "item-list"} aria-label={label}>
       {sorted.map(({ ref, item }) => (
-        <Row key={ref} itemRef={ref} item={item} {...rows} />
+        <li key={ref}>
+          <ExpandableRow itemRef={ref} item={item} rows={rows} />
+        </li>
       ))}
     </ul>
   );
 }
 
-function Row({ itemRef, item, ...rows }: Rows & { itemRef: string; item: RoadmapItem | Missing }) {
+/**
+ * One row that opens its sub-items under it: the arrow before it (a blank of the same width when it has none, so every
+ * row's status lines up), the row, and its sub-items' ring at the end. The caller wraps it in its `<li>`.
+ */
+export function ExpandableRow({
+  itemRef,
+  item,
+  rows,
+  className,
+  extra,
+}: {
+  itemRef: string;
+  item: RoadmapItem | Missing;
+  rows: Rows;
+  /** A class beside `item-row`, for where it is listed. */
+  className?: string;
+  /** Shown at the end of the row, before the ring, such as its place on Next. */
+  extra?: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const children = typeof item === "string" ? [] : rows.childrenOf(itemRef);
-  const counts = children.length > 0 ? tally(children, rows.resolve) : null;
+  const progress = progressOf(children, rows.resolve);
   return (
-    <li>
+    <>
       <div className="item-list__head">
-        <ItemRow itemRef={itemRef} item={item} colour={rows.colourOf(itemRef)} hidden={rows.hidden.has(itemRef)} onPick={rows.pick(itemRef)} />
-        {counts !== null && (
+        {children.length > 0 ? (
           <button
             className="item-list__fold"
             aria-expanded={open}
             aria-label={open ? `Fold ${itemRef}'s sub-items` : `Unfold ${itemRef}'s sub-items`}
-            title={`Sub-items: ${counts.breakdown}`}
             onClick={() => setOpen(!open)}
           >
-            {foldText(open, counts)}
+            {open ? "▾" : "▸"}
           </button>
+        ) : (
+          <span className="item-list__fold" aria-hidden="true" />
         )}
+        <ItemRow
+          className={className}
+          itemRef={itemRef}
+          item={item}
+          colour={rows.colourOf(itemRef)}
+          hidden={rows.hidden.has(itemRef)}
+          onPick={rows.pick(itemRef)}
+        >
+          {extra}
+          {/* Sub-items all context have no work to show progress on. */}
+          {progress.total > 0 && <ProgressRing progress={progress} />}
+        </ItemRow>
       </div>
-      {open && <List refs={children} {...rows} />}
-    </li>
+      {open && <List refs={children} rows={rows} />}
+    </>
   );
 }
 
 export function ItemList({ title, refs, open, onToggle, ...rows }: Props) {
   return (
     <Section title={title} count={refs.length} open={open} onToggle={onToggle}>
-      <List refs={refs} label={title} {...rows} />
+      <List refs={refs} label={title} rows={rows} />
     </Section>
   );
 }

@@ -48,10 +48,13 @@ export function ItemRow({ itemRef, item, colour, hidden = false, onPick, classNa
       disabled={found === null || onPick === undefined}
       onClick={onPick}
       // The title is cut with an ellipsis in a narrow pane, so the whole of it is a hover away, as in the area pane.
+      // Anywhere on the row: the status icon had a hover of its own, so the title showed only past it (Alden,
+      // 2026-12-21, "not consistently"). The status is still named to a screen reader, and only a ring at the end
+      // keeps a hover of its own, being about the sub-items rather than the item.
       title={text}
     >
       {lead !== undefined && <span className="item-row__lead">{lead}</span>}
-      <span className="item-row__status" style={{ color: status?.colour }} title={status?.label ?? text}>
+      <span className="item-row__status" style={{ color: status?.colour }} aria-label={status?.label ?? text}>
         {status?.icon ?? "?"}
       </span>
       {/* Struck through when done, as on the cards, so a finished dependency reads as finished at a glance. */}

@@ -50,9 +50,9 @@ export interface BoardTile {
   members: BoardMember[];
   /** Its open members drawn higher up, and where. */
   elsewhere: (Place & { ref: string })[];
-  /** Its members done, of all of them (context ones aside), each counted once however many children it has.
-   *  Null when none is open, so a plain row has no progress to draw. */
-  progress: { done: number; total: number } | null;
+  /** Its members done and in review, of all of them (context ones aside), each counted once however many children it
+   *  has. Null when none is open, so a plain row has no progress to draw. */
+  progress: { done: number; review: number; total: number } | null;
 }
 
 export interface NextBoard {
@@ -211,6 +211,7 @@ export function nextBoard({
     }
     // Nothing open, nothing to show progress on: an item whose one blocker is done is a plain row.
     const done = all.filter((member) => member.item?.status === "done").length;
+    const review = all.filter((member) => member.item?.status === "review").length;
     const anyOpen = members.length + away.length > 0;
     return {
       ref: item.id,
@@ -218,7 +219,7 @@ export function nextBoard({
       position: position.get(item.id)!,
       members,
       elsewhere: away,
-      progress: anyOpen ? { done, total: all.length } : null,
+      progress: anyOpen ? { done, review, total: all.length } : null,
     };
   };
 

@@ -768,27 +768,51 @@ html:has(.app[data-page]) #root {
   margin: 0;
   padding: 0;
 }
-/* A row and the button opening its sub-items, side by side as a Next tile's head and its fold. */
+/* A row and the arrow opening its sub-items, in the space before it (ExpandableRow): an item pane's lists and a Next
+   lane alike. A row with none keeps the arrow's width blank, so every status lines up. */
 .item-list__head {
   display: flex;
-  align-items: baseline;
+  align-items: stretch;
 }
 .item-list__head .item-row {
   flex: 1;
   min-width: 0;
+  padding-left: 2px;
 }
 .item-list__fold {
-  padding: 5px 10px;
+  flex: none;
+  width: 20px;
+  padding: 0;
   border: 0;
   background: none;
   color: var(--muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  font-size: 10px;
   cursor: pointer;
 }
-.item-list__fold:hover {
+span.item-list__fold {
+  cursor: default;
+}
+button.item-list__fold:hover {
   color: var(--text);
+}
+/* A row's sub-items' progress, at its end (ProgressRing): done, then in review, over the track. */
+.progress-ring {
+  margin-left: auto;
+  align-self: center;
+  display: inline-flex;
+}
+.progress-ring svg {
+  transform: rotate(-90deg);
+}
+.progress-ring circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+.progress-ring__track {
+  stroke: var(--line);
+}
+.next-tile__place + .progress-ring {
+  margin-left: 6px;
 }
 /* Opened in place, indented under its row with a rule down the side, unframed since the frame is the outer list's. */
 .item-list--nested {
@@ -1034,6 +1058,7 @@ html:has(.app[data-page]) #root {
   font-size: 11px;
 }
 .next-tile__bar {
+  display: flex;
   flex: 0 1 120px;
   height: 4px;
   border-radius: 2px;
@@ -1041,7 +1066,6 @@ html:has(.app[data-page]) #root {
   overflow: hidden;
 }
 .next-tile__bar i {
-  display: block;
   height: 100%;
 }
 .next-tile__fold {
@@ -1100,22 +1124,21 @@ html:has(.app[data-page]) #root {
   font-weight: 400;
 }
 /* Indented under its tile's head, past the number column. */
-.next-tile__member,
 .next-tile__more {
   padding-left: 28px;
+}
+/* A member's arrow column takes most of that indent, so its status sits where it did. */
+.next-tile__lane .item-list__head {
+  padding-left: 6px;
 }
 .next-tile__more {
   color: var(--muted);
 }
-.next-tile__count,
 .next-tile__place {
   margin-left: auto;
   color: var(--muted);
   font-size: 11px;
   white-space: nowrap;
-}
-.next-tile__count + .next-tile__place {
-  margin-left: 6px;
 }
 .next-tile__note {
   padding: 5px 10px 7px 28px;

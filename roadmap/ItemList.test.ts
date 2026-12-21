@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RoadmapItem, Status } from "../scripts/tickets";
 import type { Missing } from "./ItemRow";
-import { foldText, tally } from "./ItemList";
+import { progressOf, progressTitle } from "./ItemList";
 
 const item = (id: string, status: Status): RoadmapItem => ({
   id,
@@ -16,35 +16,19 @@ const item = (id: string, status: Status): RoadmapItem => ({
 const resolver = (statuses: Record<string, Status>) => (ref: string): RoadmapItem | Missing =>
   statuses[ref] === undefined ? "not-in-plan" : item(ref, statuses[ref]);
 
-describe("an item list's fold count (VIEW-85)", () => {
-  it("counts done of all, with every status in the hover", () => {
-    const counts = tally(["A-1.1", "A-1.2"], resolver({ "A-1.1": "done", "A-1.2": "to-do" }));
-    expect(counts).toEqual({ done: 1, total: 2, breakdown: "1 done, 1 to-do" });
-    expect(foldText(false, counts)).toBe("▸ 1/2");
-    expect(foldText(true, counts)).toBe("▾ 1/2");
+describe("a row's sub-items' progress (VIEW-85)", () => {
+  it("counts done and in review of all, and says both in the hover", () => {
+    const progress = progressOf(["A-1.1", "A-1.2", "A-1.3"], resolver({ "A-1.1": "done", "A-1.2": "review", "A-1.3": "to-do" }));
+    expect(progress).toEqual({ done: 1, review: 1, total: 3 });
+    expect(progressTitle(progress)).toBe("1 of 3 done, 1 of 3 in review");
   });
 
-  it("leaves context out of the count but names it in the hover", () => {
-    const counts = tally(["A-1.1", "A-1.2"], resolver({ "A-1.1": "context", "A-1.2": "done" }));
-    expect(counts).toEqual({ done: 1, total: 1, breakdown: "1 context, 1 done" });
-    expect(foldText(false, counts)).toBe("▸ 1/1");
+  it("leaves context out, so sub-items all context have nothing to draw", () => {
+    expect(progressOf(["A-1.1", "A-1.2"], resolver({ "A-1.1": "context", "A-1.2": "done" }))).toEqual({ done: 1, review: 0, total: 1 });
+    expect(progressOf(["A-1.1"], resolver({ "A-1.1": "context" })).total).toBe(0);
   });
 
-  it("shows the arrow alone when every sub-item is context, rather than 0/0", () => {
-    const counts = tally(["A-1.1", "A-1.2"], resolver({ "A-1.1": "context", "A-1.2": "context" }));
-    expect(counts).toEqual({ done: 0, total: 0, breakdown: "2 context" });
-    expect(foldText(false, counts)).toBe("▸");
-    expect(foldText(true, counts)).toBe("▾");
-  });
-
-  it("skips a sub-item that can't be found, in the count and the hover", () => {
-    const counts = tally(["A-1.1", "A-1.2"], resolver({ "A-1.1": "in-progress" }));
-    expect(counts).toEqual({ done: 0, total: 1, breakdown: "1 in-progress" });
-    expect(foldText(false, counts)).toBe("▸ 0/1");
-  });
-
-  it("orders the hover by status, not by the order the refs came in", () => {
-    const statuses = { "A-1.1": "planning", "A-1.2": "done", "A-1.3": "review" } as const;
-    expect(tally(["A-1.1", "A-1.2", "A-1.3"], resolver(statuses)).breakdown).toBe("1 done, 1 review, 1 planning");
+  it("skips a sub-item that can't be found, having no status to count", () => {
+    expect(progressOf(["A-1.1", "A-1.9"], resolver({ "A-1.1": "in-progress" }))).toEqual({ done: 0, review: 0, total: 1 });
   });
 });
