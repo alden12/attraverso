@@ -562,7 +562,10 @@ export function createViewerHost(
       server = null;
       started = null;
       if (running === null) return Promise.resolve();
-      return new Promise((fulfil) => running.close(() => fulfil()));
+      // Settled a turn of the event loop after the server closes, so a client in this process (a test's fetch) has read
+      // the hang-up of its kept-alive socket before anything else runs. Without the turn, a viewer opened next binds the
+      // same port with nothing to yield on the way (the database is in-process), and the fetch reuses the dead socket.
+      return new Promise((fulfil) => running.close(() => setImmediate(fulfil)));
     },
   };
 }
