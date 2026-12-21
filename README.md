@@ -4,14 +4,13 @@
 
 # attraverso
 
-Context manager for AI agents, against context decay. **Stop throwing away valuable context**: attraverso builds a
-durable, structured memory of your project over [MCP](https://modelcontextprotocol.io) (Model Context Protocol), and
-it grows as the project does, so coming back to a topic weeks later picks up where it was left rather than starting
-over.
+Context manager for AI agents: solve context decay once and for all. **Stop throwing away valuable context.**
+Automatically build a durable, structured project memory graph over [MCP](https://modelcontextprotocol.io) (Model
+Context Protocol) that grows with your projects.
 
-That context is version-controlled in your repo: the plan, the reasoning behind it and what was decided. The agent
-gets just the slice it needs, and the viewer shows you all of it as a graph, a board and a calendar, so your
-projects' context is there whenever you or your agents need it.
+Your project context stays version-controlled in your repo. Keep your plans, the reasoning behind them and what was
+decided, and hand the agent just the slice it needs. Visualise your project in the graph viewer: all of your
+projects' context is there when you or your agents need it.
 
 ## Why
 
