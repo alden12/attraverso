@@ -10,9 +10,10 @@
  * - **`:root` and `body` become that element**: its tokens, its theme attribute, its font and background.
  * - **`html` becomes the document's root while the page is in it** (`html:has(.scope)`): what has to be on the element
  *   that scrolls, the scroll padding a jump lands below.
- * - **A rule starting with one of `rootClasses`** (classes the page sets on the document's root, such as a toolbar
- *   hidden on scroll) keeps that class on the root, with the rest under the scope.
  * - **Everything else is a descendant of the scope.**
+ *
+ * The page keeps its own state (a toolbar hidden on scroll) on an element inside the scope rather than on the document's
+ * root, which is the viewer's, so a rule about it is an ordinary descendant.
  *
  * The page's own build is untouched. A PostCSS plugin, typed structurally so it needs no PostCSS types: vite runs it.
  */
@@ -49,18 +50,14 @@ const HTML = new RegExp(`^html${BOUNDARY}`);
 export interface ScopeOptions {
   /** The class of the element the page is drawn in, without its dot. */
   scope: string;
-  /** Classes the page sets on the document's root element, without their dots. */
-  rootClasses?: readonly string[];
 }
 
-/** One selector under the scope (see the module's comment for the four cases). */
-export function scopeSelector(selector: string, { scope, rootClasses = [] }: ScopeOptions): string {
+/** One selector under the scope (see the module's comment for the three cases). */
+export function scopeSelector(selector: string, { scope }: ScopeOptions): string {
   const trimmed = selector.trim();
   const within = `.${scope}`;
   if (ELEMENT_ROOT.test(trimmed)) return trimmed.replace(ELEMENT_ROOT, within);
   if (HTML.test(trimmed)) return trimmed.replace(HTML, `html:has(${within})`);
-  const rootClass = rootClasses.find((name) => new RegExp(`^\\.${name}(?=\\s)`).test(trimmed));
-  if (rootClass !== undefined) return `html.${rootClass} ${within} ${trimmed.slice(rootClass.length + 1).trim()}`;
   return `${within} ${trimmed}`;
 }
 

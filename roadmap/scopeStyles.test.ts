@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { scopeSelector, scopeSelectorList, scopeStyles } from "./scopeStyles";
 
-const options = { scope: "page", rootClasses: ["bar-hidden"] };
+const options = { scope: "page" };
 
 describe("scoping a built-in page's stylesheet (VIEW-74.2)", () => {
   it("makes the page's element its root, and everything else a descendant of it", () => {
@@ -19,8 +19,8 @@ describe("scoping a built-in page's stylesheet (VIEW-74.2)", () => {
     expect(scopeSelector("html", options)).toBe("html:has(.page)");
   });
 
-  it("keeps a class the page sets on the document's root there", () => {
-    expect(scopeSelector(".bar-hidden .toolbar", options)).toBe("html.bar-hidden .page .toolbar");
+  it("scopes a rule about the page's own state, kept on an element inside it, as a descendant", () => {
+    expect(scopeSelector("[data-bar-hidden] .toolbar", options)).toBe(".page [data-bar-hidden] .toolbar");
   });
 
   it("scopes each of a list, but not a comma inside brackets", () => {

@@ -187,14 +187,14 @@ const version = (JSON.parse(readFileSync(new URL("../package.json", import.meta.
  */
 const reviewerUi = [join(repoRoot, "reviewer"), join(repoRoot, "..", "reviewer", "src")].find((folder) => existsSync(join(folder, "embed.tsx")));
 if (reviewerUi === undefined) throw new Error("The reviewer's app was not found, at reviewer/ or ../reviewer/src.");
-const { SCOPE, ROOT_CLASSES } = (await import(pathToFileURL(join(reviewerUi, "scope.ts")).href)) as typeof import("@reviewer-ui/scope");
+const { SCOPE } = (await import(pathToFileURL(join(reviewerUi, "scope.ts")).href)) as typeof import("@reviewer-ui/scope");
 
 export default defineConfig({
   root: viewerRoot,
   plugins: [react(), servePlan()],
   resolve: { alias: { "@reviewer-ui": reviewerUi } },
   // The reviewer's stylesheet under the element its page is drawn in, so it and the viewer's don't restyle each other.
-  css: { postcss: { plugins: [scopeStyles({ scope: SCOPE, rootClasses: ROOT_CLASSES, applies: (file) => file.startsWith(reviewerUi) })] } },
+  css: { postcss: { plugins: [scopeStyles({ scope: SCOPE, applies: (file) => file.startsWith(reviewerUi) })] } },
   define: { __ATTRAVERSO_VERSION__: JSON.stringify(version) },
   server: {
     // 5176, not the 5175 this config was copied in with: the project it came from still runs its own viewer
