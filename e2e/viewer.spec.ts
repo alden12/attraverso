@@ -1672,6 +1672,12 @@ test.describe("the built-in reviews page", () => {
     const tree = (await page.locator(".reviewer-scope .tree").boundingBox())!;
     const pane = (await page.locator(".pane").boundingBox())!;
     expect(tree.x + tree.width).toBeLessThanOrEqual(pane.x + 1);
+    // The backdrop dims the app and nothing else: it starts at the app's left edge and stops at the pane, which stays
+    // undimmed and clickable while the tree is open.
+    const scope = (await page.locator(".reviewer-scope").boundingBox())!;
+    const backdrop = (await page.locator(".reviewer-scope .tree-backdrop").boundingBox())!;
+    expect(Math.abs(backdrop.x - scope.x)).toBeLessThanOrEqual(1);
+    expect(backdrop.x + backdrop.width).toBeLessThanOrEqual(pane.x + 1);
   });
 
   test("does not bring a Next list the board was hiding over its page, and a row from one opened there stays on the page", async ({ page }) => {
