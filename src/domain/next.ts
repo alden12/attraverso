@@ -50,8 +50,9 @@ async function storedRefs(tx: Tx, projectId: OwnedProjectId): Promise<string[]> 
  * on read and are never removed on write, so reopening or undeleting an item restores its place.
  *
  * **An entry in review keeps its numbered place** (`PROJ-16`, Alden 2026-12-14). It used to drop out, as work that
- * had left your hands; but it is still work to see through, and dropping it is how a pull request waiting on review gets forgotten. The board (`boardOf`), the viewer's feed (`asPlan`) and the
- * library's `getNext` all read this one filter, so they number Next alike.
+ * had left your hands; but it is still work to see through, and dropping it is how a pull request waiting on review
+ * gets forgotten. The board (`boardOf`), the viewer's feed (`asPlan`) and the library's `getNext` all read this one
+ * filter, so they number Next alike.
  */
 export async function nextRefs(db: Database, projectId: OwnedProjectId): Promise<string[]> {
   const rows = await db

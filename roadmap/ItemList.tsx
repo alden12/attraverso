@@ -1,9 +1,9 @@
 /**
  * A list of items in the item pane, as rows the Next pane's lanes use (`ItemRow`): what an item depends on, and its
- * sub-items (`VIEW-85`). Dependencies were one line of refs, `depends on: A, B, C`, which said nothing about any of them
- * without opening each in turn (Alden, 2026-12-15); sub-items showed only as the box framing them on the graph, so
- * from the pane a parent read as a standalone item (Alden, 2026-12-21, on VIEW-74). A section like the others below
- * the prose, so it folds, and says how many it holds when folded.
+ * sub-items (`VIEW-85`). Dependencies were one line of refs, `depends on: A, B, C`, which said nothing about any of
+ * them without opening each in turn (Alden, 2026-12-15); sub-items showed only as the box framing them on the graph,
+ * so from the pane a parent read as a standalone item (Alden, 2026-12-21, on VIEW-74). A section like the others
+ * below the prose, so it folds, and says how many it holds when folded.
  *
  * By status (`STATUS_ORDER`, Alden, 2026-12-21), then by ref, as every listing of items, so what is done reads apart
  * from what is left. One that can't be found has no status, and goes last.
@@ -12,7 +12,7 @@
  * from a button at its end as a Next tile folds, so clicking the row still opens the item. Folded, the button says how
  * many are done ("2/5"), and its hover says how many are at each status: enough to tell a push half done from one not
  * started without opening it. Each opened row can open its own, so a deep tree is a few clicks rather than a cap.
- * Not kept: a row opened to look is not a setting.
+ * Not kept: a row opened to look is not a setting, so the pane keys each list by its item to start them folded.
  */
 import { useState } from "react";
 import { ItemRow } from "./ItemRow";
@@ -44,7 +44,7 @@ const rank = (item: RoadmapItem | Missing) => (typeof item === "string" ? STATUS
 
 /** Done of all of them, context ones aside (known rather than to do, as a Next lane counts), and the count at each
  *  status in the order every listing uses, for the fold's hover. */
-function tally(refs: readonly string[], resolve: Rows["resolve"]) {
+export function tally(refs: readonly string[], resolve: Rows["resolve"]) {
   const statuses = refs.flatMap((ref) => {
     const item = resolve(ref);
     return typeof item === "string" ? [] : [item.status];
@@ -58,6 +58,13 @@ function tally(refs: readonly string[], resolve: Rows["resolve"]) {
     total: work.length,
     breakdown: counts.map(([status, count]) => `${count} ${STATUSES[status].label}`).join(", "),
   };
+}
+
+/** The fold button's text: open or not, then done of all. Sub-items all context have no work to count, and "0/0"
+ *  reads as empty, so they show the arrow alone. */
+export function foldText(open: boolean, counts: Pick<ReturnType<typeof tally>, "done" | "total">) {
+  const arrow = open ? "▾" : "▸";
+  return counts.total > 0 ? `${arrow} ${counts.done}/${counts.total}` : arrow;
 }
 
 /** `label` names the outer list, for a screen reader and a test; a nested one is named by the row above it. */
@@ -89,9 +96,7 @@ function Row({ itemRef, item, ...rows }: Rows & { itemRef: string; item: Roadmap
             title={`Sub-items: ${counts.breakdown}`}
             onClick={() => setOpen(!open)}
           >
-            {/* Sub-items all context have no work to count, and "0/0" reads as empty. */}
-            {open ? "▾" : "▸"}
-            {counts.total > 0 && ` ${counts.done}/${counts.total}`}
+            {foldText(open, counts)}
           </button>
         )}
       </div>

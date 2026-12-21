@@ -29,9 +29,9 @@
  *
  * **The board is the part that grows without bound, so `PROJ-8` bounded it.** Measured 2026-09-02, the open
  * listing was 7.6kB of titles over 126 items - the largest single thing here, and the only one with no
- * ceiling. Every pack leads with what was agreed next (Next); past `FULL_BOARD_LIMIT`
- * it counts the rest by status instead of listing it. A threshold and not a truncation: slicing the first 30 by (area, sort_path)
- * would be an alphabetical prefix presented as a board.
+ * ceiling. Every pack leads with what was agreed next (Next); past `FULL_BOARD_LIMIT` it counts the rest by status
+ * instead of listing it. A threshold and not a truncation: slicing the first 30 by (area, sort_path) would be an
+ * alphabetical prefix presented as a board.
  *
  * **What was worked on lately is the one exception to "named, not carried"** (`CTX-18.3`): an area that sets
  * `show_recent` (a LOG, one item per compaction) has its newest few items carried with their bodies, since "what did
@@ -104,8 +104,8 @@ export type PackBoard =
 
 /**
  * `groups` on either kind is the board a session acts on (`PROJ-16`): the Next entries in order, an entry with open
- * deps or children drawn as a group of them, each item once. It is `nextBoard`'s, as `set_next`'s reply, `get_next` and the viewer's pane are, so every one of them
- * draws Next alike; only what follows it depends on the project's size.
+ * deps or children drawn as a group of them, each item once. It is `nextBoard`'s, as `set_next`'s reply, `get_next`
+ * and the viewer's pane are, so every one of them draws Next alike; only what follows it depends on the project's size.
  */
 export interface ContextPack {
   project: { key: string; name: string; type: string; direction: string | null };

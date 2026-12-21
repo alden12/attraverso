@@ -1959,12 +1959,26 @@ export function App({
             {/* First below the prose: what has to be done before it, each with its status and title. A dependency
                 naming another project opens it on the item, as a calendar entry from another project does (a push's
                 work often lives in a nested plan, PROJ-16). */}
+            {/* Keyed by the item, so a row unfolded in one item's list is not still open in the next one's (the pane
+                is reused across items). The section's own fold comes from `sectionProps` and is kept on purpose. */}
             {selected.deps.length > 0 && (
-              <ItemList title="Depends on" refs={selected.deps} {...itemListRows} {...sectionProps("dependencies")} />
+              <ItemList
+                key={`${scope}:${selected.id}`}
+                title="Depends on"
+                refs={selected.deps}
+                {...itemListRows}
+                {...sectionProps("dependencies")}
+              />
             )}
             {/* Then what it is made of (VIEW-85), which otherwise shows only as the box framing them on the graph. */}
             {childrenOf(selected.id).length > 0 && (
-              <ItemList title="Sub-items" refs={childrenOf(selected.id)} {...itemListRows} {...sectionProps("sub-items")} />
+              <ItemList
+                key={`${scope}:${selected.id}`}
+                title="Sub-items"
+                refs={childrenOf(selected.id)}
+                {...itemListRows}
+                {...sectionProps("sub-items")}
+              />
             )}
             {/* Below the prose and above the attachments: the body is the item's settled reasoning, and its
                 measurements are evidence about it, which is the slot attachments already established. */}
