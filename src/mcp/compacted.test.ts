@@ -65,6 +65,14 @@ describe("installHook", () => {
     expect(read(path).hooks.SessionStart).toEqual([{ matcher: "compact", hooks: [{ type: "command", command: HOOK_COMMAND }] }]);
   });
 
+  it("takes the hook from before 1.0, run by npx, for its own: refused without force, replaced with", () => {
+    const path = settingsIn(scratch());
+    installHook(path, "npx -y attraverso compacted", false);
+    expect(installHook(path, HOOK_COMMAND, false)).toBe("refused");
+    expect(installHook(path, HOOK_COMMAND, true)).toBe("written");
+    expect(read(path).hooks.SessionStart).toEqual([{ matcher: "compact", hooks: [{ type: "command", command: HOOK_COMMAND }] }]);
+  });
+
   it("leaves a hook that only looks like ours, and adds its own beside it", () => {
     const path = settingsIn(scratch());
     const stranger = { matcher: "compact", hooks: [{ type: "command", command: "node server.ts compacted" }] };

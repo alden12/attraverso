@@ -11,19 +11,25 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { repoRootAbove } from "../serialise/store";
 
-/** What a project's hook runs: its own pinned install, never a download of the latest (`--no`), as the README sets it up. */
-export const HOOK_COMMAND = "npx --no attraverso compacted";
+/**
+ * What a project's hook runs: its own installed copy, by `node`, never `npx`. Where the package isn't installed and
+ * nothing can answer a prompt, which is how a hook runs, `npx` downloads the latest release rather than failing, so a
+ * pinned project would float (`DIST-18`). From `$CLAUDE_PROJECT_DIR`, the repo root Claude Code gives every hook, so it
+ * resolves wherever in the repo the session was started.
+ */
+export const HOOK_COMMAND = 'node "$CLAUDE_PROJECT_DIR/node_modules/attraverso/server.js" compacted';
 
 type Hook = { type?: string; command?: string };
 type Matcher = { matcher?: string; hooks?: Hook[] };
 type Settings = { hooks?: Record<string, Matcher[] | undefined> } & Record<string, unknown>;
 
 /**
- * Whether a hook is this one, in any install: `attraverso compacted` covers `npx` and a local bin, and the server's
- * own path covers this repo running it from source. Exact phrases rather than loose words, so a stranger's hook that
- * happens to say `compacted` is never taken for ours and removed by `--force`.
+ * Whether a hook is this one, in any install: `attraverso compacted` covers `npx` (the hook before 1.0) and a local
+ * bin, the installed server's path covers the hook now, and the source path covers this repo running it from source.
+ * Exact phrases rather than loose words, so a stranger's hook that happens to say `compacted` is never taken for ours
+ * and removed by `--force`.
  */
-const OUR_COMMANDS = ["attraverso compacted", "packages/core/src/mcp/server.ts compacted"];
+const OUR_COMMANDS = ["attraverso compacted", "attraverso/server.js\" compacted", "packages/core/src/mcp/server.ts compacted"];
 const isOurs = (hook: Hook): boolean => typeof hook.command === "string" && OUR_COMMANDS.some((ours) => hook.command!.includes(ours));
 
 /**

@@ -28,9 +28,11 @@ echo "$(npm root -g)/attraverso/server.js"   # the server to run
 Keep any keys already in the file. Then **fully quit and reopen Claude Desktop**: it keeps the server process
 alive across a conversation, so it must relaunch to pick up a config change or a new version.
 
-**Why absolute paths, rather than `npx` as in Claude Code.** Desktop is launched by launchd, which does not
-inherit your shell's `PATH`. A bare `node` or `npx` (especially one installed through nvm) is not found, and
-`npx` is itself a script that looks `node` up on the `PATH`. Naming both files directly avoids the lookup.
+**Why absolute paths, rather than relative ones as in Claude Code.** Claude Code starts a project's servers in the
+repo, so `node_modules/attraverso/server.js` resolves there; Desktop has no repo to start in. And Desktop is launched
+by launchd, which does not inherit your shell's `PATH`. A bare `node` or `npx` (especially one installed through nvm)
+is not found, and `npx` is itself a script that looks `node` up on the `PATH`. Naming both files directly avoids the
+lookup.
 Upgrading is `npm install -g attraverso` again; the paths stay the same.
 
 If the tools do not appear, the Desktop log usually says why:
