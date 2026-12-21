@@ -4,13 +4,13 @@
 
 # attraverso
 
-Context manager for AI agents: solve context decay once and for all. **Stop throwing away valuable context.**
-Automatically build a durable, structured project memory graph over [MCP](https://modelcontextprotocol.io) (Model
-Context Protocol) that grows with your projects.
+Context manager for AI agents: solve context decay once and for all. Stop throwing away valuable context.
+Automatically build a structured project memory graph over [MCP](https://modelcontextprotocol.io) that grows with
+your projects.
 
 Your project context stays version-controlled in your repo. Keep your plans, the reasoning behind them and what was
-decided, and hand the agent just the slice it needs. Visualise your project in the graph viewer: all of your
-projects' context is there when you or your agents need it.
+decided, and hand the agent just the slice it needs. Visualise all of your projects' context in a graph viewer.
+Fully searchable for whenever you or your agent needs it.
 
 ## Why
 
