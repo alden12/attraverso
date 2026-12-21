@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin, type ViteDevServer } from "vite";
 import react from "@vitejs/plugin-react";
 import { readFile, stat } from "node:fs/promises";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { asPlan, displayPath, mergeLayout, mergeReferences, parseLayout, parseReferences, readPlanFile, resolveStorePaths } from "../src/serialise/store";
@@ -10,7 +10,6 @@ import { layoutPathFor, referencesPathFor } from "../src/serialise/paths";
 import type { Database } from "../src/db/client";
 import { summariseFromFiles } from "../src/serialise/measurements";
 import { createChangeFeed } from "../src/mcp/changes";
-import { scopeStyles } from "./scopeStyles";
 
 // The viewer's Vite root is this folder, set explicitly rather than left to the invocation: `vite --config
 // roadmap/vite.config.ts` would otherwise leave the root at the repo root and never find index.html. It reads
@@ -187,14 +186,11 @@ const version = (JSON.parse(readFileSync(new URL("../package.json", import.meta.
  */
 const reviewerUi = [join(repoRoot, "reviewer"), join(repoRoot, "..", "reviewer", "src")].find((folder) => existsSync(join(folder, "embed.tsx")));
 if (reviewerUi === undefined) throw new Error("The reviewer's app was not found, at reviewer/ or ../reviewer/src.");
-const { SCOPE } = (await import(pathToFileURL(join(reviewerUi, "scope.ts")).href)) as typeof import("@reviewer-ui/scope");
 
 export default defineConfig({
   root: viewerRoot,
   plugins: [react(), servePlan()],
   resolve: { alias: { "@reviewer-ui": reviewerUi } },
-  // The reviewer's stylesheet under the element its page is drawn in, so it and the viewer's don't restyle each other.
-  css: { postcss: { plugins: [scopeStyles({ scope: SCOPE, applies: (file) => file.startsWith(reviewerUi) })] } },
   define: { __ATTRAVERSO_VERSION__: JSON.stringify(version) },
   server: {
     // 5176, not the 5175 this config was copied in with: the project it came from still runs its own viewer
