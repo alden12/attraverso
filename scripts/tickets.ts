@@ -24,10 +24,21 @@ export const STATUSES = {
   review: { icon: "◐", label: "review", colour: "#a884f3", strike: false, open: true }, // purple - built, in a PR
   "in-progress": { icon: "●", label: "in-progress", colour: "#4f9dff", strike: false, open: true }, // blue - being built now
   "to-do": { icon: "○", label: "to-do", colour: "#fbbf24", strike: false, open: true }, // yellow - ready to build
-  planning: { icon: "○", label: "planning", colour: "#e8590c", strike: false, open: true }, // deep orange - still being shaped
+  planning: { icon: "✎", label: "planning", colour: "#c653af", strike: false, open: true }, // pink, a pencil - still being drafted (orange read as a problem)
   context: { icon: "◇", label: "context", colour: "#22d3ee", strike: false, open: false }, // cyan - known, not to do
 } as const;
 export type Status = keyof typeof STATUSES;
+
+/**
+ * The order a listing sorts statuses in (Alden, 2026-12-21): what is settled first, context then done, then open work
+ * from the nearest finished (review) to the least shaped (planning). The Next pane's lanes and Now, and an item's
+ * dependencies, all sort by it, so a status sits in the same place in every list. A `Record` rather than a list, so a
+ * new status fails the type check until it has a place.
+ */
+export const STATUS_ORDER = { context: 0, done: 1, review: 2, "in-progress": 3, "to-do": 4, planning: 5 } as const satisfies Record<
+  Status,
+  number
+>;
 
 /** The vocabulary as a non-empty tuple, which is the shape `z.enum` needs. Derived from `STATUSES` rather than
  *  written out, so a new status is one edit and every boundary that validates against it follows. */

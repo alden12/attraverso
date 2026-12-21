@@ -125,11 +125,11 @@ export function ProjectMenu(props: {
             {nested.length > 0 && (
               <span className="project-menu__bulk">
                 <button type="button" disabled={keys.every((key) => shown.has(key))} onClick={() => onShow(keys, true)} title="Draw every plan nested in this one on the graph">
-                  all
+                  All
                 </button>
                 ·
                 <button type="button" disabled={!keys.some((key) => shown.has(key))} onClick={() => onShow(keys, false)} title="Draw none of the plans nested in this one">
-                  none
+                  None
                 </button>
               </span>
             )}

@@ -9,8 +9,8 @@
  *   keep the place, and read as broken). One whose plan is not loaded has nothing to open, so does nothing.
  * - **A tile with members folds**, from its own button so that clicking the tile still selects it. What is folded is
  *   kept in this browser per project, since a push folded away is folded away until it is wanted again.
- * - **A long lane lists its first few and opens out in place** (`MEMBERS_SHOWN`, the pack's cut): "and N more" lists
- *   the rest under them and "show fewer" puts them back. It selected the tile's item before, which left the rest
+ * - **A long lane lists its first few and opens out in place** (`MEMBERS_SHOWN`, the pack's cut): "And N more" lists
+ *   the rest under them and "Show fewer" puts them back. It selected the tile's item before, which left the rest
  *   reachable only through that item's links. Not kept: a long lane read once is not a setting.
  * - **Filtered out of the graph is dimmed, never dropped**, as before: the agreed order is the agreed order.
  */
@@ -148,7 +148,7 @@ export function NextPane({
             {rest > 0 && (
               <li>
                 <button className="next-tile__more" aria-expanded={whole} onClick={() => toggleWhole(t.ref)}>
-                  {whole ? "show fewer" : `and ${rest} more`}
+                  {whole ? "Show fewer" : `And ${rest} more`}
                 </button>
               </li>
             )}

@@ -73,7 +73,7 @@ export function AreaPane({
               <circle cx="8" cy="8" r="1.6" fill="currentColor" />
               <path d="M8 0.5v2.5M8 13v2.5M0.5 8h2.5M13 8h2.5" stroke="currentColor" strokeWidth="1.5" />
             </svg>
-            fit to view
+            Fit to view
           </button>
         </div>
         <button className="detail__close" onClick={onClose} aria-label="Close">

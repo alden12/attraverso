@@ -275,8 +275,9 @@ describe("resume", () => {
     const [push] = board.groups.next;
     expect(push!.members.map((m) => [m.ref, m.item?.title ?? null])).toEqual([
       ["MCP-1", "t0"],
-      ["gone:OPS-1", null],
       ["rev:ARCH-1", "a reviewer fix"],
+      // Its plan isn't loaded, so it has no status, and goes after every one that has.
+      ["gone:OPS-1", null],
     ]);
     expect(push!.progress).toEqual({ done: 1, total: 4 });
     expect(board.groups.hidden.map((h) => h.ref)).toEqual(["MCP-1"]);

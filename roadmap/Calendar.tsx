@@ -51,9 +51,9 @@ interface Props {
 }
 
 const DATE_CHOICES: { key: CalendarDates; text: string; hint: string }[] = [
-  { key: "planned", text: "planned", hint: "Place items on their start and due dates" },
-  { key: "created", text: "created", hint: "Place items on the day they were filed" },
-  { key: "updated", text: "modified", hint: "Place items on the day they last changed" },
+  { key: "planned", text: "Planned", hint: "Place items on their start and due dates" },
+  { key: "created", text: "Created", hint: "Place items on the day they were filed" },
+  { key: "updated", text: "Modified", hint: "Place items on the day they last changed" },
 ];
 
 export function Calendar({ entries, multiProject, selected, onSelect, focus = null, dates = "planned", onDates, nextList, projects }: Props) {
@@ -135,7 +135,7 @@ export function Calendar({ entries, multiProject, selected, onSelect, focus = nu
         // A day's number (and a week's column head) is a link to that day on its own.
         navLinks
         navLinkDayClick="dayGridDay"
-        buttonText={{ today: "today", month: "month", week: "week", day: "day" }}
+        buttonText={{ today: "Today", month: "Month", week: "Week", day: "Day" }}
         // A day is a day (`CAL-1`): in local time, an all-day span starting at UTC midnight can begin on the
         // previous evening's cell for anyone west of Greenwich.
         timeZone="UTC"

@@ -24,7 +24,7 @@
  * dropped, because a push in review drew its to-do members under a "Review" heading, which read wrong. Once Now held
  * only Next entries, the stale reviews that had buried it could no longer get in.
  */
-import { parentRef, splitScope, STATUSES, type RoadmapItem, type Status } from "./tickets";
+import { parentRef, splitScope, STATUS_ORDER, STATUS_VALUES, STATUSES, type RoadmapItem } from "./tickets";
 
 /** What the board needs of an item. `deps` may name another project's item as `key:REF`. */
 export type BoardItem = Pick<RoadmapItem, "id" | "status" | "title" | "deps">;
@@ -84,12 +84,14 @@ const isOpen = (item: BoardItem | null): boolean => item === null || STATUSES[it
 const ACTIVE = new Set<string>(["in-progress", "review"]);
 
 /**
- * Review first, then in progress, then the rest (Alden, 2026-12-15): what is up for review is what is waiting on
- * someone now, and leaving it under work still being built is how a pull request sits unread. Orders Now's tiles and
- * every lane's members.
+ * By `STATUS_ORDER`, as every listing: review first (Alden, 2026-12-15), since what is up for review is waiting on
+ * someone now and leaving it under work still being built is how a pull request sits unread, then in progress, to-do
+ * and planning. Ties fall to the place on Next, then the ref. Orders Now's tiles and every lane's members, which are
+ * all open, so done and context never meet it here.
+ *
+ * An item that can't be found (its plan isn't loaded) goes after every status, having none.
  */
-const STATUS_RANK: Readonly<Partial<Record<Status, number>>> = { review: 0, "in-progress": 1 };
-const statusRank = (item: BoardItem | null): number => (item === null ? 2 : (STATUS_RANK[item.status] ?? 2));
+const statusRank = (item: BoardItem | null): number => (item === null ? STATUS_VALUES.length : STATUS_ORDER[item.status]);
 
 /** Refs in reading order: this project's before another's, then by area, then numerically part by part, so
  *  `MCP-9` comes before `MCP-10`. */

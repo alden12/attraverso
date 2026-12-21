@@ -54,7 +54,8 @@ export function ItemRow({ itemRef, item, colour, hidden = false, onPick, classNa
       <span className="item-row__status" style={{ color: status?.colour }} title={status?.label ?? text}>
         {status?.icon ?? "?"}
       </span>
-      <span className="next__id" style={{ color: colour }}>
+      {/* Struck through when done, as on the cards, so a finished dependency reads as finished at a glance. */}
+      <span className="next__id" style={{ color: colour }} data-strike={status?.strike ?? false}>
         {scope !== null && <span className="item-row__key">{scope.project}:</span>}
         {scope?.ref ?? itemRef}
       </span>

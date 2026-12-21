@@ -146,16 +146,27 @@ describe("nextBoard", () => {
     });
   });
 
-  it("orders a lane in review, then in progress, then by place on Next, then by ref", () => {
+  it("orders a lane by status in workflow order, then by place on Next, then by ref", () => {
     const items = [
-      item("PUSH-1", "to-do", ["MCP-10", "MCP-9", "MCP-2", "MCP-5", "MCP-7"]),
+      item("PUSH-1", "to-do", ["MCP-10", "MCP-9", "MCP-2", "MCP-5", "MCP-7", "MCP-1", "MCP-3"]),
       item("MCP-10"),
       item("MCP-9"),
       item("MCP-2", "review"),
       item("MCP-5", "in-progress"),
       item("MCP-7"),
+      item("MCP-1", "planning"),
+      item("MCP-3", "planning"),
     ];
-    expect(shape(nextBoard({ next: ["PUSH-1", "MCP-10"], items })).next[0]![1]).toEqual(["MCP-2", "MCP-5", "MCP-10", "MCP-7", "MCP-9"]);
+    // Planning after every to-do, MCP-1 first by ref included, and within it MCP-3 first for its place on Next.
+    expect(shape(nextBoard({ next: ["PUSH-1", "MCP-10", "MCP-3"], items })).next[0]![1]).toEqual([
+      "MCP-2",
+      "MCP-5",
+      "MCP-10",
+      "MCP-7",
+      "MCP-9",
+      "MCP-3",
+      "MCP-1",
+    ]);
   });
 
   it("resolves another project's members in its plan, and draws an unloaded one as open", () => {

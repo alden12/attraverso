@@ -4,12 +4,13 @@
  * without opening each in turn (Alden, 2026-12-15). A section like the others below the prose, so it folds, and
  * says how many it holds when folded.
  *
- * In the order the item lists them, which is the order they were written in: a ranking here would be a second
- * opinion on an order nobody asked for.
+ * By status (`STATUS_ORDER`, Alden, 2026-12-21), then by ref, as every listing of items, so what is done reads apart
+ * from what is left. One that can't be found has no status, and goes last.
  */
 import { ItemRow } from "./ItemRow";
 import { Section } from "./Section";
-import type { RoadmapItem } from "../scripts/tickets";
+import { compareRefs } from "../scripts/nextBoard";
+import { STATUS_ORDER, STATUS_VALUES, type RoadmapItem } from "../scripts/tickets";
 import type { Missing } from "./ItemRow";
 
 interface Props {
@@ -26,12 +27,15 @@ interface Props {
 }
 
 export function Dependencies({ deps, resolve, colourOf, hidden, pick, open, onToggle }: Props) {
+  const rows = deps.map((dep) => ({ dep, item: resolve(dep) }));
+  const rank = (item: RoadmapItem | Missing) => (typeof item === "string" ? STATUS_VALUES.length : STATUS_ORDER[item.status]);
+  rows.sort((a, b) => rank(a.item) - rank(b.item) || compareRefs(a.dep, b.dep));
   return (
     <Section title="Depends on" count={deps.length} open={open} onToggle={onToggle}>
       <ul className="dependencies">
-        {deps.map((dep) => (
+        {rows.map(({ dep, item }) => (
           <li key={dep}>
-            <ItemRow itemRef={dep} item={resolve(dep)} colour={colourOf(dep)} hidden={hidden.has(dep)} onPick={pick(dep)} />
+            <ItemRow itemRef={dep} item={item} colour={colourOf(dep)} hidden={hidden.has(dep)} onPick={pick(dep)} />
           </li>
         ))}
       </ul>

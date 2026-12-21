@@ -272,6 +272,8 @@ test.describe("the served store", () => {
     const row = page.locator(".dependencies .item-row").filter({ has: page.locator(".next__id", { hasText: /^DATA-1$/ }) });
     await expect(row.locator(".next__title")).toHaveText(dependency.title);
     await expect(row.locator(".item-row__status")).toHaveAttribute("title", dependency.status);
+    // A done one's ref is struck through, as on its card.
+    await expect(row.locator(".next__id")).toHaveAttribute("data-strike", String(dependency.status === "done"));
 
     // A section like the others: folded to its heading and count, and open again.
     const head = page.getByRole("button", { name: /^Depends on/ });
@@ -735,16 +737,16 @@ test.describe("several projects in one store", () => {
     const big = tileOf("PUSH-2");
     await expect(big.locator(".next-tile__member")).toHaveCount(6);
     const more = big.locator(".next-tile__more");
-    await expect(more).toHaveText("and 1 more");
+    await expect(more).toHaveText("And 1 more");
     await more.click();
     await expect(big.locator(".next-tile__member")).toHaveCount(7);
-    await expect(more).toHaveText("show fewer");
+    await expect(more).toHaveText("Show fewer");
     await expect(more).toHaveAttribute("aria-expanded", "true");
     // Still the pane: listing the rest selects nothing.
     await expect(page.locator('aside.detail[aria-label="Next"]')).toBeVisible();
     await more.click();
     await expect(big.locator(".next-tile__member")).toHaveCount(6);
-    await expect(more).toHaveText("and 1 more");
+    await expect(more).toHaveText("And 1 more");
     // A lane holding only work drawn above says where, and its fold shows no count of open members, which would be 0.
     const above = tileOf("PUSH-3");
     await expect(above.locator(".next-tile__member")).toHaveCount(0);

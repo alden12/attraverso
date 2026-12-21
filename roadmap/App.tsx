@@ -66,6 +66,10 @@ const EMPTY: never[] = [];
 const NO_ITEMS: RoadmapItem[] = [];
 const NO_REFS: string[] = [];
 
+
+/** A label in sentence case: buttons say "Expand all", where a value they are built from is lower case. */
+const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 type View = "graph" | "calendar" | "board";
 const VIEWS: View[] = ["graph", "calendar", "board"];
 
@@ -1180,14 +1184,14 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               {!(view === "calendar" && allProjects) && (
                 <div className="settings__row">
                   <button className="chip" disabled={hiddenAreas.size === 0} onClick={() => setHiddenAreas(new Set())}>
-                    show all
+                    Show all
                   </button>
                   <button
                     className="chip"
                     disabled={areas.every((area) => hiddenAreas.has(area))}
                     onClick={() => setHiddenAreas(new Set(areas))}
                   >
-                    hide all
+                    Hide all
                   </button>
                 </div>
               )}
@@ -1218,7 +1222,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                   onClick={() => setShowMentions((on) => !on)}
                   title="Draw a dotted line where an item's text names another. A selected item's show either way."
                 >
-                  mentions
+                  Mentions
                 </button>
               </div>
               <div className="settings__row">
@@ -1229,7 +1233,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                   onClick={() => setSpan(allProjects ? "project" : "all")}
                   title="Show every project's dated items on one calendar, coloured by project"
                 >
-                  all projects
+                  All projects
                 </button>
               )}
               </div>
@@ -1243,7 +1247,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                   onClick={() => setCollapsedAreas(new Set())}
                   title="Open every area. Click a folded area to open just that one"
                 >
-                  expand all
+                  Expand all
                 </button>
               )}
               {view === "graph" && (
@@ -1256,7 +1260,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                   }}
                   title="Fold every area into a summary. Double-click an open area's frame to fold just that one"
                 >
-                  collapse all
+                  Collapse all
                 </button>
               )}
               {view === "graph" && (
@@ -1267,7 +1271,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                   onClick={() => setAutoLayout(autoLayout === "on" ? "off" : "on")}
                   title="Lay the map out afresh, as the reset button does, whenever a status or an area is shown or hidden, or an area folded or opened"
                 >
-                  auto layout
+                  Auto layout
                 </button>
               )}
               </div>
@@ -1280,7 +1284,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               <div className="segmented" role="group" aria-label="Colour by">
                 {COLOUR_MODES.map((mode) => (
                   <button key={mode} className="segmented__btn" data-on={colourMode === mode} onClick={() => setColourMode(mode)}>
-                    {mode}
+                    {sentence(mode)}
                   </button>
                 ))}
               </div>
@@ -1290,7 +1294,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 <div className="segmented" role="group" aria-label="Group board by">
                   {(["area", "created", "updated"] as const).map((group) => (
                     <button key={group} className="segmented__btn" data-on={boardGroup === group} onClick={() => setBoardGroup(group)}>
-                      {group === "updated" ? "modified" : group}
+                      {group === "updated" ? "Modified" : sentence(group)}
                     </button>
                   ))}
                 </div>
@@ -1319,7 +1323,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
             <span className="toolbtn__main">
               <SearchIcon />
             </span>
-            <span className="toolbtn__sub">search</span>
+            <span className="toolbtn__sub">Search</span>
           </button>
   );
   // Writing the hash is the navigation: `hashchange` re-runs the selection in `main.tsx`.
@@ -1430,7 +1434,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 onClick={() => setView(candidate)}
               >
                 <span className="toolbtn__main">{VIEW_ICONS[candidate]()}</span>
-                <span className="toolbtn__sub">{candidate}</span>
+                <span className="toolbtn__sub">{sentence(candidate)}</span>
               </button>
             ))}
             {/* An optional package's page as a tab beside the views (VIEW-74.1): it fills the main area in their place,
@@ -1446,7 +1450,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 onClick={() => showPage(tab.path)}
               >
                 <span className="toolbtn__main">{HostTabIcon()}</span>
-                <span className="toolbtn__sub">{tab.label}</span>
+                <span className="toolbtn__sub">{sentence(tab.label)}</span>
               </button>
             ))}
           </div>
@@ -1467,7 +1471,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
               <span className="toolbtn__main">
                 <GearIcon />
               </span>
-              <span className="toolbtn__sub">settings</span>
+              <span className="toolbtn__sub">Settings</span>
             </button>
           )}
           {/* The sidebar's foot on a wide screen (VIEW-73): the agreed order, which opens in the
@@ -1488,7 +1492,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 <span className="toolbtn__main">
                   <NextIcon />
                 </span>
-                <span className="toolbtn__sub">next</span>
+                <span className="toolbtn__sub">Next</span>
               </button>
               )}
               <button
@@ -1501,7 +1505,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 <span className="toolbtn__main">
                   <GearIcon />
                 </span>
-                <span className="toolbtn__sub">settings</span>
+                <span className="toolbtn__sub">Settings</span>
               </button>
             </div>
           )}
@@ -1561,10 +1565,10 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                     {/* Every item has the other two, so they are a way to see the plan here meanwhile. */}
                     <div className="graph__notice-actions">
                       <button className="chip" onClick={() => setCalendarDates("created")}>
-                        show when items were filed
+                        Show when items were filed
                       </button>
                       <button className="chip" onClick={() => setCalendarDates("updated")}>
-                        show when they last changed
+                        Show when they last changed
                       </button>
                     </div>
                   </>
@@ -1589,7 +1593,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                         setHiddenAreas(new Set());
                       }}
                     >
-                      show everything
+                      Show everything
                     </button>
                   </div>
                 </>

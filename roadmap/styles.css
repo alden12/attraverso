@@ -1022,6 +1022,9 @@ a.toolbtn {
 .item-row[data-hidden="true"] {
   opacity: 0.4;
 }
+.item-row .next__id[data-strike="true"] {
+  text-decoration: line-through;
+}
 .item-row__status {
   font-size: 11px;
 }
