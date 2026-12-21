@@ -106,11 +106,6 @@ replaces it.
 holding the plan, and look over and commit what it changes (it renames `*.apm.yaml` to `attraverso.yaml` and
 `.apm/` to `.attraverso/`).
 
-### Yarn Plug'n'Play
-
-With no `node_modules` folder, run the commands as `yarn attraverso ...`, and give the server the command `yarn` and
-the args `["attraverso"]`.
-
 ### Several repos from one folder
 
 To manage all your projects from one place, keep a plan in the folder that holds your repos, and give each repo its
@@ -137,6 +132,11 @@ settings:
     depth: 4
     ignore: [archive]
 ```
+
+### Yarn Plug'n'Play
+
+With no `node_modules` folder, run the commands as `yarn attraverso ...`, and give the server the command `yarn` and
+the args `["attraverso"]`.
 
 ### Claude Desktop
 
