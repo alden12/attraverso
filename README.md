@@ -111,6 +111,33 @@ holding the plan, and look over and commit what it changes (it renames `*.apm.ya
 With no `node_modules` folder, run the commands as `yarn attraverso ...`, and give the server the command `yarn` and
 the args `["attraverso"]`.
 
+### Several repos from one folder
+
+To manage all your projects from one place, keep a plan in the folder that holds your repos, and give each repo its
+own plan too. From that folder the agent sees every repo's plan; from inside a repo it sees just that one.
+
+```bash
+cd ~/code                                  # the folder holding your repos
+git init
+printf '/*/\n!/.attraverso/\n!/.claude/\n' > .gitignore   # the repos are committed in their own right
+npm init -y && npm install --save-dev attraverso
+claude mcp add --scope project attraverso -- node node_modules/attraverso/server.js
+npx attraverso install-hooks
+```
+
+Then set each repo up as in the quick start. Started in `~/code`, the server keeps its own plan there and loads every
+`attraverso.yaml` below it, including repos the outer one ignores, up to three folders down. Each repo's plan stays in
+that repo, and what the agent changes there from `~/code` is written to the repo's own file, to commit with it.
+
+To search deeper or skip a folder, add `settings` to the outer plan:
+
+```yaml
+settings:
+  nested:
+    depth: 4
+    ignore: [archive]
+```
+
 ### Claude Desktop
 
 Claude Desktop needs absolute paths, since it starts servers without your shell's `PATH`. See
