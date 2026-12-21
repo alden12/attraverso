@@ -1656,6 +1656,24 @@ test.describe("the built-in reviews page", () => {
     await expect(page.getByRole("tab", { name: "graph" })).toHaveAttribute("aria-selected", "false");
   });
 
+  test("goes narrow when a pane leaves it too little width, whatever the window's, and its tree opens beside the pane", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await withNext(page);
+    await page.goto("/#apm/reviews/example-7");
+    await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+    const treeButton = page.locator(".reviewer-scope .tree-button");
+    await expect(treeButton).toBeHidden();
+
+    await page.getByTitle("The order agreed with set_next").click();
+    await expectDockedBeside(page);
+    // The app's own width is under its narrow breakpoint now, though the window's is not.
+    await expect(treeButton).toBeVisible();
+    await treeButton.click();
+    const tree = (await page.locator(".reviewer-scope .tree").boundingBox())!;
+    const pane = (await page.locator(".pane").boundingBox())!;
+    expect(tree.x + tree.width).toBeLessThanOrEqual(pane.x + 1);
+  });
+
   test("does not bring a Next list the board was hiding over its page, and a row from one opened there stays on the page", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await withNext(page);
