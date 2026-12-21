@@ -79,13 +79,6 @@ Ask the agent to open it (`open_viewer`), or run `npx attraverso viewer --open` 
 on `127.0.0.1`, can edit it, and is safe to run beside the agent's server. `--project <key>` picks the project it
 opens on.
 
-### After a compaction
-
-The hook from the quick start leaves a LOG item for each compaction, linking to what it filed. Ask the agent to set
-the LOG area up so those stay short and the newest few come back with the project's context:
-
-> Set the LOG area's name to "Log", its max_body to 500 and its show_recent to 3.
-
 ### Where a claim came from
 
 When something in the plan rests on more than the agent's own reasoning, it can say so with a pointer after the
@@ -143,20 +136,7 @@ add `optimizeDeps: { exclude: ["@electric-sql/pglite"] }` to the config so the d
 
 ## Developing
 
-```sh
-yarn install
-yarn verify          # typecheck, viewer build, unit tests
-yarn verify:all      # plus the end-to-end suite (once: npx playwright install chromium)
-yarn viewer          # the graph on http://localhost:5176
-yarn build:standalone && yarn test:package   # the packed package, used from Node, NodeNext types and a browser
-```
-
-`yarn test:pg` runs the same suite against a server Postgres (`yarn pg:up` starts one in Docker).
-
-To try a change against a real plan, run the server from source over any store: `yarn mcp:dev --store
-<path>`, or point a `.mcp.json` at `node_modules/.bin/vite-node src/mcp/server.ts`.
-
-Releasing is `yarn release` (`--dry-run` to rehearse), from an up-to-date checkout of this repo.
+See [docs/developing.md](docs/developing.md).
 
 ## How this repo is maintained
 

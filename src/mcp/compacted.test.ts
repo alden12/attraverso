@@ -19,6 +19,11 @@ afterEach(() => {
 });
 
 describe("the checklist", () => {
+  it("sets the LOG area up only where there isn't one, leaving an existing one's settings alone", () => {
+    expect(CHECKLIST).toContain('has no LOG area yet, set it up first with set_area: key "LOG", name "Log", max_body 500 and show_recent 3');
+    expect(CHECKLIST).toContain("an existing LOG area's settings are the owner's, so leave them");
+  });
+
   it("asks for one LOG item for the compaction, with its refs in a comment", () => {
     expect(CHECKLIST).toContain('create_item in area "LOG"');
     expect(CHECKLIST).toContain('a title starting "Compaction: "');

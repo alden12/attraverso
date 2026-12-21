@@ -18,10 +18,11 @@
  * happened in that stretch, titled "Compaction: ..." so it reads as a log entry and not as context. A body saying where
  * things stand was wrong within the hour (a PR "waiting on review" got reviewed, an approach "in progress" got dropped),
  * while what was done and decided then stays true; what is open or next already has places kept current, statuses and
- * the Next list. Its body is capped by the area (set with
- * `set_area`, the project owner's call, not the checklist's); its refs go in a comment, because they link the same way
- * (an item's mentions are read from its comments too) and are as many as the compaction touched, where refs in a
- * capped body would be limited by the cap. An area with `show_recent` set has get_project show the newest few, which
+ * the Next list. Its body is capped by the area, and the checklist sets that up only where there is no LOG area yet
+ * (`DIST-18`, so the README needs no setup step): a name, a 500-character cap and the newest three shown, after which
+ * the settings are the project owner's to change, and never overwritten. Its refs go in a comment, because they link
+ * the same way (an item's mentions are read from its comments too) and are as many as the compaction touched, where
+ * refs in a capped body would be limited by the cap. An area with `show_recent` set has get_project show the newest few, which
  * is how the next conversation reads what was worked on lately.
  */
 
@@ -31,7 +32,7 @@ export const CHECKLIST = `attraverso: this conversation was just compacted. File
 1. Update what exists. On each item the summary touched, add what it's missing: progress or a dead end (and why) as a comment, a status that moved with set_status, a change to what the item says with edit_item. search_plan before deciding something isn't there.
 2. Create what's missing: an item for work not yet captured, or a \`context\` item for how something works or how to do it. Only when it stands on its own; a fact about one item is a comment on that item.
 3. Keep where things came from. When something you file came from a source, attach it with \`sources\`: the person's decision or request in their own words (\`user\`), the command that showed it (\`test\`), the URL (\`search\`), the doc (\`docs\`), the pinned lines (\`code\`). A link or PR number only the summary has goes beside the claim it backs, in the body or comment you're writing.
-4. Record this compaction: create_item in area "LOG" of the project this compaction mostly worked on, status "done", a title starting "Compaction: " and then a few words on what it covered, and a body in the past tense on what happened in it, within the area's limit: what was done, decided, tried and dropped (and why). Never how things stand now, which goes stale within the hour; what is open or next lives in statuses, the Next list and comments, which are kept current. Then add_comment on it listing the refs of every item this compaction filed into or relied on (\`key:REF\` for another project's): those are its links. Nothing else goes in it; the rest is on the items.
+4. Record this compaction. If list_areas shows the project has no LOG area yet, set it up first with set_area: key "LOG", name "Log", max_body 500 and show_recent 3; an existing LOG area's settings are the owner's, so leave them. Then create_item in area "LOG" of the project this compaction mostly worked on, status "done", a title starting "Compaction: " and then a few words on what it covered, and a body in the past tense on what happened in it, within the area's limit: what was done, decided, tried and dropped (and why). Never how things stand now, which goes stale within the hour; what is open or next lives in statuses, the Next list and comments, which are kept current. Then add_comment on it listing the refs of every item this compaction filed into or relied on (\`key:REF\` for another project's): those are its links. Nothing else goes in it; the rest is on the items.
 `;
 
 /** The hook's entry point. Claude Code passes the session as JSON on stdin, which the checklist has no use for. */
