@@ -41,6 +41,14 @@ export interface BoardMember {
   position: number | null;
 }
 
+/** How far along some items are: done, in review, and all of them (context ones aside). One shape for a tile's bar
+ *  and the item pane's rings, which `progressTitle` words alike. */
+export interface Progress {
+  done: number;
+  review: number;
+  total: number;
+}
+
 export interface BoardTile {
   ref: string;
   item: BoardItem;
@@ -52,7 +60,7 @@ export interface BoardTile {
   elsewhere: (Place & { ref: string })[];
   /** Its members done and in review, of all of them (context ones aside), each counted once however many children it
    *  has. Null when none is open, so a plain row has no progress to draw. */
-  progress: { done: number; review: number; total: number } | null;
+  progress: Progress | null;
 }
 
 export interface NextBoard {

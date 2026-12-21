@@ -806,6 +806,7 @@ button.item-list__fold:hover {
 }
 .progress-ring circle {
   fill: none;
+  /* STROKE in ItemList.tsx, which sizes the ring's box to leave room for it. */
   stroke-width: 2;
 }
 .progress-ring__track {

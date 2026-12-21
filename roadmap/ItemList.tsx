@@ -18,7 +18,7 @@
 import { useState, type ReactNode } from "react";
 import { ItemRow } from "./ItemRow";
 import { Section } from "./Section";
-import { compareRefs } from "../scripts/nextBoard";
+import { compareRefs, type Progress } from "../scripts/nextBoard";
 import { STATUS_ORDER, STATUS_VALUES, STATUSES, type RoadmapItem } from "../scripts/tickets";
 import type { Missing } from "./ItemRow";
 
@@ -40,13 +40,6 @@ interface Props extends Rows {
   refs: readonly string[];
   open: boolean;
   onToggle: () => void;
-}
-
-/** How far along some items are: done, in review, and all of them. */
-export interface Progress {
-  done: number;
-  review: number;
-  total: number;
 }
 
 const rank = (item: RoadmapItem | Missing) => (typeof item === "string" ? STATUS_VALUES.length : STATUS_ORDER[item.status]);
@@ -71,6 +64,12 @@ export const progressTitle = ({ done, review, total }: Progress): string =>
   review === 0 ? `${done} of ${total} done` : `${done} of ${total} done, ${review} of ${total} in review`;
 
 const RADIUS = 5;
+/** The stroke's width, which `.progress-ring circle` in the stylesheet sets and must match: the box leaves a stroke's
+ *  width outside the radius on every side (half for the stroke's outer half, half a margin), so a wider stroke set
+ *  there alone would be clipped. */
+const STROKE = 2;
+const SIZE = 2 * (RADIUS + STROKE);
+const CENTRE = SIZE / 2;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 /** A small ring: done in done's colour from the top, then review in review's, the rest the track. The colours are
@@ -79,12 +78,12 @@ export function ProgressRing({ progress }: { progress: Progress }) {
   const arc = (count: number) => (CIRCUMFERENCE * count) / progress.total;
   const segment = (count: number, before: number, colour: string) =>
     count > 0 && (
-      <circle r={RADIUS} cx="7" cy="7" stroke={colour} strokeDasharray={`${arc(count)} ${CIRCUMFERENCE}`} strokeDashoffset={-arc(before)} />
+      <circle r={RADIUS} cx={CENTRE} cy={CENTRE} stroke={colour} strokeDasharray={`${arc(count)} ${CIRCUMFERENCE}`} strokeDashoffset={-arc(before)} />
     );
   return (
     <span className="progress-ring" title={progressTitle(progress)}>
-      <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
-        <circle r={RADIUS} cx="7" cy="7" className="progress-ring__track" />
+      <svg viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} aria-hidden="true">
+        <circle r={RADIUS} cx={CENTRE} cy={CENTRE} className="progress-ring__track" />
         {segment(progress.done, 0, STATUSES.done.colour)}
         {segment(progress.review, progress.done, STATUSES.review.colour)}
       </svg>

@@ -100,7 +100,8 @@ export function NextPane({
         <div className="next-tile__head">
           <button className="next-tile__main" onClick={() => onPick(t.ref)} title={t.item.title}>
             <span className="next__pos">{t.position}</span>
-            <span className="next-tile__status" style={{ color: status.colour }} title={status.label}>
+            {/* Named rather than hovered, as `ItemRow`'s is, so the button's title shows over the whole head. */}
+            <span className="next-tile__status" style={{ color: status.colour }} aria-label={status.label}>
               {status.icon}
             </span>
             <span className="next__id" style={{ color: colourOf(t.ref) }}>

@@ -1018,8 +1018,6 @@ export function App({
     if (key === project?.key) setSelectedId(ref);
     else window.location.hash = `${encodeURIComponent(key)}/${encodeURIComponent(ref)}`;
   };
-  /** What the item pane's lists of items share: a ref naming another project (`key:REF`) opens that project on the
-   *  item when this viewer has it loaded; one that isn't loaded has nowhere to go, so its row says so. */
   /** Open an item of this project from the Next pane, which its pane then offers the way back to. */
   const pickFromNext = (ref: string) => {
     const item = items.find((candidate) => candidate.id === ref);
@@ -1027,6 +1025,8 @@ export function App({
     goToItem(item);
     setCameFrom("next");
   };
+  /** What the item pane's lists of items share: a ref naming another project (`key:REF`) opens that project on the
+   *  item when this viewer has it loaded; one that isn't loaded has nowhere to go, so its row says so. */
   const itemListRows = {
     resolve: resolveRef,
     childrenOf,
