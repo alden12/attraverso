@@ -4,12 +4,12 @@
  * review, and the reading log the page posts. Served under `/reviews/api/...`, where the page asks (`apiBase`).
  *
  * The routes are the reviewer's own (`host/host.ts` in its package), compiled in from its source as its app is
- * (`scripts/reviewerSource.ts`), so the two never answer one path differently. What is added here is the prefix and
- * `api/host`, which only a viewer answers: the plan the PR list links back to. The page itself is drawn by the
- * viewer, so nothing else under the prefix is answered.
+ * (`scripts/reviewerSource.ts`), so the two never answer one path differently, and mounted by its `mountedAt`, which
+ * strips the prefix and adds `api/host` (the plan the PR list links back to) as the reviewer's own export does. The
+ * page itself is drawn by the viewer, so nothing else under the prefix is answered.
  */
 import { dirname, join } from "node:path";
-import { reviewerHost, reviewsFolderOf } from "@reviewer-host/host.ts";
+import { mountedAt, reviewerHost, reviewsFolderOf } from "@reviewer-host/host.ts";
 import type { ViewerExtension } from "./extensions";
 
 export const REVIEWS_PREFIX = "/reviews";
@@ -20,19 +20,5 @@ export function reviewsExtension({ plans }: { plans: string[] }): ViewerExtensio
   // Named, never made: the viewer starting is no reason to put a folder in someone's repo, and this only reads.
   const host = reviewerHost({ local: reviewsFolderOf(plan), clone: dirname(plan) });
 
-  const handle = async (request: Request): Promise<Response | undefined> => {
-    const url = new URL(request.url);
-    if (!url.pathname.startsWith(`${REVIEWS_PREFIX}/`)) return undefined;
-    const inner = new URL(url.pathname.slice(REVIEWS_PREFIX.length) + url.search, url);
-    if (inner.pathname === "/api/host") return Response.json({ plan: "/" });
-    const hasBody = request.method !== "GET" && request.method !== "HEAD";
-    const stripped = new Request(inner, {
-      method: request.method,
-      headers: request.headers,
-      ...(hasBody ? { body: request.body, duplex: "half" } : {}),
-    } as RequestInit);
-    return host(stripped);
-  };
-
-  return { prefix: REVIEWS_PREFIX, label: "reviews", handle };
+  return { prefix: REVIEWS_PREFIX, label: "reviews", handle: mountedAt(REVIEWS_PREFIX, host) };
 }

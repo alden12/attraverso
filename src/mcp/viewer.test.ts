@@ -3,7 +3,7 @@
  * a blank page, and a graph showing work that no longer exists. Neither is visible from a passing build.
  */
 import { describe, expect, it, beforeAll, afterAll } from "vitest";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, mkdir, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
@@ -657,5 +657,59 @@ describe("what is served beside the plan under its own path (DIST-2.2)", () => {
   it("is a 404 for what it leaves unanswered, never passed on to core's routes", async () => {
     expect((await send("/echo/skip")).status).toBe(404);
     expect((await send("/echo/skip", { method: "POST", headers: { origin, "x-apm-token": token }, body: "x" })).status).toBe(404);
+  });
+});
+
+describe("the reviews served by default, beside the primary plan (VIEW-74.2.3)", () => {
+  let origin: string;
+  let token: string;
+  let close: () => Promise<void>;
+  let stop: () => Promise<void>;
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), "apm-viewer-reviews-"));
+    const plan = join(dir, "attraverso.yaml");
+    await writeFile(plan, "projects: []\n");
+    await mkdir(join(dir, ".attraverso", "reviews", "example-7"), { recursive: true });
+    await writeFile(join(dir, ".attraverso", "reviews", "example-7", "review.json"), JSON.stringify({ pr: { number: 7 } }));
+    const fresh = await freshDb();
+    close = fresh.close;
+    await createProject(fresh.db, { key: "apm", name: "AI PM", type: "software", ownerId: fresh.ownerId }, ACTOR);
+    // No `extensions` option, so what is served is the default, made from the store's own plan paths.
+    const host = createViewerHost(
+      fresh.db,
+      fileSources(plan),
+      { persist: async () => {}, refresh: async () => false, appendMeasurements: async () => {}, paths: () => [plan, "/elsewhere/attraverso.yaml"] },
+      { ownerId: fresh.ownerId },
+    );
+    const opened = new URL(await host.open("apm"));
+    origin = opened.origin;
+    token = opened.searchParams.get("t") ?? "";
+    stop = host.close;
+  });
+
+  afterAll(async () => {
+    await stop();
+    await close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("lists the Reviews tab and serves the primary plan's reviews through the host", async () => {
+    expect(await (await fetch(`${origin}/api/extensions`)).json()).toEqual([{ path: "/reviews/", label: "reviews" }]);
+    expect(await (await fetch(`${origin}/reviews/api/reviews`)).json()).toEqual({
+      "../reviews.local/example-7/review.json": { pr: { number: 7 } },
+    });
+  });
+
+  it("logs reading only with the write token, from this origin", async () => {
+    const event = { at: "2026-12-21T10:00:00.000Z", action: "open", path: "a.ts", hunkIndex: 0, kind: "imports" };
+    const post = (headers: Record<string, string>) =>
+      fetch(`${origin}/reviews/api/reading/example-7`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(event) });
+    expect((await post({})).status).toBe(403);
+    expect((await post({ "x-apm-token": token, origin: "http://evil.example" })).status).toBe(403);
+    expect((await post({ "x-apm-token": token })).status).toBe(204);
+    const log = await readFile(join(dir, ".attraverso", "reviews", "example-7", "reading.jsonl"), "utf8");
+    expect(JSON.parse(log)).toEqual(event);
   });
 });
