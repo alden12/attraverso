@@ -33,14 +33,14 @@ in-memory Postgres ([PGlite](https://pglite.dev)) to query.
 Needs Node 22 or newer. In your repo, with [Claude Code](https://claude.com/claude-code):
 
 ```bash
-npm install --save-dev attraverso
+npm install --save-dev attraverso@alpha
 claude mcp add --scope project attraverso -- node node_modules/attraverso/server.js
 npx attraverso install-hooks
 ```
 
 That installs Attraverso (its version pinned in your lockfile), adds its server to the repo's `.mcp.json`, and adds a
 hook that files what the agent learned into the plan each time its context compacts. With yarn, the first line is
-`yarn add --dev attraverso`.
+`yarn add --dev attraverso@alpha`.
 
 Restart Claude Code, approve the Attraverso server when it asks, and tell the agent something like:
 
@@ -101,7 +101,7 @@ the viewer they show as **[1]**, or **[2?]** when one deserves a second look. It
 ### Upgrading
 
 ```bash
-npm install --save-dev attraverso@latest
+npm install --save-dev attraverso@alpha
 ```
 
 Commit the lockfile, and restart Claude Code, which keeps the server running. The server and hook run the installed
@@ -122,7 +122,7 @@ own plan too. From that folder the agent sees every repo's plan; from inside a r
 cd ~/code                                  # the folder holding your repos
 git init
 printf '/*/\n!/.attraverso/\n!/.claude/\n' > .gitignore   # the repos are committed in their own right
-npm init -y && npm install --save-dev attraverso
+npm init -y && npm install --save-dev attraverso@alpha
 claude mcp add --scope project attraverso -- node node_modules/attraverso/server.js
 npx attraverso install-hooks
 ```
