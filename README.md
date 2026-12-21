@@ -2,15 +2,15 @@
   <img src="roadmap/favicon.svg" alt="The attraverso logo: a robot crossing a hanging rope bridge" width="120">
 </p>
 
-# attraverso
+# Attraverso
 
 Context manager for AI agents: solve context decay once and for all. Stop throwing away valuable context.
-Automatically build a structured project memory graph over [MCP](https://modelcontextprotocol.io) that grows with
-your projects.
 
-Your project context stays version-controlled in your repo. Keep your plans, the reasoning behind them and what was
-decided, and hand the agent just the slice it needs. Visualise all of your projects' context in a graph viewer.
-Fully searchable for whenever you or your agent needs it.
+Automatically build a structured project memory graph over [MCP](https://modelcontextprotocol.io) that grows with
+your projects. Your project context stays version-controlled in your repo. Keep your plans, the reasoning behind
+them and what was decided, and hand the agent just the slice it needs.
+
+Visualise all of your projects' context in a graph viewer. Fully searchable for whenever you or your agent needs it.
 
 ## Why
 
@@ -48,7 +48,7 @@ npx attraverso install-hooks
 With yarn, `yarn add --dev attraverso` in place of the `npm install`. The three lines:
 
 - **Install it as a dev dependency**, which pins its version in your `package.json` and lockfile, so everyone on
-  the repo runs the same attraverso and it only changes when you upgrade it (see [Upgrading](#upgrading)).
+  the repo runs the same Attraverso and it only changes when you upgrade it (see [Upgrading](#upgrading)).
 - **Add its server to the repo's `.mcp.json`**, run by `node` from the installed package. That keeps the pin: it can
   only run the repo's own copy, and if that isn't installed (a fresh clone before `npm install`) it fails rather than
   fetching anything. `npx attraverso` would run the same copy, but where it isn't installed and nothing can ask you
@@ -62,9 +62,9 @@ anything when there isn't one. With Yarn's Plug'n'Play (no `node_modules` folder
 and `yarn` with the args `["attraverso"]` in place of `node` for the server.
 
 Claude Code loads its servers when a session starts, so start a new one (or restart one already open) and approve
-the attraverso server when it asks. Then tell the agent something like:
+the Attraverso server when it asks. Then tell the agent something like:
 
-> Create an attraverso project for this repo, and add items for what we're working on.
+> Create an Attraverso project for this repo, and add items for what we're working on.
 
 And see the plan:
 
@@ -177,7 +177,7 @@ copy of its own; `npx attraverso install-hooks --force` replaces it with one tha
 
 ### Upgrading from 0.x
 
-attraverso 1.0 reads only the current plan format, and refuses a plan that 0.x wrote with a message saying so.
+Attraverso 1.0 reads only the current plan format, and refuses a plan that 0.x wrote with a message saying so.
 Install 1.0 first (as above: the `upgrade` command is new in it, so a pinned 0.x copy doesn't have it), then run this
 once, in the folder holding your plan:
 
@@ -188,7 +188,7 @@ npx attraverso upgrade
 It converts every plan the server would load from there (or the files and folders you name after it), renames an
 old `*.apm.yaml` to `attraverso.yaml` and its `.apm/` folder to `.attraverso/`, and leaves the result for you to look
 over and commit. Two old plans sharing one folder are left alone, to merge into one by hand first. Each plan file
-now records its format (`format: 1`), so a plan written by a newer attraverso is refused rather than half read, and
+now records its format (`format: 1`), so a plan written by a newer Attraverso is refused rather than half read, and
 one without the line is refused until the upgrade adds it, even when nothing else in it needs converting.
 
 ### Claude Desktop
