@@ -18,7 +18,7 @@ export const REVIEWS_PREFIX = "/reviews";
 export function reviewsExtension({ plans }: { plans: string[] }): ViewerExtension {
   const plan = plans[0] ?? join(process.cwd(), "attraverso.yaml");
   // Named, never made: the viewer starting is no reason to put a folder in someone's repo, and this only reads.
-  const host = reviewerHost({ local: reviewsFolderOf(plan), clone: dirname(plan) });
+  const host = reviewerHost({ runs: reviewsFolderOf(plan), clone: dirname(plan) });
 
   return { prefix: REVIEWS_PREFIX, label: "reviews", handle: mountedAt(REVIEWS_PREFIX, host) };
 }
