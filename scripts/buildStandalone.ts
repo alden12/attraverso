@@ -155,13 +155,15 @@ async function main(): Promise<void> {
         engines: root.engines,
         // Everything in the directory ships: the WASM payload, the migrations and the viewer are all read
         // from disk at runtime, and a missing one is an ENOENT the user meets rather than the build does.
-        files: ["server.js", "assets", "migrations", "viewer", "lib", "*.wasm", "pglite.data", "README.md", "LICENSE"],
+        files: ["server.js", "assets", "migrations", "viewer", "lib", "*.wasm", "pglite.data", "README.md", "LICENSE", "NOTICE"],
       },
       null,
       2,
     )}\n`,
   );
+  // NOTICE too: Apache-2.0 asks that a redistribution carry it, so the package has to (section 4(d)).
   await cp(join(repoRoot, "LICENSE"), join(outDir, "LICENSE"));
+  await cp(join(repoRoot, "NOTICE"), join(outDir, "NOTICE"));
 
   // `bin` entries are executed directly, so the entry chunk needs a shebang. Added here rather than in the
   // source, because the same file is imported as a module by the ordinary build and a shebang is not valid

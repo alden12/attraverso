@@ -186,4 +186,4 @@ private repository with its authorship kept, and comes back out in the next expo
 
 ## Licence
 
-[Apache-2.0](LICENSE).
+[Apache-2.0](LICENSE). A copy or fork carries the attribution in [NOTICE](NOTICE).
