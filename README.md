@@ -124,6 +124,16 @@ Then set each repo up as in the quick start. Started in `~/code`, the server kee
 `attraverso.yaml` below it, including repos the outer one ignores, up to three folders down. Each repo's plan stays in
 that repo, and what the agent changes there from `~/code` is written to the repo's own file, to commit with it.
 
+If the outer repo is already on GitHub (made there first, or set up on another machine), don't clone it into the
+folder holding your repos: `git clone` refuses a folder that isn't empty. Set git up in place and pull it in instead:
+
+```bash
+git init
+git remote add origin <the outer repo's URL>
+git fetch origin
+git checkout -t origin/main
+```
+
 To search deeper or skip a folder, add `settings` to the outer plan:
 
 ```yaml
