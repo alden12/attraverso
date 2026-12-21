@@ -321,10 +321,17 @@ export function App({
   const pageTabs = pages.filter((each) => (hostTabs ?? []).some((tab) => tab.path.replace(/\/$/, "") === `/${each.key}`));
   // The page filling the main area in place of the view (VIEW-74.2): the one the hash names (`#<project>/reviews/...`),
   // so a link to it opens it, and the browser's back moves between a page's routes and the views alike. Unmounted
-  // while a view shows; a review keeps its own place, as it does across a reload.
-  const shownPage = page === null ? undefined : pages.find((each) => each.key === page.key);
+  // while a view shows; a review keeps its own place, as it does across a reload. Only a page this host serves the
+  // data of: a link to one opened on a host without it (a bookmark, a link from another machine) would draw an empty
+  // page over a hidden view, so the view shows until the host's list is in, and then the hash drops the page.
+  const shownPage = page === null ? undefined : pageTabs.find((each) => each.key === page.key);
   const pageShown = shownPage?.key ?? null;
   const projectKey = project?.key ?? "";
+  const unservedPage = hostTabs !== null && page !== null && shownPage === undefined && projectKey !== "";
+  useEffect(() => {
+    // Replaced rather than pushed, so the browser's back does not return to the page that could not show.
+    if (unservedPage) window.location.replace(`#${encodeURIComponent(projectKey)}`);
+  }, [unservedPage, projectKey]);
   // Each page's route as last left, so its tab goes back to the review that was open rather than to the list.
   const lastRoutes = useRef(new Map<string, string | null>());
   useEffect(() => {

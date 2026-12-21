@@ -678,6 +678,7 @@ html:has(.app[data-page]) #root {
 .app[data-page] .body > .pane {
   position: fixed;
 }
+/* 701px is one past `NARROW_SCREEN_PX` in App.tsx: a media query can't read it, so move the two together. */
 @media (min-width: 701px) {
   .app[data-page] .body > .pane {
     position: sticky;

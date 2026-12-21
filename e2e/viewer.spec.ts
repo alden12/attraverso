@@ -1683,6 +1683,16 @@ test.describe("the built-in reviews page", () => {
     await expect(page.getByRole("tab", { name: "graph" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Reviews" })).toHaveCount(0);
   });
+
+  test("shows the view for a link to a review on a host that serves no reviewer", async ({ page }) => {
+    await page.route("**/api/extensions", (route) => route.fulfill({ json: [] }));
+    await page.goto("/#demo/reviews/example-7");
+    // The page is dropped from the hash rather than drawn empty over a hidden graph.
+    await expect(page).toHaveURL(/#demo$/);
+    await expect(page.locator(".app")).not.toHaveAttribute("data-page");
+    await expect(page.locator(".react-flow__node-item").first()).toBeVisible();
+    await expect(page.getByText("Reviews here")).toHaveCount(0);
+  });
 });
 
 test.describe("on a phone (VIEW-58)", () => {
