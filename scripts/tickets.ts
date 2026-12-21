@@ -23,7 +23,9 @@ export const STATUSES = {
   done: { icon: "✓", label: "done", colour: "#34d399", strike: true, open: false }, // green - shipped on main
   review: { icon: "◐", label: "review", colour: "#a884f3", strike: false, open: true }, // purple - built, in a PR
   "in-progress": { icon: "●", label: "in-progress", colour: "#4f9dff", strike: false, open: true }, // blue - being built now
-  "to-do": { icon: "○", label: "to-do", colour: "#fbbf24", strike: false, open: true }, // yellow - ready to build
+  // U+25EF, the large circle: the plain one (U+25CB) drew smaller than the half-filled review icon beside it (Alden,
+  // 2026-12-21), so a column of mixed statuses did not line up.
+  "to-do": { icon: "◯", label: "to-do", colour: "#fbbf24", strike: false, open: true }, // yellow - ready to build
   planning: { icon: "✎", label: "planning", colour: "#c653af", strike: false, open: true }, // pink, a pencil - still being drafted (orange read as a problem)
   context: { icon: "◇", label: "context", colour: "#22d3ee", strike: false, open: false }, // cyan - known, not to do
 } as const;

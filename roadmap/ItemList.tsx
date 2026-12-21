@@ -65,9 +65,10 @@ export function progressOf(refs: readonly string[], resolve: Rows["resolve"]): P
   };
 }
 
-/** The hover on a ring or a tile's bar, one wording for both. */
+/** The hover on a ring or a tile's bar, one wording for both. Review is named only when something is in it, as
+ *  "0 of 5 in review" on nearly every row says nothing (Alden, 2026-12-21). */
 export const progressTitle = ({ done, review, total }: Progress): string =>
-  `${done} of ${total} done, ${review} of ${total} in review`;
+  review === 0 ? `${done} of ${total} done` : `${done} of ${total} done, ${review} of ${total} in review`;
 
 const RADIUS = 5;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;

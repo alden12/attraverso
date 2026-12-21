@@ -23,6 +23,10 @@ describe("a row's sub-items' progress (VIEW-85)", () => {
     expect(progressTitle(progress)).toBe("1 of 3 done, 1 of 3 in review");
   });
 
+  it("names review in the hover only when something is in it", () => {
+    expect(progressTitle({ done: 2, review: 0, total: 5 })).toBe("2 of 5 done");
+  });
+
   it("leaves context out, so sub-items all context have nothing to draw", () => {
     expect(progressOf(["A-1.1", "A-1.2"], resolver({ "A-1.1": "context", "A-1.2": "done" }))).toEqual({ done: 1, review: 0, total: 1 });
     expect(progressOf(["A-1.1"], resolver({ "A-1.1": "context" })).total).toBe(0);
