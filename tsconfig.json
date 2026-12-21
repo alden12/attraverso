@@ -23,7 +23,10 @@
     "skipLibCheck": true,
     // vite emits; tsc is only ever a checker here.
     "noEmit": true,
-    "types": ["node", "vite/client"]
+    "types": ["node", "vite/client"],
+    // The reviewer's app, built into the local viewer (VIEW-74.2): the copy the export puts in the public repo, else the
+    // monorepo's own. `roadmap/vite.config.ts` resolves it the same way.
+    "paths": { "@reviewer-ui/*": ["./reviewer/*", "../reviewer/src/*"] }
   },
   "include": ["src", "scripts", "roadmap", "site", "e2e", "package-test", "vite.config.ts", "playwright.config.ts"]
 }

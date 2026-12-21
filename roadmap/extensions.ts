@@ -10,6 +10,33 @@ import { createContext, useContext, type ComponentType } from "react";
 import type { SessionProvider } from "./session";
 import type { Plan, ProjectPlan } from "./store";
 
+/** What a built-in page is drawn with (`ViewerPage`). */
+export interface PageProps {
+  /** Where in the page the viewer's hash says to be (`#<project>/<key>/<route>`), or null for its home. */
+  route: string | null;
+  /** The viewer's link to a route of the page, or with null to its home: a hash, so the browser's back works. */
+  hrefOf: (route: string | null) => string;
+  /** Where the page's server routes are, ending in a slash: the prefix the host serves the package under. */
+  apiBase: string;
+  /** The viewer's write token, for the page's own writes; null when the viewer was opened without one. */
+  token: string | null;
+  /** The viewer's colours. */
+  theme: "dark";
+}
+
+/**
+ * A page built into the viewer beside its views (VIEW-74.2): the reviewer's PRs, in the local viewer. Its tab shows
+ * only when the host serves the page's package (it lists it at `/api/extensions`, under `/<key>`), since the page
+ * is drawn here but its data comes from there.
+ */
+export interface ViewerPage {
+  /** Its part of the hash (`#<project>/reviews/...`), and the path the host serves its package under (`/reviews`). */
+  key: string;
+  /** Its tab's caption. */
+  label: string;
+  Page: ComponentType<PageProps>;
+}
+
 export interface ViewerExtensions {
   /** How this host signs people in. Absent: there is nobody to sign in, and requests go out bare. */
   session?: SessionProvider;
@@ -30,6 +57,11 @@ export interface ViewerExtensions {
    * site) turns it off, so the viewer never asks for the list, rather than asking on every page load for a 404.
    */
   extensionTabs?: boolean;
+  /**
+   * Pages built in beside the views, each shown when the host serves its package (`ViewerPage`). Only the local entry
+   * (`main.tsx`) fills it: the hosted viewer and the static site have neither the package nor anything to serve it.
+   */
+  pages?: ViewerPage[];
   /**
    * How this host says the plan changed, when it is not the `/api/changes` stream: called once with the viewer's
    * refresh, returning how to stop. The folder page on the Pages site (`DIST-9.1`) has no server to push, so it

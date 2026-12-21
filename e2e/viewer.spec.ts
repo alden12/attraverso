@@ -1517,49 +1517,82 @@ test.describe("the map follows the filters (VIEW-23.1)", () => {
 });
 
 /**
- * An optional package's tab (VIEW-74.1): the fixture host loads no package, so `/api/extensions` is stubbed with one
- * tab and the tab's path with a page that is nothing but height, enough to scroll and come back to.
+ * The reviewer's PRs, built in as a page (VIEW-74.2): the fixture host loads no reviewer, so `/api/extensions` is
+ * stubbed with its package and its server's routes under `/reviews/api/` with the reviewer's own example review.
  */
-test.describe("an optional package's tab", () => {
+test.describe("the built-in reviews page", () => {
+  const review = JSON.parse(readFileSync(new URL("./fixture/review/review.json", import.meta.url), "utf8")) as unknown;
+  const diff = JSON.parse(readFileSync(new URL("./fixture/review/diff.json", import.meta.url), "utf8")) as unknown;
+  const TITLE = "Retry a failed request on a server error";
+
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => window.localStorage.clear());
-    await page.route("**/api/extensions", (route) => route.fulfill({ json: [{ label: "Reviews", path: "/reviews/" }] }));
-    await page.route(
-      (url) => url.pathname === "/reviews/",
-      (route) => route.fulfill({ contentType: "text/html", body: '<!doctype html><body style="margin:0"><div style="height:3000px">Reviews</div></body>' }),
+    await page.route("**/api/extensions", (route) => route.fulfill({ json: [{ label: "reviews", path: "/reviews/" }] }));
+    // Anything else the page asks its server is not there, as for a server with no GitHub to ask.
+    await page.route((url) => url.pathname.startsWith("/reviews/api/"), (route) => route.fulfill({ status: 404 }));
+    await page.route((url) => url.pathname === "/reviews/api/reviews", (route) =>
+      // Two, since the reviewer opens the only one there is straight away rather than listing it.
+      route.fulfill({ json: { "../reviews.local/example-7/review.json": review, "../reviews.local/example-8/review.json": review } }),
     );
+    await page.route((url) => url.pathname === "/reviews/api/diff/example-7", (route) => route.fulfill({ json: diff }));
+    await page.route((url) => url.pathname === "/reviews/api/repos", (route) => route.fulfill({ json: { here: null, repos: [] } }));
   });
 
-  test("shows its page in the main area in place of the view", async ({ page }) => {
+  test("opens the PR list from its tab, on the viewer's hash, and a review from the list", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/#demo");
     await page.getByRole("tab", { name: "Reviews" }).click();
-    const frame = page.locator("iframe.page-frame");
-    await expect(frame).toBeVisible();
-    // Handed the viewer's own URL, whose query carries the write token.
-    await expect(frame).toHaveAttribute("src", /^\/reviews\/\?back=%2F/);
+    await expect(page).toHaveURL(/#demo\/reviews$/);
     await expect(page.getByRole("tab", { name: "graph" })).toHaveAttribute("aria-selected", "false");
-    expect((await frame.boundingBox())!.height).toBeGreaterThan(600); // the main area's height, not a frame's default
+    // The list's links are the viewer's own hash. The graph underneath is hidden, nodes and all.
+    await expect(page.locator(".react-flow__node-item").first()).toBeHidden();
+    await page.getByText("Reviews here").click();
+    await page.locator('a[href="#demo/reviews/example-7"]').first().click();
+    await expect(page).toHaveURL(/#demo\/reviews\/example-7$/);
+    await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+    // The sidebar stays: the views are a click away.
+    await expect(page.getByRole("tab", { name: "graph" })).toBeVisible();
   });
 
-  test("keeps its page where it was left while a view shows", async ({ page }) => {
+  test("keeps the viewer's own styles while it shows", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/#demo");
-    await page.getByRole("tab", { name: "Reviews" }).click();
-    const content = page.frameLocator("iframe.page-frame").locator("body");
-    await expect(content.getByText("Reviews")).toBeVisible();
-    await content.evaluate(() => window.scrollTo(0, 1200));
-    // The viewer rewrites its address in place (a context section does, with `replaceState`), and the re-render
-    // after it must not hand the frame a new `src`, which would navigate it back to its first page.
-    await page.evaluate(() => window.history.replaceState(null, "", "/#demo/elsewhere"));
+    const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const before = await background();
+    await page.goto("/#demo/reviews/example-7");
+    await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+    expect(await background()).toBe(before);
+  });
 
+  test("goes back to the review, at its place, from a view the browser's back leaves", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 400 });
+    await page.goto("/#demo/reviews/example-7");
+    await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 400));
+    // Where the reader is is kept once scrolling settles.
+    await page.waitForTimeout(300);
+    const left = await page.evaluate(() => window.scrollY);
+    expect(left).toBeGreaterThan(300);
+
+    await page.getByRole("tab", { name: "graph" }).click();
+    await expect(page).toHaveURL(/#demo$/);
+    await expect(page.locator(".react-flow__node-item").first()).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBeLessThan(left);
+
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: TITLE })).toBeAttached();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(left - 60);
+  });
+
+  test("its tab goes back to the review last open", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/#demo/reviews/example-7");
+    await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
     await page.getByRole("tab", { name: "board" }).click();
-    await expect(page.locator("iframe.page-frame")).toBeHidden();
     await expect(page.getByRole("grid", { name: "Board" })).toBeVisible();
-
     await page.getByRole("tab", { name: "Reviews" }).click();
-    await expect(page.locator("iframe.page-frame")).toBeVisible();
-    expect(await content.evaluate(() => window.scrollY)).toBe(1200);
+    await expect(page).toHaveURL(/#demo\/reviews\/example-7$/);
+    await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
   });
 
   /** A store with an agreed order, since the demo fixture has none and an empty Next list never opens. */
@@ -1586,12 +1619,12 @@ test.describe("an optional package's tab", () => {
     );
   const nextPane = (page: Page) => page.locator('aside.detail[aria-label="Next"]');
   /** The pane over a page is docked whatever view is under it, so the page ends where the pane begins rather than
-   *  running on under it, and the pane runs the main area's full height as a docked one does. */
+   *  running on under it, and the pane runs the window's full height, pinned while the page scrolls. */
   const expectDockedBeside = async (page: Page) => {
-    const frame = (await page.locator("iframe.page-frame").boundingBox())!;
+    const shown = (await page.locator(".host-page").boundingBox())!;
     const pane = (await page.locator(".pane").boundingBox())!;
-    expect(Math.abs(frame.x + frame.width - pane.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(pane.height - frame.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(shown.x + shown.width - pane.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(pane.height - page.viewportSize()!.height)).toBeLessThanOrEqual(1);
   };
 
   test("keeps a Next list open over its page, and a row opens its item beside the page rather than leaving it", async ({ page }) => {
@@ -1601,13 +1634,13 @@ test.describe("an optional package's tab", () => {
     await page.locator(".topbar .toolbtn", { hasText: "next" }).click();
     await expect(nextPane(page).locator(".next-tile__main")).toHaveCount(2);
     await page.getByRole("tab", { name: "Reviews" }).click();
-    await expect(page.locator("iframe.page-frame")).toBeVisible();
+    await expect(page.locator(".host-page")).toBeVisible();
     await expect(nextPane(page)).toBeVisible();
     await expectDockedBeside(page);
 
     await nextPane(page).locator(".next-tile__main").first().click();
     await expect(page.locator(".detail__id")).toHaveText("MCP-2");
-    await expect(page.locator("iframe.page-frame")).toBeVisible();
+    await expect(page.locator(".host-page")).toBeVisible();
     await expect(page.getByRole("tab", { name: "graph" })).toHaveAttribute("aria-selected", "false");
   });
 
@@ -1620,7 +1653,7 @@ test.describe("an optional package's tab", () => {
     await page.getByRole("tab", { name: "board" }).click();
     await expect(nextPane(page)).toHaveCount(0);
     await page.getByRole("tab", { name: "Reviews" }).click();
-    await expect(page.locator("iframe.page-frame")).toBeVisible();
+    await expect(page.locator(".host-page")).toBeVisible();
     await expect(nextPane(page)).toHaveCount(0);
     // Hidden over the page, not closed: on to the graph, it shows there as it would going straight from the board.
     await page.getByRole("tab", { name: "graph" }).click();
@@ -1634,14 +1667,21 @@ test.describe("an optional package's tab", () => {
     await expectDockedBeside(page);
     await nextPane(page).locator(".next-tile__main").first().click();
     await expect(page.locator(".detail__id")).toHaveText("MCP-2");
-    await expect(page.locator("iframe.page-frame")).toBeVisible();
+    await expect(page.locator(".host-page")).toBeVisible();
   });
 
   test("is a tab in the bottom bar on a phone, showing its page the same way", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.goto("/#demo");
     await page.getByRole("tablist", { name: "View" }).getByRole("tab", { name: "Reviews" }).click();
-    await expect(page.locator("iframe.page-frame")).toBeVisible();
+    await expect(page.locator(".host-page")).toBeVisible();
+  });
+
+  test("has no tab where the host serves no reviewer", async ({ page }) => {
+    await page.route("**/api/extensions", (route) => route.fulfill({ json: [] }));
+    await page.goto("/#demo");
+    await expect(page.getByRole("tab", { name: "graph" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Reviews" })).toHaveCount(0);
   });
 });
 

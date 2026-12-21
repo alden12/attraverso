@@ -651,20 +651,59 @@ a.toolbtn {
   min-width: 0;
   position: relative; /* the notice below sits over the canvas rather than displacing it */
 }
-/* An optional package's page over the view (VIEW-74.1): beside the pane on a wide screen, where a shown page docks it,
-   and under it on a phone, where the pane floats. Hidden by visibility rather than display, so
-   the frame's page keeps its scroll position and layout while a view shows. */
-.page-frame {
-  position: absolute;
-  inset: 0;
-  z-index: 15;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  background: var(--bg);
+/* A built-in page in place of the view (VIEW-74.2): the reviewer's PRs. It scrolls the window, as it does on a page of
+   its own (its toolbar and file headers stick to the window's top, and a review's place is measured against it), so
+   while one shows the document grows to its height, and what stays in view pins to the window instead: the sidebar,
+   and the pane beside the page. The view under it leaves the flow, pinned to the window and hidden, so it keeps its
+   size and its canvas its zoom rather than stretching to the page's height. */
+html:has(.app[data-page]),
+html:has(.app[data-page]) body,
+html:has(.app[data-page]) #root {
+  height: auto;
 }
-.page-frame[data-hidden="true"] {
-  visibility: hidden;
+.app[data-page] {
+  height: auto;
+  min-height: 100vh;
+}
+.app[data-page] > .body {
+  align-items: flex-start;
+}
+.app[data-page][data-sidebar="true"] > .topbar {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  height: 100vh;
+}
+/* A phone's floating pane floats over the window rather than the top of the page. */
+.app[data-page] .body > .pane {
+  position: fixed;
+}
+@media (min-width: 701px) {
+  .app[data-page] .body > .pane {
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+  }
+}
+.app[data-page] .graph > :not(.host-page) {
+  position: fixed;
+  inset: 0;
+}
+/* Every part of it, since the canvas sets its own nodes visible, which a hidden parent alone doesn't override. */
+.app[data-page] .graph > :not(.host-page),
+.app[data-page] .graph > :not(.host-page) * {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+/* The page's own background runs to the window's foot, however short what it shows. */
+.host-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+.host-page > * {
+  flex: 1;
 }
 
 /* Why the graph is empty: no project chosen, an unknown one asked for, or an empty store (VIEW-4). */

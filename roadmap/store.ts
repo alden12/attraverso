@@ -426,6 +426,29 @@ export function parseHash(hash: string): { project: string | null; item: string 
   return { project, item };
 }
 
+/** Where the hash puts a built-in page (`extensions.ts`'s `ViewerPage`): its key, and the route within it. */
+export interface PageRoute {
+  key: string;
+  route: string | null;
+}
+
+/**
+ * The built-in page the hash's item half names, if it names one: `#spanish/reviews` is the reviews page's home and
+ * `#spanish/reviews/<name>` a route in it (VIEW-74.2). Told apart from an item by its first part being one of `keys`,
+ * which no ref can be (a ref is an area and a number, `GRAM-3`); anything else is an item, as `parseHash` says.
+ */
+export function pageRouteOf(item: string | null, keys: readonly string[]): PageRoute | null {
+  if (item === null) return null;
+  const cut = item.indexOf("/");
+  const key = cut === -1 ? item : item.slice(0, cut);
+  if (!keys.includes(key)) return null;
+  return { key, route: cut === -1 ? null : item.slice(cut + 1) || null };
+}
+
+/** The hash for a built-in page's route in `project`: the inverse of `parseHash` and `pageRouteOf`. */
+export const pageHash = (project: string, { key, route }: PageRoute): string =>
+  `#${encodeURIComponent(project)}/${encodeURIComponent(key)}${route === null ? "" : `/${encodeURIComponent(route)}`}`;
+
 /**
  * Why a selected project's view (graph, board or calendar) shows nothing, or null when it shows something (`VIEW-71`).
  *

@@ -4,7 +4,7 @@
  * again by accident.
  */
 import { describe, expect, it } from "vitest";
-import { emptyViewNotice, parseHash, selectProject, type ProjectPlan } from "./store";
+import { emptyViewNotice, pageHash, pageRouteOf, parseHash, selectProject, type ProjectPlan } from "./store";
 import type { RoadmapItem } from "../scripts/tickets";
 
 const project = (key: string): ProjectPlan => ({ key, name: key.toUpperCase(), items: [], next: [], layout: {}, metrics: new Map(), file: null, areaInfo: {}, areaOrder: [], nestedIn: null });
@@ -83,5 +83,30 @@ describe("emptyViewNotice", () => {
     expect(emptyViewNotice(items, new Set(["to-do", "review", "done"]), new Set())).toMatchObject({
       reasons: ["1 done", "1 review", "1 to-do"],
     });
+  });
+});
+
+describe("a built-in page on the hash (VIEW-74.2)", () => {
+  const keys = ["reviews"];
+
+  it("reads the page's home and a route in it from the item half", () => {
+    expect(pageRouteOf("reviews", keys)).toEqual({ key: "reviews", route: null });
+    expect(pageRouteOf("reviews/", keys)).toEqual({ key: "reviews", route: null });
+    expect(pageRouteOf("reviews/apm-12", keys)).toEqual({ key: "reviews", route: "apm-12" });
+  });
+
+  it("leaves an item an item, and a page the viewer has not got", () => {
+    expect(pageRouteOf("GRAM-3", keys)).toBeNull();
+    expect(pageRouteOf(null, keys)).toBeNull();
+    expect(pageRouteOf("reviews/apm-12", [])).toBeNull();
+  });
+
+  it("writes the hash parseHash and pageRouteOf read back", () => {
+    for (const route of [null, "apm-12", "odd name"]) {
+      const hash = pageHash("my project", { key: "reviews", route });
+      const { project, item } = parseHash(hash);
+      expect(project).toBe("my project");
+      expect(pageRouteOf(item, keys)).toEqual({ key: "reviews", route });
+    }
   });
 });

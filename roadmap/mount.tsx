@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import "@xyflow/react/dist/style.css";
 import "./styles.css";
 import { App } from "./App";
-import { fetchPlan, CHANGES_ENDPOINT, parseHash, selectProject, STORE_ENDPOINT, type Plan } from "./store";
+import { fetchPlan, CHANGES_ENDPOINT, pageRouteOf, parseHash, selectProject, STORE_ENDPOINT, type Plan } from "./store";
 import { startSession, type Session } from "./session";
 import { ExtensionsContext, type ViewerExtensions } from "./extensions";
 
@@ -80,11 +80,20 @@ function Root({ extensions }: { extensions: ViewerExtensions }) {
   if (!plan) return <div className="boot">Loading the plan...</div>;
 
   const selection = selectProject(plan.projects, requested.project);
+  // A built-in page's route rides in the hash's item half (`#<project>/reviews/<name>`), so it is no item to open.
+  const page = pageRouteOf(requested.item, (extensions.pages ?? []).map((each) => each.key));
   // Keyed by project so switching remounts: filters, selection and the manual-layout refs are all per-project,
   // and a remount resets them together rather than each needing its own effect to notice the change.
   return (
     <ExtensionsContext.Provider value={extensions}>
-      <App key={selection.project?.key ?? "none"} plan={plan} selection={selection} focus={requested.item} reload={load} />
+      <App
+        key={selection.project?.key ?? "none"}
+        plan={plan}
+        selection={selection}
+        focus={page === null ? requested.item : null}
+        page={page}
+        reload={load}
+      />
       {paused && (
         <div className="paused" role="status">
           Live updates paused after a while without activity. Move the mouse or press a key to pick up any changes.

@@ -23,7 +23,7 @@ import { Metrics } from "./Metrics";
 // store was served to it rather than one baked into the bundle, and whichever project of it the URL asked
 // for (VIEW-4).
 import { canWrite, emptyViewNotice, saveLayout, setInNext, type Plan, type Selection } from "./store";
-import { useExtensions } from "./extensions";
+import { useExtensions, type ViewerPage } from "./extensions";
 import { areaOf, areasOf, STATUSES, type Status, splitScope } from "../scripts/tickets";
 import { areaColours, areaIdFor, areaOfId, boundsOf, buildGraph, buildEdges, EDGE_LIT, EDGE_REST, elsewhereProjectOf, endOnBoxes, filteredOut, foreignBoxIdFor, isAreaId, isElsewhere, memoryOf, nestedEdges, overviewIdFor, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 import { ItemNodeView } from "./ItemNode";
@@ -42,7 +42,7 @@ import { Search } from "./Search";
 import { Dependencies } from "./Dependencies";
 import type { Missing } from "./ItemRow";
 import { ProjectMenu, useShownNested } from "./ProjectMenu";
-import { fetchHostTabs, fetchItem, type HostTab, type ItemDetail, type SearchHit } from "./store";
+import { fetchHostTabs, fetchItem, pageHash, writeToken, type HostTab, type ItemDetail, type PageRoute, type SearchHit } from "./store";
 import { ReferencedBody } from "./References";
 import { Comments } from "./Comments";
 import { AreaPane } from "./AreaPane";
@@ -90,12 +90,8 @@ const GraphIcon = () => icon(<><circle cx="6" cy="6" r="2.5" /><circle cx="18" c
  */
 const NARROW_SCREEN_PX = 700;
 const isNarrowScreen = (): boolean => typeof window !== "undefined" && window.innerWidth < NARROW_SCREEN_PX;
-/**
- * An optional package's page as the main area shows it (VIEW-74.1), handed this viewer's URL as `back`, whose query
- * carries the write token its own writes need.
- */
-const pageSrc = (path: string): string =>
-  `${path}?back=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`;
+/** No built-in pages, from a host that adds none: one array, so a hook's dependency on it holds still. */
+const NO_PAGES: readonly ViewerPage[] = [];
 // Two branches meeting: the usual sign for a pull request.
 const HostTabIcon = () => icon(<><circle cx="6" cy="5" r="2" /><circle cx="6" cy="19" r="2" /><circle cx="18" cy="19" r="2" /><path d="M6 7v10M18 17V10a3 3 0 0 0-3-3h-4M13 5l-2 2 2 2" /></>);
 // A framed list of three rows, a small cell and a long one each, like Material's "view list": the agreed order.
@@ -160,7 +156,20 @@ const fmtDay = (day: string): string =>
 const fmtInstant = (at: string): string =>
   new Date(at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export function App({ plan, selection, focus, reload }: { plan: Plan; selection: Selection; focus: string | null; reload: () => void }) {
+export function App({
+  plan,
+  selection,
+  focus,
+  page,
+  reload,
+}: {
+  plan: Plan;
+  selection: Selection;
+  focus: string | null;
+  /** The built-in page the hash names, and where in it (`pageRouteOf`); null for a view. */
+  page: PageRoute | null;
+  reload: () => void;
+}) {
   const project = selection.project;
   const { MenuActions, EmptyPlan } = useExtensions();
   // Manual layout is stored per project, since a node id is a ticket ref and those repeat across projects.
@@ -301,37 +310,46 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   }, [selectedId, expandArea]);
   useEffect(() => setSelectedId(focus), [focus]);
   const [view, setViewShown] = usePreference<View>("attraverso.view", "graph", VIEWS);
-  // Tabs an optional package beside attraverso adds (a reviewer's Reviews), from the host; none where there are none.
+  // Which of the built-in pages (a reviewer's PRs, `extensions.ts`) this host serves the data of, from its list of
+  // packages; none where there are none, or no pages to look for.
+  const { extensionTabs = true, pages = NO_PAGES } = useExtensions();
   const [hostTabs, setHostTabs] = useState<HostTab[] | null>(null);
-  // The tab whose page fills the main area in place of the view (VIEW-74.1), and every one opened so far: an opened
-  // page stays mounted, only hidden, while a view shows, so coming back finds it as it was left, a review at the same
-  // place, which a frame keeps by itself. Each keeps the `src` it was first opened with, rather than recomputing it
-  // in render: `pageSrc` reads the address bar, which a context section rewrites in place, and a frame whose `src`
-  // changes navigates back to its first page, dropping whatever the reader had open in it.
-  const [pageShown, setPageShown] = useState<string | null>(null);
-  const [pagesOpened, setPagesOpened] = useState<ReadonlyMap<string, string>>(new Map());
+  useEffect(() => {
+    if (extensionTabs && pages.length > 0) void fetchHostTabs().then(setHostTabs);
+    else setHostTabs([]);
+  }, [extensionTabs, pages.length]);
+  const pageTabs = pages.filter((each) => (hostTabs ?? []).some((tab) => tab.path.replace(/\/$/, "") === `/${each.key}`));
+  // The page filling the main area in place of the view (VIEW-74.2): the one the hash names (`#<project>/reviews/...`),
+  // so a link to it opens it, and the browser's back moves between a page's routes and the views alike. Unmounted
+  // while a view shows; a review keeps its own place, as it does across a reload.
+  const shownPage = page === null ? undefined : pages.find((each) => each.key === page.key);
+  const pageShown = shownPage?.key ?? null;
+  const projectKey = project?.key ?? "";
+  // Each page's route as last left, so its tab goes back to the review that was open rather than to the list.
+  const lastRoutes = useRef(new Map<string, string | null>());
+  useEffect(() => {
+    if (page !== null) lastRoutes.current.set(page.key, page.route);
+  }, [page]);
+  const hrefOf = useCallback((route: string | null) => pageHash(projectKey, { key: pageShown ?? "", route }), [projectKey, pageShown]);
   // A Next list the board was hiding stays hidden over a page rather than carried there: the board leaves `listShown`
   // at "next" (its wide-screen default) and only suppresses the pane, so a page opened from the board would otherwise
   // show a Next pane the reader never asked for over it. Suppressed rather than closed, so the page leaves the list as
   // the board did, and board, page, graph shows Next on the graph exactly as board, graph does. Asking for any list
   // over the page (`openList`) or leaving it (`setView`) ends the suppression; one opened over the page stays open.
   const [nextHiddenByBoard, setNextHiddenByBoard] = useState(false);
-  const showPage = (path: string) => {
+  // Writing the hash is the navigation, as for a project: `mount.tsx` reads the page's route from it.
+  const showPage = (key: string) => {
+    if (pageShown === key) return;
     if (view === "board" && pageShown === null && listShown === "next") setNextHiddenByBoard(true);
-    setPageShown(path);
-    setPagesOpened((opened) => (opened.has(path) ? opened : new Map(opened).set(path, pageSrc(path))));
+    window.location.hash = pageHash(projectKey, { key, route: lastRoutes.current.get(key) ?? null });
   };
-  // Choosing a view, from its button or from an item's "show in", leaves a page for it.
+  // Choosing a view, from its button or from an item's "show in", leaves a page for it: a new entry in the history, so
+  // the browser's back returns to the page where it was.
   const setView = (target: View) => {
-    setPageShown(null);
+    if (pageShown !== null) window.location.hash = encodeURIComponent(projectKey);
     setNextHiddenByBoard(false);
     setViewShown(target);
   };
-  const { extensionTabs = true } = useExtensions();
-  useEffect(() => {
-    if (extensionTabs) void fetchHostTabs().then(setHostTabs);
-    else setHostTabs([]);
-  }, [extensionTabs]);
   // Which dates the calendar places items by, and what the board's lanes are (areas, or when items were filed or
   // last changed): both remembered in this browser, like the view itself.
   const [calendarDates, setCalendarDates] = usePreference<CalendarDates>("attraverso.calendar.dates", "planned", ["planned", "created", "updated"]);
@@ -409,9 +427,9 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   );
   const startResize = (event: React.PointerEvent) => {
     event.preventDefault();
-    // Captured, so every move and the release come to this page even with the pointer over an iframe in the pane (an
-    // optional package's tab): uncaptured, the frame's own document took them, the width stopped following, and a
-    // release over it left these listeners on, resizing the pane on every later move with no button held.
+    // Captured, so every move and the release come here wherever the pointer goes: over a frame (the reviewer's page
+    // was one), the frame's own document took them uncaptured, the width stopped following, and a release over it left
+    // these listeners on, resizing the pane on every later move with no button held.
     (event.currentTarget as Element).setPointerCapture(event.pointerId);
     const startX = event.clientX;
     const startWidth = paneWidth;
@@ -1354,7 +1372,7 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
   return (
     // On a wide screen the toolbar is a sidebar down the left (VIEW-73), holding the agreed order and the context
     // sections too, so the canvas is left to the graph; a phone keeps the bar across the top.
-    <div className="app" data-sidebar={!narrow}>
+    <div className="app" data-sidebar={!narrow} data-page={pageShown ?? undefined}>
       <header className="topbar">
         <div className="topbar__title">
           {/* The switcher takes the title's place rather than sitting beside it, since both would be saying the
@@ -1437,17 +1455,17 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
                 <span className="toolbtn__sub">{sentence(candidate)}</span>
               </button>
             ))}
-            {/* An optional package's page as a tab beside the views (VIEW-74.1): it fills the main area in their place,
-                on a phone as on a wide screen. */}
-            {(hostTabs ?? []).map((tab) => (
+            {/* A built-in page as a tab beside the views (VIEW-74.2): it fills the main area in their place, on a phone as
+                on a wide screen. */}
+            {pageTabs.map((tab) => (
               <button
-                key={tab.path}
+                key={tab.key}
                 className="toolbtn"
                 role="tab"
-                aria-selected={pageShown === tab.path}
-                data-on={pageShown === tab.path}
+                aria-selected={pageShown === tab.key}
+                data-on={pageShown === tab.key}
                 title={`Show ${tab.label}`}
-                onClick={() => showPage(tab.path)}
+                onClick={() => showPage(tab.key)}
               >
                 <span className="toolbtn__main">{HostTabIcon()}</span>
                 <span className="toolbtn__sub">{sentence(tab.label)}</span>
@@ -1528,20 +1546,12 @@ export function App({ plan, selection, focus, reload }: { plan: Plan; selection:
           over part of the canvas (VIEW-69); docked, the canvas is just the part you can see. */}
       <div className="body" data-pane={paneOpen ? "open" : undefined}>
         <div className="graph">
-          {/* Each package page opened so far, over the view: the one shown, and the rest hidden rather than unmounted,
-              so a page keeps its place while a view shows (VIEW-74.1). The view stays mounted underneath for the same
-              reason, its canvas keeping its zoom. */}
-          {(hostTabs ?? [])
-            .filter((tab) => pagesOpened.has(tab.path))
-            .map((tab) => (
-              <iframe
-                key={tab.path}
-                className="page-frame"
-                title={tab.label}
-                src={pagesOpened.get(tab.path)}
-                data-hidden={pageShown !== tab.path}
-              />
-            ))}
+          {/* The page the hash names, over the view, which stays mounted underneath so its canvas keeps its zoom. */}
+          {shownPage !== undefined && page !== null && (
+            <div className="host-page">
+              <shownPage.Page route={page.route} hrefOf={hrefOf} apiBase={`/${shownPage.key}/`} token={writeToken()} theme="dark" />
+            </div>
+          )}
           {/* Why the graph is empty, said out loud. Rendered over the (empty) canvas rather than instead of it,
               so the toolbar and its switcher stay put and the fix is one click away. */}
           {/* A host that can fill an empty plan says how, in place of the notice (VIEW-24). */}

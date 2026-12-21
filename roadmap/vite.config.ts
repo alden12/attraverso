@@ -1,7 +1,8 @@
 import { defineConfig, type Plugin, type ViteDevServer } from "vite";
 import react from "@vitejs/plugin-react";
 import { readFile, stat } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { asPlan, displayPath, mergeLayout, mergeReferences, parseLayout, parseReferences, readPlanFile, resolveStorePaths } from "../src/serialise/store";
 import { nestingOf } from "../src/serialise/nesting";
@@ -9,6 +10,7 @@ import { layoutPathFor, referencesPathFor } from "../src/serialise/paths";
 import type { Database } from "../src/db/client";
 import { summariseFromFiles } from "../src/serialise/measurements";
 import { createChangeFeed } from "../src/mcp/changes";
+import { scopeStyles } from "./scopeStyles";
 
 // The viewer's Vite root is this folder, set explicitly rather than left to the invocation: `vite --config
 // roadmap/vite.config.ts` would otherwise leave the root at the repo root and never find index.html. It reads
@@ -178,9 +180,21 @@ function servePlan(): Plugin {
 const version = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string })
   .version;
 
+/**
+ * The reviewer's app, which the local viewer builds in as its Reviews page (VIEW-74.2), from source: `../reviewer/src`
+ * in the monorepo, and in the public repo the copy the export puts at `reviewer/` (`scripts/public/mirrors.json`), so
+ * core builds on its own there too. Imported as `@reviewer-ui/...` (`tsconfig.json`'s `paths` find it the same way).
+ */
+const reviewerUi = [join(repoRoot, "reviewer"), join(repoRoot, "..", "reviewer", "src")].find((folder) => existsSync(join(folder, "embed.tsx")));
+if (reviewerUi === undefined) throw new Error("The reviewer's app was not found, at reviewer/ or ../reviewer/src.");
+const { SCOPE, ROOT_CLASSES } = (await import(pathToFileURL(join(reviewerUi, "scope.ts")).href)) as typeof import("@reviewer-ui/scope");
+
 export default defineConfig({
   root: viewerRoot,
   plugins: [react(), servePlan()],
+  resolve: { alias: { "@reviewer-ui": reviewerUi } },
+  // The reviewer's stylesheet under the element its page is drawn in, so it and the viewer's don't restyle each other.
+  css: { postcss: { plugins: [scopeStyles({ scope: SCOPE, rootClasses: ROOT_CLASSES, applies: (file) => file.startsWith(reviewerUi) })] } },
   define: { __ATTRAVERSO_VERSION__: JSON.stringify(version) },
   server: {
     // 5176, not the 5175 this config was copied in with: the project it came from still runs its own viewer
@@ -188,7 +202,7 @@ export default defineConfig({
     // which is how the e2e suite ended up testing a different application entirely.
     port: 5176,
     strictPort: true,
-    fs: { allow: [repoRoot] },
+    fs: { allow: [repoRoot, reviewerUi] },
     // Off under the e2e suite, as the site's is (`site/vite.config.ts` says why). Live refresh is its own event
     // stream (`CHANGES_ENDPOINT`), so nothing here rides on Vite's socket.
     ws: process.env.E2E_NO_WS ? false : undefined,
