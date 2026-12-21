@@ -29,7 +29,7 @@
  *
  * **The board is the part that grows without bound, so `PROJ-8` bounded it.** Measured 2026-09-02, the open
  * listing was 7.6kB of titles over 126 items - the largest single thing here, and the only one with no
- * ceiling. Every pack leads with what is in flight and what was agreed next (Now and Next); past `FULL_BOARD_LIMIT`
+ * ceiling. Every pack leads with what was agreed next (Next); past `FULL_BOARD_LIMIT`
  * it counts the rest by status instead of listing it. A threshold and not a truncation: slicing the first 30 by (area, sort_path)
  * would be an alphabetical prefix presented as a board.
  *
@@ -71,7 +71,7 @@ export interface PackItem {
  *
  * **A threshold, not a truncation.** Showing the first N of 128 by (area, sort_path) would be an alphabetical
  * prefix dressed up as a board - it would read as "here is what matters" while meaning "here is area A". So
- * the rest of the board, after the Now and Next every pack leads with, is either listed whole or counted, and never
+ * the rest of the board, after the Next every pack leads with, is either listed whole or counted, and never
  * sliced.
  *
  * 30 lines is roughly 2.5kB, about what the protocol costs, and about where a board stops being scannable
@@ -103,9 +103,8 @@ export type PackBoard =
     };
 
 /**
- * `groups` on either kind is the board a session acts on (`PROJ-16`): Now, the Next entries in review then in
- * progress, then the other Next entries in order, an entry with open deps or children drawn as a group of them, each
- * item once. It is `nextBoard`'s, as `set_next`'s reply, `get_next` and the viewer's pane are, so every one of them
+ * `groups` on either kind is the board a session acts on (`PROJ-16`): the Next entries in order, an entry with open
+ * deps or children drawn as a group of them, each item once. It is `nextBoard`'s, as `set_next`'s reply, `get_next` and the viewer's pane are, so every one of them
  * draws Next alike; only what follows it depends on the project's size.
  */
 export interface ContextPack {
@@ -229,7 +228,7 @@ async function recentItems(db: Database, projectId: OwnedProjectId): Promise<Con
 }
 
 /**
- * The board: Now and Next for every project, then the other open items, listed while there are few and counted by
+ * The board: Next for every project, then the other open items, listed while there are few and counted by
  * status past `FULL_BOARD_LIMIT`.
  *
  * The rest is derived by subtracting the drawn refs from `open` rather than queried separately, so the two can never
@@ -241,7 +240,7 @@ async function packBoard(db: Database, projectId: OwnedProjectId, open: PackItem
   const groups = await boardOf(db, projectId);
   // Every ref drawn, tiles and members alike; members from other projects are not this project's open items, and so
   // never in `open` to subtract.
-  const shown = new Set([...groups.now, ...groups.next].flatMap((tile) => [tile.ref, ...tile.members.map((m) => m.ref)]));
+  const shown = new Set(groups.next.flatMap((tile) => [tile.ref, ...tile.members.map((m) => m.ref)]));
   const rest = open.filter((item) => !shown.has(item.ref));
   if (open.length <= FULL_BOARD_LIMIT) return { kind: "full", groups, items: rest };
 

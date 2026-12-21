@@ -640,23 +640,22 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     expect(reply).not.toContain("DATA-1");
   });
 
-  it("replaces the open listing with Now, Next and a count, once the board is big", async () => {
+  it("replaces the open listing with Next and a count, once the board is big", async () => {
     const { db, ownerId } = await freshDb();
     const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
     await seedBoard(db, project.id, FULL_BOARD_LIMIT + 1);
     await setStatus(db, { projectId: project.id, ref: "MCP-1", status: "in-progress" }, ACTOR);
     const tools = toolsOf(db, ownerId);
     await tools.get("set_next")!({ project: "apm", refs: ["MCP-5"] });
-    // In progress but not on Next: not in Now, only counted.
+    // In progress but not on Next: only counted.
     const off = said(await tools.get("get_project")!({ project: "apm" }));
-    expect(off).not.toContain("## Now");
     expect(off).toContain(`- ${FULL_BOARD_LIMIT} more open items (${FULL_BOARD_LIMIT - 1} to-do, 1 in-progress) - list_items`);
     await tools.get("set_next")!({ project: "apm", refs: ["MCP-5", "MCP-1"] });
 
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
-    // Numbered by its place on Next in Now too, so Next's gap at 2 is explained where the item is.
-    expect(pack).toContain("## Now (1)\n2. MCP-1 [in-progress] title 0");
-    expect(pack).toContain("## Next (2)\n1. MCP-5 [to-do] title 4\n");
+    // In progress, it keeps its place below the entry ranked above it: nothing draws it above Next (no Now section).
+    expect(pack).toContain("## Next (2)\n1. MCP-5 [to-do] title 4\n2. MCP-1 [in-progress] title 0\n");
+    expect(pack).not.toContain("## Now");
     expect(pack).not.toContain("## Open items");
     // "More open items", never "items": the groups above are a partial view of the same set, so a count that
     // silently overlapped them would get misread once and then distrusted.
@@ -675,9 +674,8 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     await tools.get("set_next")!({ project: "apm", refs: ["PUSH-1", "VIEW-1"] });
 
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
-    expect(pack).toContain("## Now (1)\n2. VIEW-1 [in-progress] a view (0 of 1 done)\n  - MCP-3 [to-do] title 2");
     expect(pack).toContain(`1. PUSH-1 [to-do] a release (0 of ${deps.length} done)\n  - MCP-1 [to-do] title 0`);
-    expect(pack).toContain(`  - and 1 more: get_item PUSH-1\n  - (drawn above: MCP-3 is under VIEW-1 in Now)`);
+    expect(pack).toContain(`  - and 2 more: get_item PUSH-1\n2. VIEW-1 [in-progress] a view (0 of 1 done)\n  - (drawn above: MCP-3 is under PUSH-1)`);
     expect(pack).not.toContain("MCP-8 [to-do]");
   });
 
@@ -693,22 +691,6 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
 
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
     expect(pack).toContain("1. PUSH-1 [to-do] a release (0 of 2 done)\n  - MCP-1 [to-do] title 0 (1 of 2 open)\n  - gone:OPS-1 (its plan is not loaded)");
-  });
-
-  it("shows Now in set_next's reply, so an entry placed in Now is drawn there (PROJ-16)", async () => {
-    const { db, ownerId } = await freshDb();
-    const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
-    await createItem(db, { projectId: project.id, area: "MCP", title: "in flight", status: "in-progress" }, ACTOR);
-    await createItem(db, { projectId: project.id, area: "MCP", title: "after it" }, ACTOR);
-    const tools = toolsOf(db, ownerId);
-
-    const reply = said(await tools.get("set_next")!({ project: "apm", refs: ["MCP-1", "MCP-2"] }));
-    expect(reply).toBe(
-      "## Now (1)\n1. MCP-1 [in-progress] in flight\n\n## Next (2)\n2. MCP-2 [to-do] after it",
-    );
-    // Every entry active: Now carries each number, so Next has nothing to draw and no heading.
-    const only = said(await tools.get("set_next")!({ project: "apm", refs: ["MCP-1"] }));
-    expect(only).toBe("## Now (1)\n1. MCP-1 [in-progress] in flight");
   });
 
   it("reads the board back with get_next, word for word what set_next replied, and changes nothing", async () => {
@@ -752,25 +734,7 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     expect(said(await tools.get("get_next")!({ project: "apm", from: total + 1 }))).toBe(`## Next (${total}, from place ${total + 1})\n(nothing more on Next from place ${total + 1})`);
   });
 
-  it("caps Now at the same count, and names the rest (PROJ-16)", async () => {
-    const { db, ownerId } = await freshDb();
-    const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
-    const active = BOARD_SHOWN.pack + 2;
-    await seedBoard(db, project.id, active);
-    for (let i = 1; i <= active; i++) await setStatus(db, { projectId: project.id, ref: `MCP-${i}`, status: "in-progress" }, ACTOR);
-    const tools = toolsOf(db, ownerId);
-    await tools.get("set_next")!({ project: "apm", refs: Array.from({ length: active }, (_, i) => `MCP-${i + 1}`) });
-
-    const pack = said(await tools.get("get_project")!({ project: "apm" }));
-    expect(pack).toContain(`## Now (${active})`);
-    expect(pack).toContain(`${BOARD_SHOWN.pack}. MCP-${BOARD_SHOWN.pack} [in-progress]`);
-    expect(pack).not.toContain(`MCP-${BOARD_SHOWN.pack + 1} [in-progress]`);
-    expect(pack).toContain("(and 2 more in Now: list_items with status in-progress or review lists them, among the rest)");
-    // get_next carries more, so all of them.
-    expect(said(await tools.get("get_next")!({ project: "apm" }))).toContain(`${active}. MCP-${active} [in-progress]`);
-  });
-
-  it("leads a small project's get_project with the same Now and Next, then lists only the other open items", async () => {
+  it("leads a small project's get_project with the same Next, then lists only the other open items", async () => {
     // Under FULL_BOARD_LIMIT the rest is listed rather than counted, but Next is drawn exactly as set_next draws it.
     const { db, ownerId } = await freshDb();
     const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);

@@ -326,21 +326,18 @@ function fmtPack(pack: ContextPack): string {
 }
 
 /**
- * The board: Now and the Next groups (`PROJ-16`), as `set_next` and `get_next` draw them, then the rest of the open
- * items, listed on a small project and counted (in `fmtHeld`) on a big one.
- *
- * **Two headed sections rather than one merged list**, because they answer different questions - Now is "where was
- * I", Next is "what did we agree" - and a merged list loses which is which.
+ * The board: the Next groups (`PROJ-16`), as `set_next` and `get_next` draw them, then the rest of the open items,
+ * listed on a small project and counted (in `fmtHeld`) on a big one.
  */
 function fmtBoard(board: PackBoard): string[] {
-  const lines = fmtNowAndNext(board.groups, { shown: BOARD_SHOWN.pack });
+  const lines = fmtNext(board.groups, { shown: BOARD_SHOWN.pack });
   if (board.kind === "full") {
     // "Other" once something is drawn above, so the heading says the list is the rest rather than the whole.
     if (board.items.length > 0) lines.push(lines.length > 0 ? "## Other open items" : "## Open items", board.items.map(fmtItem).join("\n"));
     else if (lines.length === 0) lines.push("## Open items", "(none)");
     return lines.filter((line, index) => !(line === "" && index === lines.length - 1));
   }
-  // No agreed order (and so nothing in Now either), on a board too big to carry: say so rather than print a heading
+  // No agreed order, on a board too big to carry: say so rather than print a heading
   // over nothing. `fmtHeld` still names the count and the tool, so this is not a dead end.
   if (lines.length === 0) lines.push("## Board", `no order recorded - set one with set_next, or list the backlog with list_items`);
   // Only in the trimmed case, and that is the point: while the full listing is carried it already shows every
@@ -385,8 +382,7 @@ function fmtTile(tile: BoardTile, lead: string): string[] {
  * exists to stop. A count of places rather than a character budget, so "the first 10" means the same every time.
  *
  * `get_project` runs on every load and needs only the top of a ranked list, so it carries the fewest; `get_next` and
- * `set_next`'s reply are asked for, so they carry more, and `get_next` pages through the rest. Now takes the same
- * cap: it is the Next entries in progress or in review, as long as that list in principle.
+ * `set_next`'s reply are asked for, so they carry more, and `get_next` pages through the rest.
  */
 export const BOARD_SHOWN = { pack: 10, read: 30 } as const;
 
@@ -409,34 +405,22 @@ function fmtLanes(board: NextBoard, { from, shown }: BoardWindow): string[] {
 }
 
 /**
- * Now, then Next, each headed and followed by a blank line, or nothing for an empty one. Shared by the pack,
- * `get_next` and `set_next`'s reply, so "drawn above ... in Now" in any of them points at a section that is there.
- * Next is headed by how many entries it has, those drawn in Now or in another's group included.
+ * Next, headed by how many entries it has (those drawn in another's group included) and followed by a blank line, or
+ * nothing when it is empty. Shared by the pack, `get_next` and `set_next`'s reply.
  *
- * **Every entry's number is drawn on the item** (Alden, 2026-12-14): a Now tile is numbered by its place on Next, and a
- * member that is an entry too says its place, so a gap in Next's numbering is explained where the item is. It replaced
- * an "also on Next, drawn above" footnote, which said the same thing at the bottom of the list, away from the item.
+ * **Every entry's number is drawn on the item** (Alden, 2026-12-14): a member that is an entry too says its place, so a
+ * gap in Next's numbering is explained where the item is. It replaced an "also on Next, drawn above" footnote, which
+ * said the same thing at the bottom of the list, away from the item.
  *
- * Only the first page carries Now: a later one is a reader going further down Next, who has seen it already.
+ * There is no Now section above it (Alden, 2026-12-21): `nextBoard` says why.
  */
-function fmtNowAndNext(board: NextBoard, { from = 1, shown }: { from?: number; shown: number }): string[] {
-  const lines: string[] = [];
-  if (from === 1 && board.now.length > 0) {
-    const rest = board.now.length - shown;
-    lines.push(
-      `## Now (${board.now.length})`,
-      ...board.now.slice(0, shown).flatMap((tile) => fmtTile(tile, `${tile.position}.`)),
-      ...(rest > 0 ? [`(and ${rest} more in Now: list_items with status in-progress or review lists them, among the rest)`] : []),
-      "",
-    );
-  }
+function fmtNext(board: NextBoard, { from = 1, shown }: { from?: number; shown: number }): string[] {
   const entries = board.next.length + board.hidden.length;
   const lanes = fmtLanes(board, { from, shown });
-  // A first page whose every entry is drawn in Now has nothing to put under the heading, and each number is already on
-  // its item; a later page says it ran off the end rather than print a heading over nothing.
-  if (lanes.length > 0) lines.push(from === 1 ? `## Next (${entries})` : `## Next (${entries}, from place ${from})`, ...lanes, "");
-  else if (from > 1) lines.push(`## Next (${entries}, from place ${from})`, `(nothing more on Next from place ${from})`, "");
-  return lines;
+  // A page past the end says it ran off the end rather than print a heading over nothing.
+  if (lanes.length > 0) return [from === 1 ? `## Next (${entries})` : `## Next (${entries}, from place ${from})`, ...lanes, ""];
+  if (from > 1) return [`## Next (${entries}, from place ${from})`, `(nothing more on Next from place ${from})`, ""];
+  return [];
 }
 
 /**
@@ -917,9 +901,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
         // that pass silently would look like the write dropped it.
         const listed = new Set([...board.next.map((tile) => tile.ref), ...board.hidden.map((entry) => entry.ref)]);
         const dropped = new Set(refs).size - listed.size;
-        // Now as well as Next, as `get_project` draws them: an entry in progress is placed "in Now", and
-        // the reply has to show that section for the line saying so to point at anything.
-        const sections = fmtNowAndNext(board, { shown: BOARD_SHOWN.read });
+        const sections = fmtNext(board, { shown: BOARD_SHOWN.read });
         return text(
           [
             listed.size > 0 ? sections.slice(0, sections.at(-1) === "" ? -1 : undefined).join("\n") : "next: cleared",
@@ -936,7 +918,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
     {
       annotations: READ,
       description:
-        "Read the board: Now (the Next entries in progress or in review) and the Next list, in order, each item with open deps or " +
+        "Read the board: the Next list, in order, each item with open deps or " +
         "children drawn as a group of them. The same board get_project leads with and set_next replies with, for " +
         "checking what is next mid-conversation, after finishing something, without rewriting the order.",
       inputSchema: {
@@ -946,13 +928,13 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
           .int()
           .min(1)
           .optional()
-          .describe("The place on Next to start from, for a list longer than one reply carries; the reply names it. Defaults to 1, the top, which is the only page with Now."),
+          .describe("The place on Next to start from, for a list longer than one reply carries; the reply names it. Defaults to 1, the top."),
       },
     },
     async ({ project, from }): Promise<CallToolResult> =>
       guarded(async () => {
         const p = await resolveProject(db, caller, project);
-        const sections = fmtNowAndNext(await boardOf(db, p.id), { from, shown: BOARD_SHOWN.read });
+        const sections = fmtNext(await boardOf(db, p.id), { from, shown: BOARD_SHOWN.read });
         return text(sections.length > 0 ? sections.slice(0, sections.at(-1) === "" ? -1 : undefined).join("\n") : "no order recorded - set one with set_next");
       }),
   );

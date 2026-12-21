@@ -195,17 +195,17 @@ describe("resume", () => {
       { ref: "ABOUT-1", title: "Open questions", depth: 0 },
       { ref: "DATA-2", title: "the storage model", depth: 0 },
     ]);
-    // Two open items is well under FULL_BOARD_LIMIT, so the whole board is carried, after an empty Now and Next.
+    // Two open items is well under FULL_BOARD_LIMIT, so the whole board is carried, after an empty Next.
     expect(pack.board).toEqual({
       kind: "full",
-      groups: { now: [], next: [], hidden: [] },
+      groups: { next: [], hidden: [] },
       items: [{ ref: "MCP-1", status: "to-do", title: "server" }], // DATA-1 is done, excluded
     });
     expect(done.status).toBe("done");
     await close();
   });
 
-  it("keeps carrying the whole board up to FULL_BOARD_LIMIT, then trims to Now and Next (PROJ-8)", async () => {
+  it("keeps carrying the whole board up to FULL_BOARD_LIMIT, then trims to Next (PROJ-8)", async () => {
     // A threshold rather than a truncation: the first 30 of 128 by (area, sort_path) would be an alphabetical
     // prefix presented as a board. So the board is carried whole or replaced, and never sliced.
     const { db, ownerId, close } = await freshDb();
@@ -229,11 +229,10 @@ describe("resume", () => {
 
     const { board } = await resumeProject(db, p.id);
     if (board.kind !== "trimmed") throw new Error("expected a trimmed board");
-    // MCP-2 is both in flight and agreed next: it is drawn once, in Now, and its place on Next is kept. MCP-1 is in
-    // flight but not on Next, so it is only counted.
-    expect(board.groups.now.map((tile) => tile.ref)).toEqual(["MCP-2"]);
-    expect(board.groups.next.map((tile) => tile.ref)).toEqual(["MCP-4"]);
-    expect(board.groups.hidden).toEqual([{ ref: "MCP-2", position: 2, tile: "MCP-2", section: "now" }]);
+    // MCP-2 is in flight and agreed next: drawn at its place, after MCP-4, since a status outranks nothing. MCP-1 is
+    // in flight but not on Next, so it is only counted.
+    expect(board.groups.next.map((tile) => tile.ref)).toEqual(["MCP-4", "MCP-2"]);
+    expect(board.groups.hidden).toEqual([]);
     // Exactly the open items not listed above, so the count can never overlap what was just printed.
     expect(board.held.total).toBe(FULL_BOARD_LIMIT + 1 - 2);
     expect(board.held.byStatus).toEqual([
@@ -244,7 +243,7 @@ describe("resume", () => {
     await close();
   });
 
-  it("leads a small board with Now and Next too, listing only the open items they do not draw (PROJ-16)", async () => {
+  it("leads a small board with Next too, listing only the open items they do not draw (PROJ-16)", async () => {
     // The same board on a project of any size, so `get_project` never shows Next differently from `set_next`.
     const { db, ownerId, close } = await freshDb();
     const p = await project(db, ownerId);
@@ -293,7 +292,7 @@ describe("resume", () => {
 
     const { board } = await resumeProject(db, p.id);
     if (board.kind !== "trimmed") throw new Error("expected a trimmed board");
-    expect(board.groups).toEqual({ now: [], next: [], hidden: [] });
+    expect(board.groups).toEqual({ next: [], hidden: [] });
     expect(board.held.total).toBe(FULL_BOARD_LIMIT + 1); // everything is held, and the reply has to say so
     await close();
   });

@@ -1,5 +1,5 @@
 /**
- * The Next pane (`VIEW-75.1`, `PROJ-16`): Now, then the Next list, each entry a tile, a push's open work listed
+ * The Next pane (`VIEW-75.1`, `PROJ-16`): the Next list, each entry a tile, a push's open work listed
  * under it. Drawn from `nextBoard`, the layout `get_project` uses, so the pane and the text a session reads put every
  * item in the same place and number Next the same way; this file only draws it.
  *
@@ -100,7 +100,6 @@ export function NextPane({
     );
   };
 
-  // Now's tiles are numbered by their place on Next too, so every number on the list is drawn where its item is.
   const tile = (t: BoardTile) => {
     const hasLane = t.members.length > 0 || t.elsewhere.length > 0;
     const open = hasLane && !folded.has(t.ref);
@@ -168,18 +167,10 @@ export function NextPane({
         </button>
       </div>
       <div className="next-board">
-        {board.now.length > 0 && (
-          <section aria-label="Now">
-            <h3 className="next-board__section">Now</h3>
-            <ul className="next-board__tiles">{board.now.map((t) => tile(t))}</ul>
-          </section>
-        )}
-        {board.next.length > 0 && (
-          <section aria-label="Next entries">
-            <h3 className="next-board__section">Next</h3>
-            <ul className="next-board__tiles">{board.next.map((t) => tile(t))}</ul>
-          </section>
-        )}
+        {/* The pane's own heading names it, so the list has none (a "Next" under "Next" read as a stutter). */}
+        <ul className="next-board__tiles" aria-label="Next entries">
+          {board.next.map((t) => tile(t))}
+        </ul>
       </div>
     </aside>
   );

@@ -53,8 +53,8 @@ describe("the agreed order (PROJ-8)", () => {
   });
 
   it("keeps an item in review in its place (PROJ-16)", async () => {
-    // A pull request waiting on review is still work to see through, drawn in Now with what is in progress. Every
-    // reader of the order shares this filter, so they number Next alike.
+    // A pull request waiting on review is still work to see through. Every reader of the order shares this filter, so
+    // they number Next alike.
     const { db, ownerId, close } = await freshDb();
     const p = await project(db, ownerId);
     for (const title of ["one", "two"]) await createItem(db, { projectId: p.id, area: "MCP", title }, ACTOR);
@@ -63,8 +63,10 @@ describe("the agreed order (PROJ-8)", () => {
     await setStatus(db, { projectId: p.id, ref: "MCP-1", status: "review" }, ACTOR);
     expect(await nextRefs(db, p.id)).toEqual(["MCP-1", "MCP-2"]);
     const board = await boardOf(db, p.id);
-    expect(board.now.map((tile) => [tile.ref, tile.position])).toEqual([["MCP-1", 1]]);
-    expect(board.next.map((tile) => [tile.ref, tile.position])).toEqual([["MCP-2", 2]]);
+    expect(board.next.map((tile) => [tile.ref, tile.position])).toEqual([
+      ["MCP-1", 1],
+      ["MCP-2", 2],
+    ]);
     await close();
   });
 

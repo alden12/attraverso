@@ -25,7 +25,7 @@ import { Metrics } from "./Metrics";
 // for (VIEW-4).
 import { canWrite, emptyViewNotice, saveLayout, setInNext, type Plan, type Selection } from "./store";
 import { useExtensions, type ViewerPage } from "./extensions";
-import { areaOf, areasOf, STATUSES, type Status, splitScope } from "../scripts/tickets";
+import { areaOf, areasOf, parentRef, STATUSES, type Status, splitScope } from "../scripts/tickets";
 import { areaColours, areaIdFor, areaOfId, boundsOf, buildGraph, buildEdges, EDGE_LIT, EDGE_REST, elsewhereProjectOf, endOnBoxes, filteredOut, foreignBoxIdFor, isAreaId, isElsewhere, memoryOf, nestedEdges, overviewIdFor, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 import { ItemNodeView } from "./ItemNode";
 import { AreaGroupNode, AreaOverviewNode } from "./AreaGroupNode";
@@ -40,7 +40,7 @@ import { spanBy, type CalendarDates } from "./calendarDates";
 import type { BoardGroup } from "./Board";
 import { Logo } from "./Logo";
 import { Search } from "./Search";
-import { Dependencies } from "./Dependencies";
+import { ItemList } from "./ItemList";
 import type { Missing } from "./ItemRow";
 import { ProjectMenu, useShownNested } from "./ProjectMenu";
 import { fetchHostTabs, fetchItem, pageHash, writeToken, type HostTab, type ItemDetail, type PageRoute, type SearchHit } from "./store";
@@ -412,7 +412,7 @@ export function App({
     () => (project?.next ?? NO_REFS).flatMap((ref) => items.find((item) => item.id === ref) ?? []),
     [project, items],
   );
-  // The pane's board (PROJ-16): Now, then the Next entries as tiles with their open work, laid out by the same
+  // The pane's board (PROJ-16): the Next entries as tiles with their open work, laid out by the same
   // `nextBoard` as get_project's text, so the two agree on every place and number. Every loaded project's items
   // resolve a push's `key:REF` members, this one's included, as `boardOf` seeds them: a dep naming this project by its
   // own key is valid, and leaving the key out would draw it as a plan not loaded. One not loaded is drawn as such.
@@ -420,7 +420,7 @@ export function App({
     const elsewhere = new Map(plan.projects.map((p) => [p.key, p.key === project?.key ? items : p.items] as const));
     return nextBoard({ next: project?.next ?? NO_REFS, items, elsewhere });
   }, [plan.projects, project, items]);
-  const nextEmpty = nextTiles.now.length === 0 && nextTiles.next.length === 0;
+  const nextEmpty = nextTiles.next.length === 0;
   // An empty board has nothing to show, so asking for it shows nothing rather than an empty pane.
   // The board shows the agreed order as its first lane, so the pane would only repeat it there. Over a package's page
   // it opens docked beside the page as any pane does, unless it is the board's suppressed one (`showPage`).
@@ -565,6 +565,21 @@ export function App({
     },
     [items, plan.projects],
   );
+  /** An item's direct sub-items, named as its ref is: `key:REF.1` under `key:REF`, so each resolves in its own plan. */
+  const childrenOf = useMemo(() => {
+    const index = new Map<string, string[]>();
+    const add = (key: string | null, pool: readonly RoadmapItem[]) => {
+      for (const item of pool) {
+        const parent = parentRef(item.id);
+        if (parent === null) continue;
+        const named = (ref: string) => (key === null ? ref : `${key}:${ref}`);
+        index.set(named(parent), [...(index.get(named(parent)) ?? []), named(item.id)]);
+      }
+    };
+    add(null, items);
+    for (const other of plan.projects) add(other.key, other.key === project?.key ? items : other.items);
+    return (ref: string): readonly string[] => index.get(ref) ?? NO_REFS;
+  }, [items, plan.projects, project]);
   const projectOpened = useCallback(
     (node: RoadmapNode): string | undefined => {
       if (node.type === "ghost") return loadedKeys.has(node.data.project) ? node.data.project : undefined;
@@ -1002,6 +1017,19 @@ export function App({
   const selectInProject = (key: string, ref: string) => {
     if (key === project?.key) setSelectedId(ref);
     else window.location.hash = `${encodeURIComponent(key)}/${encodeURIComponent(ref)}`;
+  };
+  /** What the item pane's lists of items share: a ref naming another project (`key:REF`) opens that project on the
+   *  item when this viewer has it loaded; one that isn't loaded has nowhere to go, so its row says so. */
+  const itemListRows = {
+    resolve: resolveRef,
+    childrenOf,
+    colourOf: nextColourOf,
+    hidden: hiddenIds,
+    pick: (ref: string) => {
+      const scope = splitScope(ref);
+      if (scope === null) return () => setSelectedId(ref);
+      return loadedKeys.has(scope.project) ? () => selectInProject(scope.project, scope.ref) : undefined;
+    },
   };
   /**
    * The open item's body, comments and images, fetched when the pane opens it (VIEW-29) rather than carried for
@@ -1638,7 +1666,7 @@ export function App({
               onClick={() => (listPane === "next" ? setListShown(null) : openList("next"))}
               title="The order agreed with set_next"
             >
-              Next<span className="chip__count">{nextTiles.now.length + nextTiles.next.length}</span>
+              Next<span className="chip__count">{nextTiles.next.length}</span>
             </button>
           )}
           </div>
@@ -1687,7 +1715,7 @@ export function App({
               nextList={
                 nextEmpty || !narrow
                   ? undefined
-                  : { count: nextTiles.now.length + nextTiles.next.length, open: listPane === "next", toggle: () => (listPane === "next" ? setListShown(null) : openList("next")) }
+                  : { count: nextTiles.next.length, open: listPane === "next", toggle: () => (listPane === "next" ? setListShown(null) : openList("next")) }
               }
               selected={project && selectedId ? { project: project.key, ref: selectedId } : null}
               onSelect={selectInProject}
@@ -1929,22 +1957,14 @@ export function App({
               )}
             </div>
             {/* First below the prose: what has to be done before it, each with its status and title. A dependency
-                naming another project (`key:REF`) opens that project on the item when this viewer has it loaded, as a
-                calendar entry from another project does (a push's work often lives in a nested plan, PROJ-16); one
-                that isn't loaded has nowhere to go, so its row says so and takes no click. */}
+                naming another project opens it on the item, as a calendar entry from another project does (a push's
+                work often lives in a nested plan, PROJ-16). */}
             {selected.deps.length > 0 && (
-              <Dependencies
-                deps={selected.deps}
-                resolve={resolveRef}
-                colourOf={nextColourOf}
-                hidden={hiddenIds}
-                pick={(dep) => {
-                  const scope = splitScope(dep);
-                  if (scope === null) return () => setSelectedId(dep);
-                  return loadedKeys.has(scope.project) ? () => selectInProject(scope.project, scope.ref) : undefined;
-                }}
-                {...sectionProps("dependencies")}
-              />
+              <ItemList title="Depends on" refs={selected.deps} {...itemListRows} {...sectionProps("dependencies")} />
+            )}
+            {/* Then what it is made of (VIEW-85), which otherwise shows only as the box framing them on the graph. */}
+            {childrenOf(selected.id).length > 0 && (
+              <ItemList title="Sub-items" refs={childrenOf(selected.id)} {...itemListRows} {...sectionProps("sub-items")} />
             )}
             {/* Below the prose and above the attachments: the body is the item's settled reasoning, and its
                 measurements are evidence about it, which is the slot attachments already established. */}

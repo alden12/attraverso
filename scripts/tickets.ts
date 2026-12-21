@@ -31,8 +31,8 @@ export type Status = keyof typeof STATUSES;
 
 /**
  * The order a listing sorts statuses in (Alden, 2026-12-21): what is settled first, context then done, then open work
- * from the nearest finished (review) to the least shaped (planning). The Next pane's lanes and Now, and an item's
- * dependencies, all sort by it, so a status sits in the same place in every list. A `Record` rather than a list, so a
+ * from the nearest finished (review) to the least shaped (planning). The Next pane's lanes and an item's lists
+ * (dependencies, sub-items) all sort by it, so a status sits in the same place in every list. A `Record` rather than a list, so a
  * new status fails the type check until it has a place.
  */
 export const STATUS_ORDER = { context: 0, done: 1, review: 2, "in-progress": 3, "to-do": 4, planning: 5 } as const satisfies Record<

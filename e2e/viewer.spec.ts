@@ -220,7 +220,7 @@ test.describe("the served store", () => {
     );
     await page.goto("/#apm/MCP-1");
     await page.reload();
-    const deps = page.locator(".dependencies");
+    const deps = page.getByRole("list", { name: "Depends on" });
     // Not loaded here: its row says so, and takes no click.
     const gone = deps.locator(".item-row", { hasText: "gone:GONE-1" });
     await expect(gone).toContainText("its plan is not loaded");
@@ -241,6 +241,63 @@ test.describe("the served store", () => {
     await expect(page.locator(".detail .detail__id")).toHaveText("OTH-1");
   });
 
+  test("lists an item's sub-items, and opens a dependency's in place, another project's too (VIEW-85)", async ({ page }) => {
+    const item = (ref: string, status: string, deps?: string[]) => ({ ref, area: ref.split("-")[0], title: `title of ${ref}`, status, deps });
+    await page.route("**/api/store", (route) =>
+      route.fulfill({
+        json: {
+          path: "/tmp/subitems.yaml",
+          store: {
+            projects: [
+              {
+                key: "apm",
+                name: "AI PM",
+                items: [
+                  item("MCP-1", "to-do", ["MCP-2", "other:OTH-1"]),
+                  item("MCP-2", "in-progress"),
+                  item("MCP-2.1", "done"),
+                  item("MCP-2.2", "to-do"),
+                  item("MCP-2.2.1", "in-progress"),
+                ],
+              },
+              { key: "other", name: "Other", items: [item("OTH-1", "to-do"), item("OTH-1.1", "review")] },
+            ],
+          },
+        },
+      }),
+    );
+    await page.goto("/#apm/MCP-1");
+    await page.reload();
+    const deps = page.getByRole("list", { name: "Depends on" });
+    // MCP-1 has no sub-items, so no such section.
+    await expect(page.getByRole("button", { name: /^Sub-items/ })).toHaveCount(0);
+
+    // Folded, the button says how many are done, and its hover how many are at each status.
+    const fold = deps.getByRole("button", { name: "Unfold MCP-2's sub-items" });
+    await expect(fold).toHaveText("▸ 1/2");
+    await expect(fold).toHaveAttribute("title", "Sub-items: 1 done, 1 to-do");
+    await fold.click();
+    const nested = deps.locator(".item-list--nested");
+    await expect(nested.locator(".next__id")).toHaveText(["MCP-2.1", "MCP-2.2"]);
+    // A sub-item with its own opens them too.
+    await nested.getByRole("button", { name: "Unfold MCP-2.2's sub-items" }).click();
+    await expect(nested.locator(".next__id", { hasText: "MCP-2.2.1" })).toBeVisible();
+    await deps.getByRole("button", { name: "Fold MCP-2's sub-items" }).click();
+    await expect(nested).toHaveCount(0);
+
+    // Another project's dependency opens its own plan's sub-items, named with its key.
+    await deps.getByRole("button", { name: "Unfold other:OTH-1's sub-items" }).click();
+    await expect(deps.locator(".item-list--nested .item-row")).toContainText("other:OTH-1.1");
+
+    // The parent itself lists them in a section of their own, and a row goes to the sub-item.
+    await deps.locator(".item-row", { hasText: "MCP-2" }).first().click();
+    await expect(page.locator(".detail .detail__id")).toHaveText("MCP-2");
+    const subItems = page.getByRole("list", { name: "Sub-items" });
+    await expect(subItems.locator(":scope > li .next__id")).toHaveText(["MCP-2.1", "MCP-2.2"]);
+    await subItems.locator(".item-row", { hasText: "MCP-2.1" }).click();
+    await expect(page.locator(".detail .detail__id")).toHaveText("MCP-2.1");
+  });
+
   test("opens the detail pane with the ticket's own prose", async ({ page }) => {
     await page.locator(".item-node", { hasText: "DATA-1" }).first().click();
 
@@ -250,7 +307,7 @@ test.describe("the served store", () => {
     await expect(detail.locator(".detail__title")).toHaveText(items.find((item) => item.ref === "DATA-1")!.title);
     // The body is the ticket's stored prose, so this proves the detail pane shows the right ticket's description.
     await expect(detail.locator(".detail__doc")).toContainText("Drizzle ORM over");
-    await expect(detail.locator(".dependencies")).toContainText("PLAT-1");
+    await expect(detail.getByRole("list", { name: "Depends on" })).toContainText("PLAT-1");
   });
 
   test("shows the status as a label, not a control, because the dev server may never write", async ({ page }) => {
@@ -269,7 +326,7 @@ test.describe("the served store", () => {
     await page.locator(".item-node", { hasText: "DATA-3" }).first().click();
     const dependency = items.find((item) => item.ref === "DATA-1")!;
     // Anchored: a ref is a prefix of its siblings' (DATA-1 of DATA-14), so a substring match is a trap here.
-    const row = page.locator(".dependencies .item-row").filter({ has: page.locator(".next__id", { hasText: /^DATA-1$/ }) });
+    const row = page.getByRole("list", { name: "Depends on" }).locator(".item-row").filter({ has: page.locator(".next__id", { hasText: /^DATA-1$/ }) });
     await expect(row.locator(".next__title")).toHaveText(dependency.title);
     await expect(row.locator(".item-row__status")).toHaveAttribute("title", dependency.status);
     // A done one's ref is struck through, as on its card.
@@ -278,7 +335,7 @@ test.describe("the served store", () => {
     // A section like the others: folded to its heading and count, and open again.
     const head = page.getByRole("button", { name: /^Depends on/ });
     await head.click();
-    await expect(page.locator(".dependencies")).toHaveCount(0);
+    await expect(page.getByRole("list", { name: "Depends on" })).toHaveCount(0);
     await head.click();
 
     await row.click();
@@ -680,7 +737,7 @@ test.describe("several projects in one store", () => {
     await expect(list.locator(".next-tile__main")).toHaveCount(2);
   });
 
-  test("draws Now and Next as tiles, a push's open work under it, and keeps a fold (VIEW-75.1)", async ({ page }) => {
+  test("draws Next as tiles, a push's open work under it, and keeps a fold (VIEW-75.1)", async ({ page }) => {
     await page.route("**/api/store", (route) =>
       route.fulfill({
         json: {
@@ -714,22 +771,22 @@ test.describe("several projects in one store", () => {
     await page.locator(".topbar .toolbtn", { hasText: "next" }).click();
     const pane = page.locator('aside.detail[aria-label="Next"]');
 
-    // Now is the Next entries in progress or in review, numbered by their place on Next (MCP-5 is in progress but not on
-    // Next, so not there). The push is
-    // numbered by its place on Next, its progress counting the done pieces (the self-scoped one resolved, not drawn as
-    // a plan not loaded) and its lane only the open ones, another plan's with its key.
+    // Every entry at its place on Next, MCP-4 in progress included: there is no Now section to lift it above the order,
+    // and the list has no heading of its own under the pane's (MCP-5 is in progress but not on Next, so not drawn).
+    // The push is numbered by its place on Next, its progress counting the done pieces (the self-scoped one resolved,
+    // not drawn as a plan not loaded) and its lane only the open ones, another plan's with its key.
     const tileOf = (ref: string) =>
       pane.locator(".next-tile").filter({ has: page.locator(".next-tile__main .next__id", { hasText: new RegExp(`^${ref}$`) }) });
-    const now = pane.getByRole("region", { name: "Now" });
-    await expect(now.locator(".next-tile__main")).toHaveText([/MCP-4/]);
-    await expect(now.locator(".next__pos")).toHaveText(["2"]);
+    await expect(pane.getByRole("region", { name: "Now" })).toHaveCount(0);
+    await expect(pane.locator("h3")).toHaveCount(0);
     const push = tileOf("PUSH-1");
     await expect(push.locator(".next-tile__main .next__pos")).toHaveText("1");
     await expect(push.locator(".next-tile__main")).toContainText("2 of 4 done");
     await expect(push.locator(".next-tile__member")).toHaveText([/web:VIEW-1/, /MCP-1/]);
-    // Numbered by place on Next, MCP-4's 2 drawn in Now; MCP-1, drawn under PUSH-1 rather than as its own tile, keeps
-    // its 5 beside it there, so every gap is explained where the item is, with no footnote.
-    await expect(pane.getByRole("region", { name: "Next entries" }).locator(".next-tile__main .next__pos")).toHaveText(["1", "3", "4"]);
+    // Numbered by place on Next; MCP-1, drawn under PUSH-1 rather than as its own tile, keeps its 5 beside it there, so
+    // every gap is explained where the item is, with no footnote.
+    await expect(pane.getByRole("list", { name: "Next entries" }).locator(".next-tile__main .next__pos")).toHaveText(["1", "2", "3", "4"]);
+    await expect(tileOf("MCP-4").locator(".next-tile__main .next__pos")).toHaveText("2");
     await expect(push.locator(".next-tile__member", { hasText: "MCP-1" }).locator(".next-tile__place")).toHaveText("#5");
     await expect(pane.getByText("Also on Next")).toHaveCount(0);
 

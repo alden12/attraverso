@@ -50,8 +50,7 @@ async function storedRefs(tx: Tx, projectId: OwnedProjectId): Promise<string[]> 
  * on read and are never removed on write, so reopening or undeleting an item restores its place.
  *
  * **An entry in review keeps its numbered place** (`PROJ-16`, Alden 2026-12-14). It used to drop out, as work that
- * had left your hands; but it is still work to see through, drawn in Now with the entries in progress, and dropping it
- * is how a pull request waiting on review gets forgotten. The board (`boardOf`), the viewer's feed (`asPlan`) and the
+ * had left your hands; but it is still work to see through, and dropping it is how a pull request waiting on review gets forgotten. The board (`boardOf`), the viewer's feed (`asPlan`) and the
  * library's `getNext` all read this one filter, so they number Next alike.
  */
 export async function nextRefs(db: Database, projectId: OwnedProjectId): Promise<string[]> {
@@ -126,8 +125,8 @@ export async function toggleNext(db: Database, projectId: OwnedProjectId, ref: s
 }
 
 /**
- * The Next board as `get_project`, `get_next`, `set_next` and the viewer's Next pane draw it (`PROJ-16`): Now, then
- * the Next entries as groups, each item once. The rules are `nextBoard`'s, which the viewer runs over its own feed;
+ * The Next board as `get_project`, `get_next`, `set_next` and the viewer's Next pane draw it (`PROJ-16`): the Next
+ * entries as groups, each item once. The rules are `nextBoard`'s, which the viewer runs over its own feed;
  * this only gathers its input.
  *
  * **Another project's members are resolved among the owner's own projects**, as `get_item`'s links are: on the hosted

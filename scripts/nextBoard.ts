@@ -1,5 +1,5 @@
 /**
- * Where each item is drawn on the Next board (`PROJ-16`): Now, then the Next list as groups, each item once.
+ * Where each item is drawn on the Next board (`PROJ-16`): the Next list as groups, each item once.
  *
  * Node-free, beside `tickets.ts`, because more than one thing draws this board: `get_project` and `set_next`'s reply,
  * and the viewer's Next pane (`VIEW-75.1`). Each deciding the groups for itself is how they would come to disagree.
@@ -8,31 +8,25 @@
  * open children is drawn as a group of them, one level deep, and an entry with neither is a plain row. A member that
  * is a parent stands for its open children and shows as one row with their count, not as its subtree.
  *
- * **Each item is drawn once, in the highest place it would show.** Now comes first: the Next entries in review, then
- * those in progress, derived from status, so it cannot drift. Then the other Next entries in order. An entry already
- * drawn higher up is hidden as an entry but keeps its place, so it comes back when what drew it leaves; a lane's
- * member drawn higher up is named with where it is, since the lane's progress still counts it.
+ * **Each item is drawn once, in the highest place it would show**: the Next entries in order, each taking its open
+ * members not already drawn. An entry already drawn higher up is hidden as an entry but keeps its place, so it comes
+ * back when what drew it leaves; a lane's member drawn higher up is named with where it is, since the lane's progress
+ * still counts it.
  *
- * **Now holds only what is on Next** (Alden, 2026-12-14). It was every item in progress or in review anywhere in the
- * project, which on this repo's plan was 17 tiles, mostly reviews long merged and never closed, and buried the list it
- * sat above. An in-progress item that is not on Next is in the lane of an entry that holds it, or not on the board:
- * putting it on Next is how it gets into Now, which keeps Now a choice rather than whatever a status still says. A
- * member in progress or in review stays in its entry's lane, where it is drawn first.
- *
- * **Review is part of Now** (Alden, 2026-12-14): "Now" means what is being looked at, and an entry whose pull request
- * is up is exactly that, even when not all of it has been looked at yet. A Review section of its own was weighed and
- * dropped, because a push in review drew its to-do members under a "Review" heading, which read wrong. Once Now held
- * only Next entries, the stale reviews that had buried it could no longer get in.
+ * **There is no Now section** (Alden, 2026-12-21). It drew the Next entries in progress or in review above the list,
+ * and a status says what was started, not what is being worked on: an entry left in progress by an earlier push that
+ * never finished jumped above the order that was agreed. The order is the agreement, so it wins; a tile's status icon
+ * still says what is under way. Before that it was every item in progress or in review anywhere, 17 tiles on this
+ * plan, which is the same problem larger.
  */
 import { parentRef, splitScope, STATUS_ORDER, STATUS_VALUES, STATUSES, type RoadmapItem } from "./tickets";
 
 /** What the board needs of an item. `deps` may name another project's item as `key:REF`. */
 export type BoardItem = Pick<RoadmapItem, "id" | "status" | "title" | "deps">;
 
-/** Where an item is drawn: the tile it is in (its own ref when it is a tile) and which section that tile is in. */
+/** Where an item is drawn: the tile it is in, its own ref when it is a tile. */
 export interface Place {
   tile: string;
-  section: "now" | "next";
 }
 
 export interface BoardMember {
@@ -50,7 +44,7 @@ export interface BoardMember {
 export interface BoardTile {
   ref: string;
   item: BoardItem;
-  /** Its place on Next, from 1: every tile, Now's included, is a Next entry. */
+  /** Its place on Next, from 1. */
   position: number;
   /** Its open members not drawn higher up: in review, then in progress, then by their own place on Next, then by ref. */
   members: BoardMember[];
@@ -62,7 +56,6 @@ export interface BoardTile {
 }
 
 export interface NextBoard {
-  now: BoardTile[];
   next: BoardTile[];
   /** Next entries drawn higher up rather than as their own tile, with their place kept. */
   hidden: (Place & { ref: string; position: number })[];
@@ -75,19 +68,15 @@ export const MEMBERS_SHOWN = 6;
 /** Where an item is drawn, in words, for a lane naming a member that shows higher up: one wording for the pack and
  *  the pane. */
 export const describePlace = (place: Place & { ref: string }): string =>
-  place.tile === place.ref
-    ? `${place.ref} is ${place.section === "now" ? "in Now" : "its own entry on Next"}`
-    : `${place.ref} is under ${place.tile}${place.section === "now" ? " in Now" : ""}`;
+  place.tile === place.ref ? `${place.ref} is its own entry on Next` : `${place.ref} is under ${place.tile}`;
 
 const isOpen = (item: BoardItem | null): boolean => item === null || STATUSES[item.status].open;
-/** The statuses that put a Next entry in Now. */
-const ACTIVE = new Set<string>(["in-progress", "review"]);
 
 /**
  * By `STATUS_ORDER`, as every listing: review first (Alden, 2026-12-15), since what is up for review is waiting on
  * someone now and leaving it under work still being built is how a pull request sits unread, then in progress, to-do
- * and planning. Ties fall to the place on Next, then the ref. Orders Now's tiles and every lane's members, which are
- * all open, so done and context never meet it here.
+ * and planning. Ties fall to the place on Next, then the ref. Orders every lane's members, which are all open, so
+ * done and context never meet it here.
  *
  * An item that can't be found (its plan isn't loaded) goes after every status, having none.
  */
@@ -194,36 +183,13 @@ export function nextBoard({
     membersCache.set(ref, members);
     return members;
   };
-  const openMembers = (ref: string) => membersOf(ref).filter((member) => isOpen(member.item));
-
   const entries = next.flatMap((ref) => {
     const item = here.byRef.get(ref);
     return item !== undefined && isOpen(item) ? [item] : [];
   });
-  const active = entries.filter((entry) => ACTIVE.has(entry.status));
-  // An entry in Now drawn under another's tile is not a tile of its own, unless that other one is itself drawn
-  // under a third: then it is the nearest one kept that holds it. A cycle (two entries each the other's member) keeps
-  // the one asked about first.
-  const holds = new Map(active.map((c) => [c.id, new Set(openMembers(c.id).map((m) => m.ref))]));
-  const kept = new Map<string, boolean>();
-  const asking = new Set<string>();
-  const isKept = (ref: string): boolean => {
-    const known = kept.get(ref);
-    if (known !== undefined) return known;
-    if (asking.has(ref)) return true;
-    asking.add(ref);
-    const held = active.some((c) => c.id !== ref && holds.get(c.id)!.has(ref) && isKept(c.id));
-    asking.delete(ref);
-    kept.set(ref, !held);
-    return !held;
-  };
-  // Review before in progress, each in Next order (`entries` is, and the sort is stable). Drawn in this order too, so
-  // a member two of them hold goes to the one drawn first.
-  const roots = active.filter((c) => isKept(c.id)).sort((a, b) => statusRank(a) - statusRank(b));
 
   const drawn = new Map<string, Place>();
-  for (const root of roots) drawn.set(root.id, { tile: root.id, section: "now" });
-  const tile = (item: BoardItem, section: Place["section"]): BoardTile => {
+  const tile = (item: BoardItem): BoardTile => {
     const all = membersOf(item.id);
     const members: BoardMember[] = [];
     const away: BoardTile["elsewhere"] = [];
@@ -239,7 +205,7 @@ export function nextBoard({
       const place = drawn.get(member.ref);
       if (place !== undefined) away.push({ ref: member.ref, ...place });
       else {
-        drawn.set(member.ref, { tile: item.id, section });
+        drawn.set(member.ref, { tile: item.id });
         members.push(member);
       }
     }
@@ -256,17 +222,16 @@ export function nextBoard({
     };
   };
 
-  const now = roots.map((root) => tile(root, "now"));
   const lanes: BoardTile[] = [];
   const hidden: NextBoard["hidden"] = [];
   for (const entry of entries) {
     const place = drawn.get(entry.id);
     if (place !== undefined) hidden.push({ ref: entry.id, position: position.get(entry.id)!, ...place });
     else {
-      drawn.set(entry.id, { tile: entry.id, section: "next" });
-      lanes.push(tile(entry, "next"));
+      drawn.set(entry.id, { tile: entry.id });
+      lanes.push(tile(entry));
     }
   }
-  return { now, next: lanes, hidden };
+  return { next: lanes, hidden };
 }
 

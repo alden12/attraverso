@@ -477,7 +477,7 @@ describe("asPlan (VIEW-15)", () => {
     const plan = one(asPlan(await exportStore(db, ownerId)).projects);
     expect(plan.next).toEqual(["MCP-1", "MCP-4", "MCP-5"]);
     const board = await boardOf(db, p.id);
-    const positions = [...board.now, ...board.next].map((t) => [t.ref, t.position] as const);
+    const positions = board.next.map((t) => [t.ref, t.position] as const);
     expect(new Map(positions)).toEqual(new Map(plan.next?.map((ref, index) => [ref, index + 1] as const)));
     await close();
   });
