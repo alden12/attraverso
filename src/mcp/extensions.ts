@@ -1,64 +1,23 @@
 /**
- * Optional packages the loopback viewer host serves beside the plan, when they are installed next to attraverso.
+ * What the loopback viewer host serves beside the plan under a path of its own: today the reviewer's data, for the
+ * viewer's built-in Reviews page (`reviews.ts`, VIEW-74.2.3). Each gives a path prefix, a label for the viewer's tab,
+ * and a web-standard handler (`Request` in, a `Response` or undefined out), which the host runs for every request
+ * under that prefix before its own routes, guarded by its rebinding and write checks.
  *
- * Nothing here depends on them: each is tried by name at startup, by a dynamic import of a string, so the build and
- * the type check never see it, and a package that isn't installed is simply absent. One that is gives a path prefix,
- * a label for the viewer's tab, and a web-standard handler (`Request` in, a `Response` or undefined out), which the
- * host runs for every request under that prefix before its own routes.
+ * They were optional packages, found by name at startup (VIEW-74.1); built in, they are what the host is made with.
  *
  * Nothing here writes to stdout: this runs inside the stdio MCP process, where stdout is the protocol.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 
-/** What an extension package exports as `viewerExtension`, made for the plans the host serves. */
+/** One thing served under a prefix. */
 export interface ViewerExtension {
   /** The path it answers under, `/name`, with no trailing slash. */
   prefix: string;
   /** Its tab's label in the viewer. */
   label: string;
   handle(request: Request): Promise<Response | undefined>;
-}
-
-type Factory = (options: { plans: string[] }) => ViewerExtension;
-
-/** The packages tried, by the module each exports its extension from. */
-export const OPTIONAL_EXTENSIONS = ["@traverso/pr-reviewer/host"];
-
-/**
- * Whether `error` says the package itself isn't installed, rather than that it is and something it imports is missing.
- * Both are the same error code, and the second's message names the package too, in the path it was imported from, so
- * the test is what the message quotes as not found: the package (Node) or a path in it (vite's runner, in development).
- */
-const isMissing = (error: unknown, specifier: string): boolean => {
-  const code = (error as { code?: string }).code;
-  const message = error instanceof Error ? error.message : String(error);
-  const name = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
-  const notFound = /Cannot find (?:package|module) '([^']+)'/.exec(message)?.[1];
-  const named = notFound === name || notFound?.startsWith(`${name}/`) === true;
-  return (code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND") && named;
-};
-
-/**
- * The extensions installed here, each made for `plans` (the plan files the host serves, primary first). One that is
- * installed but fails to load is reported on stderr and left out, rather than taking the viewer down with it.
- */
-export async function loadExtensions(plans: string[], specifiers = OPTIONAL_EXTENSIONS): Promise<ViewerExtension[]> {
-  const loaded = await Promise.all(
-    specifiers.map(async (specifier) => {
-      try {
-        const module = (await import(/* @vite-ignore */ specifier)) as { viewerExtension?: Factory };
-        if (typeof module.viewerExtension !== "function") throw new Error("it exports no viewerExtension");
-        return [module.viewerExtension({ plans })];
-      } catch (error) {
-        if (!isMissing(error, specifier)) {
-          process.stderr.write(`viewer: ${specifier} is installed but did not load: ${String(error)}\n`);
-        }
-        return [];
-      }
-    }),
-  );
-  return loaded.flat();
 }
 
 /** The extension a path belongs to, if any. */

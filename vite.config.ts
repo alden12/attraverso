@@ -2,6 +2,8 @@
 import { defineConfig } from "vitest/config";
 import { chmod } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { reviewerAliases } from "./scripts/reviewerSource";
 
 /**
  * The Node side: the MCP server's distributable bundle, and the vitest config the domain tests run under.
@@ -13,6 +15,8 @@ import { join } from "node:path";
  * cost is a plain node process rather than a dev-time transform.
  */
 export default defineConfig({
+  // The reviewer's server and app, compiled in from source (`scripts/reviewerSource.ts`).
+  resolve: { alias: reviewerAliases(fileURLToPath(new URL(".", import.meta.url))) },
   build: {
     ssr: "src/mcp/server.ts",
     outDir: "dist",

@@ -123,14 +123,14 @@ export async function saveLayout(projectKey: string, layout: Record<string, { x:
  */
 export const CHANGES_ENDPOINT = "/api/changes";
 
-/** A tab an optional package the host found adds beside the views: its label and the page it opens. */
+/** A page's tab the host serves the data for, beside the views: its label and the path its data is under. */
 export interface HostTab {
   label: string;
   path: string;
 }
 
 /**
- * The tabs the host's optional packages add (the loopback host lists them at `/api/extensions`); none from a host
+ * The tabs whose data the host serves (the loopback host lists them at `/api/extensions`); none from a host
  * without that route, the dev server or the static site, so a missing list is simply no tabs.
  */
 export async function fetchHostTabs(): Promise<HostTab[]> {

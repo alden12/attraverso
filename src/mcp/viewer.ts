@@ -44,7 +44,8 @@ import { getProjectByKey } from "../domain/projects";
 import type { Caller } from "./tools";
 import { createFileMediaStore, mediaDirFor, unacceptable, type MediaStore } from "../media/store";
 import { layoutSave, nextChange, parseBody, readBody, ticketChange } from "./requests";
-import { extensionFor, loadExtensions, OPTIONAL_EXTENSIONS, serveExtension, type ViewerExtension } from "./extensions";
+import { extensionFor, serveExtension, type ViewerExtension } from "./extensions";
+import { reviewsExtension } from "./reviews";
 import { nestingOf } from "../serialise/nesting";
 
 /** Above the dev server's 5176 so both can run at once (developing the viewer while a Desktop server is up). */
@@ -187,13 +188,13 @@ export function createViewerHost(
   sources: ViewerSources,
   store: StoreAccess,
   caller: Caller,
-  // The optional packages tried (`extensions.ts`); a test names its own rather than whatever is installed.
-  { extensions: tried = OPTIONAL_EXTENSIONS }: { extensions?: string[] } = {},
+  // What is served beside the plan under its own path (`extensions.ts`), made for the plans served; a test makes its own.
+  { extensions: make = (plans) => [reviewsExtension({ plans })] }: { extensions?: (plans: string[]) => ViewerExtension[] } = {},
 ): ViewerHost {
   let started: Promise<string> | null = null;
   let server: Server | null = null;
   let bound = 0;
-  // Optional packages served beside the plan (`extensions.ts`), found when the viewer first starts.
+  // Served beside the plan (`extensions.ts`), made when the viewer first starts.
   let extensions: ViewerExtension[] = [];
   const token = randomBytes(24).toString("hex");
   const { media, storePath } = sources;
@@ -221,7 +222,7 @@ export function createViewerHost(
   ];
 
   /** Why this request may not write, or null to let it through. See `TOKEN_HEADER` for what each check stops. */
-  // The two checks every write passes, core's and an optional package's alike, so the two can't drift apart.
+  // The two checks every write passes, core's and what is served beside the plan alike, so the two can't drift apart.
   const writeRefusal = (request: IncomingMessage): string | null => {
     if (request.headers[TOKEN_HEADER] !== token) return "missing or wrong write token";
     if (!sameOrigin(request, bound)) return "cross-origin writes are refused";
@@ -268,7 +269,7 @@ export function createViewerHost(
     // static assets below skip it: they are files, not state, and a page load asks for a dozen of them.
     if (path.startsWith("/api/") || path.startsWith("/media/")) await store.refresh();
 
-    // What the optional packages found at startup add, for the viewer's tabs; empty where none is installed.
+    // What is served beside the plan, for the viewer's tabs: the built-in pages show when their data is here.
     if (path === "/api/extensions") {
       return json(200, extensions.map(({ prefix, label }) => ({ path: `${prefix}/`, label })));
     }
@@ -471,16 +472,7 @@ export function createViewerHost(
         if (findViewerBuild() === null) {
           throw new Error("the viewer has not been built yet - run `yarn viewer:build` in the repo, then ask again");
         }
-        extensions = await loadExtensions([...(store.paths?.() ?? [])], tried);
-        // Said either way, on stderr: at work an absent reviewer meant no PRs tab and no word why, and the way to
-        // install it was found by reading OPTIONAL_EXTENSIONS. Named from `tried` alone, since which package gives
-        // which tab is the README's to say. One line, once per viewer start.
-        process.stderr.write(
-          extensions.length > 0
-            ? `viewer: serving ${extensions.map(({ label, prefix }) => `${label} at ${prefix}/`).join(", ")}\n`
-            : `viewer: no optional packages found beside attraverso (tried ${tried.join(", ")}); ` +
-                "install one next to it to add its tab\n",
-        );
+        extensions = make([...(store.paths?.() ?? [])]);
 
         const candidate = createServer((request, response) => {
           // The change stream is held open rather than answered, so it goes around `handler` and its one-shot
@@ -492,10 +484,10 @@ export function createViewerHost(
             });
             return;
           }
-          // An optional package's own paths go to it, after the same rebinding check as everything else, and with
-          // core's two write checks for anything but a read: the write token and the same origin, so a package's
-          // writes are guarded exactly as core's are. Its paths are its own, so what it leaves unanswered is a 404
-          // rather than core's: its body may already have been read.
+          // What is served beside the plan gets its own paths, after the same rebinding check as everything else, and
+          // with core's two write checks for anything but a read: the write token and the same origin, so its writes
+          // (the reviewer's reading log) are guarded exactly as core's are. What it leaves unanswered is a 404 rather
+          // than core's: its body may already have been read.
           const extension = extensionFor(extensions, (request.url ?? "/").split("?")[0]!);
           if (extension !== undefined && addressedToUs(request, bound)) {
             const reads = request.method === "GET" || request.method === "HEAD";

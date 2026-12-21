@@ -52,8 +52,8 @@ export interface ViewerExtensions {
    */
   liveRefresh?: boolean;
   /**
-   * Whether this host may serve optional packages' tabs (a reviewer's PRs), listed at `/api/extensions`. On unless a
-   * host says otherwise: the loopback host serves them. A host that never loads one (the hosted server, the static
+   * Whether this host may serve the data a built-in page's tab needs (the reviewer's PRs), listed at `/api/extensions`.
+   * On unless a host says otherwise: the loopback host serves it. A host that never does (the hosted server, the static
    * site) turns it off, so the viewer never asks for the list, rather than asking on every page load for a 404.
    */
   extensionTabs?: boolean;

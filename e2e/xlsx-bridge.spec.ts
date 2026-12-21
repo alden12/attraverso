@@ -44,7 +44,7 @@ async function withSheet(page: Page, bytes: Uint8Array) {
 
 test("draws a plan spreadsheet, follows a change to it, lists its problems, and refuses to write", async ({ page }) => {
   await withSheet(page, await writeWorkbook({ items: ROWS, context: { "How we store it": "One spreadsheet, read in the browser." } }));
-  // No server here serves an optional package's tab, so the page says `extensionTabs: false` and never asks for them.
+  // No server here serves a built-in page's data, so the page says `extensionTabs: false` and never asks for them.
   const askedForTabs: string[] = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.endsWith("/api/extensions")) askedForTabs.push(request.url());

@@ -8,7 +8,6 @@ import { existsSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { freshDb } from "../db/testing";
 import { one } from "../db/rows";
 import { createProject, listProjects } from "../domain/projects";
@@ -581,7 +580,7 @@ describe("which plan is nested in which, from where their files sit (VIEW-63.2)"
   });
 });
 
-describe("an optional package served beside the plan (DIST-2.2)", () => {
+describe("what is served beside the plan under its own path (DIST-2.2)", () => {
   let origin: string;
   let token: string;
   let close: () => Promise<void>;
@@ -591,19 +590,6 @@ describe("an optional package served beside the plan (DIST-2.2)", () => {
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), "apm-viewer-extension-"));
     await writeFile(join(dir, "store.yaml"), "projects: []\n");
-    // Echoes what reached it, and answers nothing under /echo/skip.
-    await writeFile(
-      join(dir, "echo.mjs"),
-      `export const viewerExtension = () => ({
-        prefix: "/echo",
-        label: "Echo",
-        async handle(request) {
-          const url = new URL(request.url);
-          if (url.pathname === "/echo/skip") return undefined;
-          return new Response(request.method + " " + url.pathname + " " + (await request.text()));
-        },
-      });`,
-    );
     const fresh = await freshDb();
     close = fresh.close;
     await createProject(fresh.db, { key: "apm", name: "AI PM", type: "software", ownerId: fresh.ownerId }, ACTOR);
@@ -612,7 +598,20 @@ describe("an optional package served beside the plan (DIST-2.2)", () => {
       fileSources(join(dir, "store.yaml")),
       { persist: async () => {}, refresh: async () => false, appendMeasurements: async () => {} },
       { ownerId: fresh.ownerId },
-      { extensions: [pathToFileURL(join(dir, "echo.mjs")).href] },
+      // Echoes what reached it, and answers nothing under /echo/skip.
+      {
+        extensions: () => [
+          {
+            prefix: "/echo",
+            label: "Echo",
+            async handle(request) {
+              const url = new URL(request.url);
+              if (url.pathname === "/echo/skip") return undefined;
+              return new Response(`${request.method} ${url.pathname} ${await request.text()}`);
+            },
+          },
+        ],
+      },
     );
     const opened = new URL(await host.open("apm"));
     origin = opened.origin;
