@@ -806,7 +806,7 @@ button.item-list__fold:hover {
 }
 .progress-ring circle {
   fill: none;
-  stroke-width: 2.5;
+  stroke-width: 2;
 }
 .progress-ring__track {
   stroke: var(--line);
