@@ -325,7 +325,7 @@ export function App({
   // data of: a link to one opened on a host without it (a bookmark, a link from another machine) would draw an empty
   // page over a hidden view, so the view shows until the host's list is in, and then the hash drops the page.
   const shownPage = page === null ? undefined : pageTabs.find((each) => each.key === page.key);
-  const pageShown = shownPage?.key ?? null;
+  const shownPageKey = shownPage?.key ?? null;
   const projectKey = project?.key ?? "";
   const unservedPage = hostTabs !== null && page !== null && shownPage === undefined && projectKey !== "";
   useEffect(() => {
@@ -337,7 +337,7 @@ export function App({
   useEffect(() => {
     if (page !== null) lastRoutes.current.set(page.key, page.route);
   }, [page]);
-  const hrefOf = useCallback((route: string | null) => pageHash(projectKey, { key: pageShown ?? "", route }), [projectKey, pageShown]);
+  const hrefOf = useCallback((route: string | null) => pageHash(projectKey, { key: shownPageKey ?? "", route }), [projectKey, shownPageKey]);
   // A Next list the board was hiding stays hidden over a page rather than carried there: the board leaves `listShown`
   // at "next" (its wide-screen default) and only suppresses the pane, so a page opened from the board would otherwise
   // show a Next pane the reader never asked for over it. Suppressed rather than closed, so the page leaves the list as
@@ -346,14 +346,14 @@ export function App({
   const [nextHiddenByBoard, setNextHiddenByBoard] = useState(false);
   // Writing the hash is the navigation, as for a project: `mount.tsx` reads the page's route from it.
   const showPage = (key: string) => {
-    if (pageShown === key) return;
-    if (view === "board" && pageShown === null && listShown === "next") setNextHiddenByBoard(true);
+    if (shownPageKey === key) return;
+    if (view === "board" && shownPageKey === null && listShown === "next") setNextHiddenByBoard(true);
     window.location.hash = pageHash(projectKey, { key, route: lastRoutes.current.get(key) ?? null });
   };
   // Choosing a view, from its button or from an item's "show in", leaves a page for it: a new entry in the history, so
   // the browser's back returns to the page where it was.
   const setView = (target: View) => {
-    if (pageShown !== null) window.location.hash = encodeURIComponent(projectKey);
+    if (shownPageKey !== null) window.location.hash = encodeURIComponent(projectKey);
     setNextHiddenByBoard(false);
     setViewShown(target);
   };
@@ -423,8 +423,8 @@ export function App({
   // An empty board has nothing to show, so asking for it shows nothing rather than an empty pane.
   // The board shows the agreed order as its first lane, so the pane would only repeat it there. Over a package's page
   // it opens docked beside the page as any pane does, unless it is the board's suppressed one (`showPage`).
-  const onBoard = view === "board" && pageShown === null;
-  const nextSuppressed = onBoard || (pageShown !== null && nextHiddenByBoard);
+  const onBoard = view === "board" && shownPageKey === null;
+  const nextSuppressed = onBoard || (shownPageKey !== null && nextHiddenByBoard);
   const listPane = listShown === "next" && (nextEmpty || nextSuppressed) ? null : listShown;
 
   // The pane's width, dragged by its left edge and remembered in this browser: how much of the graph to give up
@@ -1066,10 +1066,10 @@ export function App({
     // graph" in its menu still zooms to it. The board scrolls its card into view. The calendar stays the calendar
     // (Alden, #208's review): the pane is what a pick is for, so a dated item's month is shown and an undated one moves
     // nothing; switching views is the item menu's "Show in", a choice of its own.
-    if (pageShown === null && view === "graph") setCentreOn(item.id);
-    if (pageShown === null && view === "board") setReveal({ ref: item.id, nonce: Date.now() });
+    if (shownPageKey === null && view === "graph") setCentreOn(item.id);
+    if (shownPageKey === null && view === "board") setReveal({ ref: item.id, nonce: Date.now() });
     const span = spanBy(item, calendarDates);
-    if (pageShown === null && view === "calendar" && span !== null) setCalendarFocus({ date: span.start, nonce: Date.now() });
+    if (shownPageKey === null && view === "calendar" && span !== null) setCalendarFocus({ date: span.start, nonce: Date.now() });
     setSelectedId(item.id);
   };
 
@@ -1379,7 +1379,7 @@ export function App({
   return (
     // On a wide screen the toolbar is a sidebar down the left (VIEW-73), holding the agreed order and the context
     // sections too, so the canvas is left to the graph; a phone keeps the bar across the top.
-    <div className="app" data-sidebar={!narrow} data-page={pageShown ?? undefined}>
+    <div className="app" data-sidebar={!narrow} data-page={shownPageKey ?? undefined}>
       <header className="topbar">
         <div className="topbar__title">
           {/* The switcher takes the title's place rather than sitting beside it, since both would be saying the
@@ -1453,8 +1453,8 @@ export function App({
                 key={candidate}
                 className="toolbtn"
                 role="tab"
-                aria-selected={pageShown === null && candidate === view}
-                data-on={pageShown === null && candidate === view}
+                aria-selected={shownPageKey === null && candidate === view}
+                data-on={shownPageKey === null && candidate === view}
                 title={`Show the ${candidate}`}
                 onClick={() => setView(candidate)}
               >
@@ -1469,8 +1469,8 @@ export function App({
                 key={tab.key}
                 className="toolbtn"
                 role="tab"
-                aria-selected={pageShown === tab.key}
-                data-on={pageShown === tab.key}
+                aria-selected={shownPageKey === tab.key}
+                data-on={shownPageKey === tab.key}
                 title={`Show ${tab.label}`}
                 onClick={() => showPage(tab.key)}
               >
