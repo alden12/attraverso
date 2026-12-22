@@ -37,6 +37,7 @@
     "test:package": "vite-node package-test/smoke.ts",
     "release": "bash scripts/release.sh",
     "viewer": "vite --config roadmap/vite.config.ts",
+    "screenshots": "vite-node scripts/screenshots.ts",
     "viewer:build": "vite build --config roadmap/vite.config.ts",
     "site": "vite --config site/vite.config.ts",
     "site:build": "vite build --config site/vite.config.ts",

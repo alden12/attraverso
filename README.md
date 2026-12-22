@@ -25,7 +25,7 @@ The plan is YAML committed beside your code, reviewable in a pull request like a
 in-memory Postgres ([PGlite](https://pglite.dev)) to query.
 
 <p align="center">
-  <img src="docs/screenshots/desktop-graph.jpg" alt="The graph: each area a coloured box of its items, summarised when zoomed out" width="760">
+  <img src="docs/screenshots/desktop-graph.jpg" alt="The graph: each area a coloured box of its items, linked by what depends on what" width="760">
 </p>
 
 ## Quick start
