@@ -324,6 +324,7 @@ export function App({
     setAreaShown(null);
     setListShown(kind);
     setNextHiddenByBoard(false);
+    if (kind === "next" && onBoard) setNextAskedOnBoard(true);
   }
   /** Back from an item to where it was opened from. */
   const goBack = (from: CameFrom) => {
@@ -398,6 +399,10 @@ export function App({
   // the board did, and board, page, graph shows Next on the graph exactly as board, graph does. Asking for any list
   // over the page (`openList`) or leaving it (`setView`) ends the suppression; one opened over the page stays open.
   const [nextHiddenByBoard, setNextHiddenByBoard] = useState(false);
+  // The board never brings the Next pane in by itself, but its button opens it there (Alden, 2026-12-22): the pane's
+  // tiles, with their lanes and progress, are not what the board's Next lane shows. Asked for on the board, it stays
+  // until the board is left; choosing a view hides it again the next time the board shows.
+  const [nextAskedOnBoard, setNextAskedOnBoard] = useState(false);
   // Writing the hash is the navigation, as for a project: `mount.tsx` reads the page's route from it. The tab of the
   // page already showing goes to that page's start (the reviews list from a review), as a site's home link does: a
   // new history entry, so back returns to where it was; on the start already, it does nothing.
@@ -406,7 +411,7 @@ export function App({
       if (page !== null && page.route !== null) window.location.hash = pageHash(projectKey, { key, route: null });
       return;
     }
-    if (view === "board" && shownPageKey === null && listShown === "next") setNextHiddenByBoard(true);
+    if (onBoard && !nextAskedOnBoard && listShown === "next") setNextHiddenByBoard(true);
     window.location.hash = pageHash(projectKey, { key, route: lastRoutes.current.get(key) ?? null });
   };
   // Choosing a view, from its button or from an item's "show in", leaves a page for it: a new entry in the history, so
@@ -414,6 +419,7 @@ export function App({
   const setView = (target: View) => {
     if (shownPageKey !== null) window.location.hash = encodeURIComponent(projectKey);
     setNextHiddenByBoard(false);
+    setNextAskedOnBoard(false);
     setViewShown(target);
   };
   // Which dates the calendar places items by, and what the board's lanes are (areas, or when items were filed or
@@ -478,10 +484,11 @@ export function App({
     const elsewhere = new Map(plan.projects.map((p) => [p.key, p.key === project?.key ? items : p.items] as const));
     return nextBoard({ next: project?.next ?? NO_REFS, items, elsewhere });
   }, [plan.projects, project, items]);
-  // The board shows the agreed order as its first lane, so the pane would only repeat it there. Over a package's page
-  // it opens docked beside the page as any pane does, unless it is the board's suppressed one (`showPage`).
+  // The board shows the agreed order as its first lane, so the pane is not carried onto it, only opened there when
+  // asked for (`nextAskedOnBoard`). Over a package's page it opens docked beside the page as any pane does, unless it
+  // is the board's suppressed one (`showPage`).
   const onBoard = view === "board" && shownPageKey === null;
-  const nextSuppressed = onBoard || (shownPageKey !== null && nextHiddenByBoard);
+  const nextSuppressed = (onBoard && !nextAskedOnBoard) || (shownPageKey !== null && nextHiddenByBoard);
   const listPane = listShown === "next" && nextSuppressed ? null : listShown;
 
   // The pane's width, dragged by its left edge and remembered in this browser: how much of the graph to give up
@@ -1621,8 +1628,6 @@ export function App({
               the rail, and it opens on an empty list too, which says how to fill one. */}
           {!narrow && (
             <div className="rail-foot">
-              {/* Not on the board, which has the agreed order as a lane of its own. */}
-              {!onBoard && (
               <button
                 className="toolbtn"
                 data-on={listPane === "next"}
@@ -1634,7 +1639,6 @@ export function App({
                 </span>
                 <span className="toolbtn__sub">Next</span>
               </button>
-              )}
               <button
                 className="toolbtn"
                 data-on={listPane === "view"}

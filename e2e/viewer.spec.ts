@@ -897,9 +897,9 @@ test.describe("several projects in one store", () => {
     const board = page.getByRole("grid", { name: "Board" });
     // The corner holds the project switcher on a wide screen (VIEW-73), with no context sections here to sit beside it.
     await expect(board.getByRole("columnheader")).toHaveText(["AI PM", /planning/i, /to-do/i, /in-progress/i, /review/i, /done/i]);
-    // The board has the agreed order as a lane, so neither the pane nor the sidebar's button repeats it there.
+    // The board has the agreed order as a lane, so the pane is not carried onto it; the sidebar's button opens it.
     await expect(page.locator('aside.detail[aria-label="Next"]')).toHaveCount(0);
-    await expect(page.locator(".topbar .toolbtn", { hasText: "next" })).toHaveCount(0);
+    await expect(page.locator(".topbar .toolbtn", { hasText: "next" })).toHaveCount(1);
     // The agreed order's own lane first, then the areas in the plan's order, as the graph has them.
     const heads = board.getByRole("rowheader");
     await expect(heads.locator(".board__lane-name")).toHaveText([/Next/, /MCP/, /DATA/]);
@@ -1799,6 +1799,21 @@ test.describe("the built-in reviews page", () => {
     const backdrop = (await page.locator(".reviewer-scope .tree-backdrop").boundingBox())!;
     expect(Math.abs(backdrop.x - scope.x)).toBeLessThanOrEqual(1);
     expect(backdrop.x + backdrop.width).toBeLessThanOrEqual(pane.x + 1);
+  });
+
+  test("opens the Next pane on the board from its button, and the board hides it again once left", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await withNext(page);
+    await page.goto("/#apm");
+    await page.getByRole("tab", { name: "board" }).click();
+    await expect(nextPane(page)).toHaveCount(0);
+    await page.getByTitle("The order agreed with set_next").click();
+    await expect(nextPane(page).locator(".next-tile__main")).toHaveCount(2);
+    // Carried to the graph as any open pane is, but not brought back onto the board uninvited.
+    await page.getByRole("tab", { name: "graph" }).click();
+    await expect(nextPane(page)).toBeVisible();
+    await page.getByRole("tab", { name: "board" }).click();
+    await expect(nextPane(page)).toHaveCount(0);
   });
 
   test("does not bring a Next list the board was hiding over its page, and a row from one opened there stays on the page", async ({ page }) => {
