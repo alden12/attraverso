@@ -21,7 +21,7 @@ import { recordMeasurements } from "../domain/measurements";
 import type { MeasurementRecord } from "./measurements";
 import { YAML_FORMAT } from "./format";
 import { parse, stringify } from "yaml";
-import { adoptStore, asPlan, canonicalForms, createStoreFile, droppedKeys, exportStore, ImportConflict, importStore, openStore, parseStore, readPlanFile, resolveStorePath, resolveStorePaths, saveStore, stringifyStore } from "./store";
+import { accessTo, adoptStore, asPlan, canonicalForms, createStoreFile, droppedKeys, exportStore, ImportConflict, importStore, openStore, parseStore, readPlanFile, resolveStorePath, resolveStorePaths, saveStore, stringifyStore } from "./store";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -820,6 +820,19 @@ describe("picking up an external change (IMP-10)", () => {
     expect(await refsIn(a.db, a.ownerId)).toContain("IMP-1");
 
     await b.close();
+    await a.done();
+  });
+
+  it("hands a reloaded plan's settings to whoever reads them through its access, which the update check does (VIEW-82)", async () => {
+    // The viewer asks `settings()` on every `/api/update` rather than reading the file, so the access must pass it
+    // through and a `git pull` that turns the check off must reach it.
+    const a = await opened();
+    const access = accessTo(a.store, a.db);
+    expect(access.settings?.()).toBeUndefined();
+    const raw = parse(await readFile(a.path, "utf8")) as Record<string, unknown>;
+    await writeFile(a.path, stringify({ settings: { updateCheck: false }, ...raw }, YAML_FORMAT));
+    expect(await access.refresh()).toBe(true);
+    expect(access.settings?.()).toEqual({ updateCheck: false });
     await a.done();
   });
 

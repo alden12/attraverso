@@ -2,7 +2,7 @@
  * The viewer host's HTTP contract (VIEW-15). Two properties, both of which fail silently rather than loudly:
  * a blank page, and a graph showing work that no longer exists. Neither is visible from a passing build.
  */
-import { describe, expect, it, beforeAll, afterAll } from "vitest";
+import { describe, expect, it, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm, writeFile, mkdir, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -109,6 +109,41 @@ describe("whether a newer attraverso is out (VIEW-82)", () => {
       answer = null;
       expect(await (await fetch(`${origin}/api/update`)).json()).toBeNull();
     } finally {
+      await host.close();
+      await fresh.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // Without `updates`, the host builds the check itself and must hand it the store's settings, or a plan's
+  // `updateCheck: false` is silently ignored. The registry is stubbed with a release no install is ahead of, and the
+  // machine-wide switches cleared, so the null below can only come from the settings.
+  it("follows the store's settings.updateCheck when it builds the check itself", async () => {
+    const fresh = await freshDb();
+    const dir = await mkdtemp(join(tmpdir(), "apm-update-"));
+    const realFetch = globalThis.fetch;
+    const asked: string[] = [];
+    vi.stubEnv("CI", "");
+    vi.stubEnv("ATTRAVERSO_NO_UPDATE_CHECK", "");
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.startsWith("https://registry.npmjs.org/")) return realFetch(input, init);
+      asked.push(url);
+      return Promise.resolve(Response.json({ "dist-tags": { latest: "999.0.0" }, versions: { "999.0.0": {} } }));
+    });
+    let settings: { updateCheck?: boolean } | undefined;
+    const host = createViewerHost(fresh.db, fileSources(join(dir, "plan.yaml")), { ...store, settings: () => settings }, { ownerId: fresh.ownerId });
+    try {
+      const origin = (await host.open("apm")).replace(/\/\?t=.*$/, "");
+      expect(await (await fetch(`${origin}/api/update`)).json()).toMatchObject({ latest: "999.0.0", tag: "latest" });
+      expect(asked).toHaveLength(1);
+      settings = { updateCheck: false };
+      expect(await (await fetch(`${origin}/api/update`)).json()).toBeNull();
+      // Turned off, it does not ask npm either.
+      expect(asked).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
       await host.close();
       await fresh.close();
       await rm(dir, { recursive: true, force: true });
