@@ -109,8 +109,7 @@ copy with `node` rather than `npx`, so nothing changes until you upgrade: where 
 quietly fetch the latest release. A hook installed before 1.0 still uses `npx`; `npx attraverso install-hooks --force`
 replaces it.
 
-The viewer says when a newer release is out, with a button that copies the upgrade command. It asks npm at most once a
-day. To stop it asking, set `ATTRAVERSO_NO_UPDATE_CHECK=1` on a machine (it is off when `CI` is set), or turn it off for
+The viewer says when a newer release is out. It asks npm at most once a day. To stop it asking, set `ATTRAVERSO_NO_UPDATE_CHECK=1` on a machine (it is off when `CI` is set), or turn it off for
 a project that pins its version, in the plan file:
 
 ```yaml

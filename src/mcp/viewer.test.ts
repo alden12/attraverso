@@ -92,7 +92,7 @@ describe("the viewer host", () => {
 describe("whether a newer attraverso is out (VIEW-82)", () => {
   // The e2e suite mocks `/api/update` in the browser, since its web server has no such route, so this is the one
   // place the real route runs: through the host's checks, to the `updates` given, answered as JSON.
-  const notice = { installed: "0.9.0", latest: "1.0.0", tag: "latest", behind: 1, command: "npm install --save-dev attraverso@latest" };
+  const notice = { installed: "0.9.0", latest: "1.0.0" };
   const store = { persist: async () => {}, refresh: async () => false, appendMeasurements: async () => {} };
 
   it("answers with the check's notice, and null when there is none", async () => {
@@ -129,13 +129,13 @@ describe("whether a newer attraverso is out (VIEW-82)", () => {
       const url = String(input instanceof Request ? input.url : input);
       if (!url.startsWith("https://registry.npmjs.org/")) return realFetch(input, init);
       asked.push(url);
-      return Promise.resolve(Response.json({ "dist-tags": { latest: "999.0.0" }, versions: { "999.0.0": {} } }));
+      return Promise.resolve(Response.json({ latest: "999.0.0" }));
     });
     let settings: { updateCheck?: boolean } | undefined;
     const host = createViewerHost(fresh.db, fileSources(join(dir, "plan.yaml")), { ...store, settings: () => settings }, { ownerId: fresh.ownerId });
     try {
       const origin = (await host.open("apm")).replace(/\/\?t=.*$/, "");
-      expect(await (await fetch(`${origin}/api/update`)).json()).toMatchObject({ latest: "999.0.0", tag: "latest" });
+      expect(await (await fetch(`${origin}/api/update`)).json()).toMatchObject({ latest: "999.0.0" });
       expect(asked).toHaveLength(1);
       settings = { updateCheck: false };
       expect(await (await fetch(`${origin}/api/update`)).json()).toBeNull();

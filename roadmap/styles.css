@@ -2984,21 +2984,11 @@ html:has(.app[data-page]) #root {
   color: var(--muted);
   font-size: 12px;
 }
-.update-toast__command {
-  font-size: 12px;
-  user-select: all;
-}
 .update-toast button {
   border-radius: 6px;
   font: inherit;
   cursor: pointer;
   white-space: nowrap;
-}
-.update-toast__copy {
-  padding: 6px 10px;
-  border: 1px solid #3b5578;
-  background: #1e2a3a;
-  color: var(--text);
 }
 .update-toast__skip {
   padding: 6px 8px;
