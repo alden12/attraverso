@@ -779,6 +779,8 @@ export interface StoreFile {
    * which is where a save puts it. Runtime knowledge rather than anything a file records about itself.
    */
   fileOf(key: string): string;
+  /** The primary file's own `settings`, as last read or written (`IMP-21`): config the store already holds parsed. */
+  settings(): Settings | undefined;
 }
 
 /**
@@ -998,6 +1000,7 @@ export function createStoreFile(where: string | string[], optional: readonly str
     },
     reloads: () => reloads,
     fileOf: (key) => (files.find((file) => file.keys.has(key)) ?? primary).path,
+    settings: () => primary.settings,
 
     // Not queued: this runs once at boot, before the server accepts a call, so there is nothing to race.
     async open(db) {
@@ -1268,6 +1271,8 @@ export interface StoreAccess {
   planFileOf?(projectKey: string): string;
   /** Append recorded measurements to their month files, without re-serialising the plan (`METRIC-2`). */
   appendMeasurements(records: MeasurementRecord[]): Promise<void>;
+  /** The primary plan file's `settings` (`IMP-21`). Optional, as `reloads` is: a store with no file has none. */
+  settings?(): Settings | undefined;
 }
 
 export const accessTo = (store: StoreFile, db: Database): StoreAccess => ({
@@ -1276,5 +1281,6 @@ export const accessTo = (store: StoreFile, db: Database): StoreAccess => ({
   reloads: () => store.reloads(),
   paths: () => store.paths,
   planFileOf: (key) => store.fileOf(key),
+  settings: () => store.settings(),
   appendMeasurements: (records) => store.appendMeasurements(records),
 });

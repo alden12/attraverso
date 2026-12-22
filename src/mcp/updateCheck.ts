@@ -17,10 +17,9 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, parse as parsePath } from "node:path";
-import { parse } from "yaml";
 import { z } from "zod";
 import pkg from "../../package.json" with { type: "json" };
-import { settingsSchema } from "../serialise/plan";
+import type { Settings } from "../serialise/plan";
 
 /** What the toast shows: the newest release on the installed version's channel, and how many came out since. */
 export interface UpdateNotice {
@@ -42,6 +41,12 @@ export interface Registry {
 
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
+/**
+ * How long a page's `/api/update` waits on npm before saying nothing. The toast is a nicety, so a slow registry costs
+ * it rather than the page; five seconds is long enough for a slow network and short enough that the failure (kept
+ * for `HOUR`) lands while the page is still open.
+ */
+const REGISTRY_TIMEOUT_MS = 5_000;
 
 interface Version {
   core: [number, number, number];
@@ -122,17 +127,12 @@ export function upgradeCommand(dir: string | null, tag: string, exists: (path: s
 /** A flag that is set: present, and not `0` or `false`. */
 const isSet = (value: string | undefined) => value !== undefined && value !== "" && value !== "0" && value.toLowerCase() !== "false";
 
-/** Whether the check is off for this machine or this plan. */
-export function updateCheckOff(env: Record<string, string | undefined>, planPath: string | null): boolean {
-  if (isSet(env.ATTRAVERSO_NO_UPDATE_CHECK) || isSet(env.CI)) return true;
-  if (planPath === null) return false;
-  try {
-    const raw = (parse(readFileSync(planPath, "utf8")) as { settings?: unknown } | null)?.settings;
-    const settings = raw === undefined ? undefined : settingsSchema.safeParse(raw);
-    return settings?.success === true && settings.data.updateCheck === false;
-  } catch {
-    return false;
-  }
+/**
+ * Whether the check is off for this machine or this plan. `settings` is the plan's as the store last read it, never a
+ * read of the file: the store already parsed it, and `/api/update` runs on every page load.
+ */
+export function updateCheckOff(env: Record<string, string | undefined>, settings: Settings | undefined): boolean {
+  return isSet(env.ATTRAVERSO_NO_UPDATE_CHECK) || isSet(env.CI) || settings?.updateCheck === false;
 }
 
 const registrySchema = z.object({ "dist-tags": z.record(z.string(), z.string()), versions: z.record(z.string(), z.unknown()) });
@@ -143,7 +143,7 @@ async function askRegistry(fetchImpl: typeof fetch): Promise<Registry | null> {
   try {
     const response = await fetchImpl(`https://registry.npmjs.org/${pkg.name}`, {
       headers: { accept: "application/vnd.npm.install-v1+json" },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS),
     });
     if (!response.ok) return null;
     const parsed = registrySchema.safeParse(await response.json());
@@ -154,8 +154,14 @@ async function askRegistry(fetchImpl: typeof fetch): Promise<Registry | null> {
 }
 
 export interface UpdateCheckOptions {
-  /** The plan file served, whose settings and folder are read; null when there is none. */
+  /** The plan file served, whose folder picks the package manager and holds the cache; null when there is none. */
   planPath: string | null;
+  /**
+   * That plan's `settings`, as the store holds them now, asked on every request so a reload (`IMP-10`) is followed.
+   * The primary plan's only: the install the command upgrades is the one beside it, so a nested plan's
+   * `updateCheck: false` doesn't silence the root's.
+   */
+  settings?: () => Settings | undefined;
   installed?: string;
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
@@ -167,6 +173,7 @@ export interface UpdateCheckOptions {
 /** `/api/update`'s answer, asking npm at most once a day. */
 export function createUpdateCheck({
   planPath,
+  settings = () => undefined,
   installed = pkg.version,
   env = process.env,
   fetchImpl = fetch,
@@ -189,7 +196,7 @@ export function createUpdateCheck({
   let asking: Promise<Registry | null> | null = null;
 
   return async () => {
-    if (updateCheckOff(env, planPath)) return null;
+    if (updateCheckOff(env, settings())) return null;
     if (kept === null || !fresh(kept)) {
       // One ask at a time: two tabs loading together share it.
       asking ??= askRegistry(fetchImpl).then((registry) => {

@@ -37,7 +37,8 @@ async function fetchUpdateNotice(): Promise<UpdateNotice | null> {
 
 export function UpdateToast() {
   const [notice, setNotice] = useState<UpdateNotice | null>(null);
-  const [copied, setCopied] = useState(false);
+  // Whether the copy worked: null before a click, false when the browser refused the clipboard.
+  const [copied, setCopied] = useState<boolean | null>(null);
   useEffect(() => {
     let live = true;
     void fetchUpdateNotice().then((found) => {
@@ -54,7 +55,9 @@ export function UpdateToast() {
       await navigator.clipboard.writeText(notice.command);
       setCopied(true);
     } catch {
-      // A browser that refuses the clipboard: the command is in the button's title to copy by hand.
+      // A browser that refuses the clipboard (a denied permission, a page not in focus): the command is shown as text
+      // to select and copy by hand, since a tooltip can't be selected.
+      setCopied(false);
     }
   };
   const skip = () => {
@@ -75,9 +78,10 @@ export function UpdateToast() {
         <span className="update-toast__sub">
           You have {notice.installed}, {behind}
         </span>
+        {copied === false && <code className="update-toast__command">{notice.command}</code>}
       </div>
       <button className="update-toast__copy" onClick={copy} title={notice.command}>
-        {copied ? "Copied" : "Copy update command"}
+        {copied === true ? "Copied" : "Copy update command"}
       </button>
       <button className="update-toast__skip" onClick={skip}>
         Don't show again

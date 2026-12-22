@@ -48,18 +48,14 @@ describe("the upgrade command (VIEW-82)", () => {
 });
 
 describe("turning the check off (VIEW-82)", () => {
-  const plan = (text: string) => {
-    const dir = mkdtempSync(join(tmpdir(), "apm-update-"));
-    writeFileSync(join(dir, "attraverso.yaml"), text);
-    return join(dir, "attraverso.yaml");
-  };
-
   it("is off by the env var, under CI, or by the plan's setting", () => {
-    expect(updateCheckOff({ ATTRAVERSO_NO_UPDATE_CHECK: "1" }, null)).toBe(true);
-    expect(updateCheckOff({ CI: "true" }, null)).toBe(true);
-    expect(updateCheckOff({ CI: "false", ATTRAVERSO_NO_UPDATE_CHECK: "0" }, null)).toBe(false);
-    expect(updateCheckOff({}, plan("format: 1\nsettings:\n  updateCheck: false\nprojects: []\n"))).toBe(true);
-    expect(updateCheckOff({}, plan("format: 1\nprojects: []\n"))).toBe(false);
+    expect(updateCheckOff({ ATTRAVERSO_NO_UPDATE_CHECK: "1" }, undefined)).toBe(true);
+    expect(updateCheckOff({ CI: "true" }, undefined)).toBe(true);
+    expect(updateCheckOff({ CI: "false", ATTRAVERSO_NO_UPDATE_CHECK: "0" }, undefined)).toBe(false);
+    expect(updateCheckOff({}, { updateCheck: false })).toBe(true);
+    expect(updateCheckOff({}, { updateCheck: true })).toBe(false);
+    expect(updateCheckOff({}, { nested: { depth: 1 } })).toBe(false);
+    expect(updateCheckOff({}, undefined)).toBe(false);
   });
 });
 
@@ -92,6 +88,28 @@ describe("asking npm (VIEW-82)", () => {
     expect(asked).toBe(2);
 
     expect(await createUpdateCheck({ ...options, env: { ATTRAVERSO_NO_UPDATE_CHECK: "1" } })()).toBeNull();
+  });
+
+  it("follows the plan's settings as the store holds them, asked on every request", async () => {
+    let settings: { updateCheck?: boolean } | undefined = { updateCheck: false };
+    let asked = 0;
+    const check = createUpdateCheck({
+      planPath: null,
+      settings: () => settings,
+      installed: "0.9.0",
+      env: {},
+      cacheFile: null,
+      fetchImpl: (async () => {
+        asked++;
+        return answer({ latest: "1.0.0" }, ["0.9.0", "1.0.0"]);
+      }) as typeof fetch,
+    });
+    expect(await check()).toBeNull();
+    expect(asked).toBe(0);
+    // A reload that dropped the setting turns it back on, with no restart.
+    settings = undefined;
+    expect(await check()).not.toBeNull();
+    expect(asked).toBe(1);
   });
 
   it("says nothing when npm can't be reached, and waits an hour before asking again", async () => {

@@ -89,6 +89,33 @@ describe("the viewer host", () => {
   });
 });
 
+describe("whether a newer attraverso is out (VIEW-82)", () => {
+  // The e2e suite mocks `/api/update` in the browser, since its web server has no such route, so this is the one
+  // place the real route runs: through the host's checks, to the `updates` given, answered as JSON.
+  const notice = { installed: "0.9.0", latest: "1.0.0", tag: "latest", behind: 1, command: "npm install --save-dev attraverso@latest" };
+  const store = { persist: async () => {}, refresh: async () => false, appendMeasurements: async () => {} };
+
+  it("answers with the check's notice, and null when there is none", async () => {
+    const fresh = await freshDb();
+    const dir = await mkdtemp(join(tmpdir(), "apm-update-"));
+    let answer: typeof notice | null = notice;
+    const host = createViewerHost(fresh.db, fileSources(join(dir, "plan.yaml")), store, { ownerId: fresh.ownerId }, { updates: async () => answer });
+    try {
+      const origin = (await host.open("apm")).replace(/\/\?t=.*$/, "");
+      const response = await fetch(`${origin}/api/update`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("application/json");
+      expect(await response.json()).toEqual(notice);
+      answer = null;
+      expect(await (await fetch(`${origin}/api/update`)).json()).toBeNull();
+    } finally {
+      await host.close();
+      await fresh.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("uploading an image (MEDIA-1, MEDIA-2, VIEW-17)", () => {
   // A real 1x1 PNG, so the whole path runs on bytes a browser would actually send.
   const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgMAAAABAAEAAAIBRAA7", "base64");

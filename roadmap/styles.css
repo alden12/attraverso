@@ -2984,6 +2984,10 @@ html:has(.app[data-page]) #root {
   color: var(--muted);
   font-size: 12px;
 }
+.update-toast__command {
+  font-size: 12px;
+  user-select: all;
+}
 .update-toast button {
   border-radius: 6px;
   font: inherit;

@@ -157,8 +157,9 @@ export interface ViewerHost {
  * here should know which. The `MediaStore` interface has said so since `MEDIA-1`; this is the call site
  * finally honouring it.
  *
- * `storePath` is null when the database is the source of truth and there is no plan file at all. It is only
- * ever reported to the viewer for display, never read from, which is what makes null cheap.
+ * `storePath` is null when the database is the source of truth and there is no plan file at all. It is reported to
+ * the viewer for display, and the update check (`VIEW-82`) looks in its folder for a lockfile and a `node_modules`
+ * to keep its answer in; the plan file itself is never read from here, which is what makes null cheap.
  */
 export interface ViewerSources {
   media: MediaStore;
@@ -203,7 +204,8 @@ export function createViewerHost(
   let extensions: ViewerExtension[] = [];
   const token = randomBytes(24).toString("hex");
   const { media, storePath } = sources;
-  const newerRelease = updates ?? createUpdateCheck({ planPath: storePath });
+  // The plan's settings from the store rather than the file, and refreshed before the route runs like every `/api/` read.
+  const updateNotice = updates ?? createUpdateCheck({ planPath: storePath, settings: () => store.settings?.() });
 
   type Reply = { status: number; type: string; body: string | Buffer; cache?: string };
   const json = (status: number, value: unknown): Reply => ({ status, type: MIME[".json"]!, body: JSON.stringify(value) });
@@ -281,7 +283,7 @@ export function createViewerHost(
     }
 
     // Whether a newer attraverso is out, for the viewer's toast (`VIEW-82`): null when not, or when the check is off.
-    if (path === "/api/update") return json(200, await newerRelease());
+    if (path === "/api/update") return json(200, await updateNotice());
 
     // The one dynamic read. Shape matches what the dev server serves at the same path, so the viewer is
     // identical in both cases and neither side is a special build.

@@ -2178,6 +2178,19 @@ test.describe("a newer release (VIEW-82)", () => {
     await expect(toast).toContainText("attraverso 1.0.1 is out");
   });
 
+  test("shows the command to copy by hand when the browser refuses the clipboard", async ({ page }) => {
+    await page.addInitScript(() => {
+      navigator.clipboard.writeText = () => Promise.reject(new DOMException("denied", "NotAllowedError"));
+    });
+    await page.route("**/api/update", (route) => route.fulfill({ json: notice }));
+    await page.goto("/#demo");
+    const toast = page.getByRole("status", { name: "A newer attraverso" });
+    await expect(toast.locator("code")).toHaveCount(0);
+    await toast.getByRole("button", { name: "Copy update command" }).click();
+    await expect(toast.locator("code")).toHaveText(notice.command);
+    await expect(toast.getByRole("button", { name: "Copy update command" })).toBeVisible();
+  });
+
   test("shows nothing when the host has no notice", async ({ page }) => {
     await page.route("**/api/update", (route) => route.fulfill({ json: null }));
     await page.goto("/#demo");
