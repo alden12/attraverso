@@ -13,14 +13,17 @@
  * item with a long body and sourced claims for the board's pane (`DOOM-1.3`), and a second project, so the picker and
  * the calendar's legend show more than one. **Its dates are fixed**, spread over the month before `TODAY`, so the
  * calendar has a month of changes to show and a rebuild dates nothing differently; the screenshot script freezes the
- * browser's clock to the newest of them.
+ * browser's clock to the newest of them. **So are its ids** (`pinIds`), so a rebuild with nothing changed rewrites
+ * nothing, and a change to one item is a diff of that item.
  */
 import { and, eq } from "drizzle-orm";
-import { mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInMemoryDb } from "../src/db/memory";
-import { items, projects } from "../src/db/schema";
+import { parse } from "yaml";
+import { areas as areaRows, items, projects, sourceReferences } from "../src/db/schema";
 import { setArea } from "../src/domain/areas";
 import { createItem, editItem, setStatus } from "../src/domain/items";
 import { setNext } from "../src/domain/next";
@@ -73,6 +76,52 @@ async function build(project: OwnedProject, areas: { key: string; name: string; 
       .where(and(eq(items.projectId, project.id), eq(items.ref, ref)));
   }
   await db.update(projects).set({ createdAt: dated(60, 9), updatedAt: dated(0, 9) }).where(eq(projects.id, project.id));
+  // The rest of what the build stamped with the real clock: the areas, and when each source was cited.
+  await db.update(areaRows).set({ createdAt: dated(60, 9) }).where(eq(areaRows.projectId, project.id));
+  await db.update(sourceReferences).set({ recordedAt: dated(0, 9) }).where(eq(sourceReferences.projectId, project.id));
+}
+
+/**
+ * An id the same on every build: UUIDv7-shaped, its time from the row's own date (so ids still sort by creation, as
+ * real ones do) and the rest from a hash of where the row sits (`lair/items/DOOM-1.3`), which a rebuild reproduces.
+ */
+function pinnedId(path: string, at: string): string {
+  const time = Date.parse(at).toString(16).padStart(12, "0");
+  const hash = createHash("sha256").update(path).digest("hex");
+  const variant = (8 | (Number.parseInt(hash[3]!, 16) & 3)).toString(16);
+  return `${time.slice(0, 8)}-${time.slice(8, 12)}-7${hash.slice(0, 3)}-${variant}${hash.slice(4, 7)}-${hash.slice(7, 19)}`;
+}
+
+/**
+ * Swap the random ids the build minted for pinned ones, in the written files. Done on the text rather than in the
+ * database, where an id is a key other rows point at; each id is swapped for every occurrence, so the files still
+ * agree with each other. A row's place is its ref or key where it has one, so adding an item renames no other.
+ */
+function pinIds(files: string[]): void {
+  const ids = new Map<string, string>();
+  const walk = (node: unknown, path: string): void => {
+    if (Array.isArray(node)) node.forEach((child, index) => walk(child, `${path}/${placeOf(child) ?? index}`));
+    else if (typeof node === "object" && node !== null) {
+      const row = node as Record<string, unknown>;
+      if (typeof row.id === "string" && !ids.has(row.id)) {
+        const at = [row.created_at, row.at].find((value) => typeof value === "string") ?? `${TODAY}T00:00:00.000Z`;
+        ids.set(row.id, pinnedId(path, at as string));
+      }
+      for (const [key, value] of Object.entries(row)) walk(value, `${path}/${key}`);
+    }
+  };
+  const placeOf = (node: unknown): string | undefined => {
+    if (typeof node !== "object" || node === null) return undefined;
+    const row = node as Record<string, unknown>;
+    return [row.ref, row.key].find((value): value is string => typeof value === "string");
+  };
+  const texts = files.map((file) => readFileSync(file, "utf8"));
+  texts.forEach((text, index) => walk(parse(text), files[index]!.slice(out.length)));
+  files.forEach((file, index) => {
+    let text = texts[index]!;
+    for (const [random, pinned] of ids) text = text.replaceAll(random, pinned);
+    writeFileSync(file, text);
+  });
 }
 
 const lair = await createProject(db, { key: "lair", name: "Supervillain World Domination Plan", type: "software", ownerId }, ACTOR);
@@ -227,4 +276,5 @@ mkdirSync(out, { recursive: true });
 await saveStore(db, join(out, "lair.yaml"), new Set([lair.id]));
 await saveStore(db, join(out, "plants.yaml"), new Set([plants.id]));
 await close();
+pinIds(["lair.yaml", "plants.yaml", join(".attraverso", "references.yaml")].map((name) => join(out, name)));
 console.log("wrote docs/demo/lair.yaml and docs/demo/plants.yaml");
