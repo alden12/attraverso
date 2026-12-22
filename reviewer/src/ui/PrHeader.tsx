@@ -8,6 +8,7 @@ import { ViewSwitches } from "./Toolbar";
 import { SeverityPill } from "./Finding";
 import { Prose } from "./Prose";
 import { commentId } from "./state";
+import { prUrl } from "../review/prRef";
 
 /** A command to run, or a prompt to give Claude, with a button to copy it. */
 function CopyCommand({ label, command }: { label: string; command: string }) {
@@ -60,7 +61,10 @@ export function PrHeader() {
   return (
     <section className="pr">
       <h1>
-        {pr.title} <span>#{pr.number}</span>
+        {pr.title} {/* To the PR itself, so its number is a click away rather than found elsewhere (VIEW-74.2.2). */}
+        <a className="pr-number" href={prUrl(pr.repo, pr.number)} title="Open the PR on GitHub">
+          #{pr.number}
+        </a>
       </h1>
       <div className="meta">
         <span>
