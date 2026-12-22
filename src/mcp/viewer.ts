@@ -32,6 +32,7 @@ import { storeFeed } from "./storeFeed";
 import { codeDrift } from "./codeDrift";
 import { searchFeed } from "./searchFeed";
 import { versionFeed } from "./versionFeed";
+import { createUpdateCheck, type UpdateNotice } from "./updateCheck";
 import { MIME } from "./static";
 import { createChangeFeed } from "./changes";
 import { layoutPathFor, referencesPathFor } from "../serialise/paths";
@@ -189,7 +190,11 @@ export function createViewerHost(
   store: StoreAccess,
   caller: Caller,
   // What is served beside the plan under its own path (`extensions.ts`), made for the plans served; a test makes its own.
-  { extensions: make = reviewsExtensions }: { extensions?: (plans: string[]) => ViewerExtension[] } = {},
+  // `updates` answers `/api/update` (`VIEW-82`); a test passes its own, so none asks npm.
+  {
+    extensions: make = reviewsExtensions,
+    updates,
+  }: { extensions?: (plans: string[]) => ViewerExtension[]; updates?: () => Promise<UpdateNotice | null> } = {},
 ): ViewerHost {
   let started: Promise<string> | null = null;
   let server: Server | null = null;
@@ -198,6 +203,7 @@ export function createViewerHost(
   let extensions: ViewerExtension[] = [];
   const token = randomBytes(24).toString("hex");
   const { media, storePath } = sources;
+  const newerRelease = updates ?? createUpdateCheck({ planPath: storePath });
 
   type Reply = { status: number; type: string; body: string | Buffer; cache?: string };
   const json = (status: number, value: unknown): Reply => ({ status, type: MIME[".json"]!, body: JSON.stringify(value) });
@@ -273,6 +279,9 @@ export function createViewerHost(
     if (path === "/api/extensions") {
       return json(200, extensions.map(({ prefix, label }) => ({ path: `${prefix}/`, label })));
     }
+
+    // Whether a newer attraverso is out, for the viewer's toast (`VIEW-82`): null when not, or when the check is off.
+    if (path === "/api/update") return json(200, await newerRelease());
 
     // The one dynamic read. Shape matches what the dev server serves at the same path, so the viewer is
     // identical in both cases and neither side is a special build.

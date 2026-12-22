@@ -173,6 +173,11 @@ export const settingsSchema = z.object({
       depth: z.number().int().min(0).optional(),
     })
     .optional(),
+  /**
+   * `false` and the viewer never asks npm whether a newer attraverso is out (`VIEW-82`): for a project that pins its
+   * version on purpose, committed so the whole team gets it. A machine turns it off with `ATTRAVERSO_NO_UPDATE_CHECK`.
+   */
+  updateCheck: z.boolean().optional(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 

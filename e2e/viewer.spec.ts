@@ -2151,3 +2151,37 @@ test.describe("source references in the pane (CTX-13)", () => {
     await expect(page.locator(".refs-panel")).toContainText("e2e/fixture/build.ts");
   });
 });
+
+test.describe("a newer release (VIEW-82)", () => {
+  const notice = { installed: "1.0.0-alpha.4", latest: "1.0.0", tag: "latest", behind: 3, command: "yarn add --dev attraverso@latest" };
+
+  test("says which version is out and how far behind, copies the command, and stays away once turned down", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.route("**/api/update", (route) => route.fulfill({ json: notice }));
+    await page.goto("/#demo");
+    const toast = page.getByRole("status", { name: "A newer attraverso" });
+    await expect(toast).toContainText("attraverso 1.0.0 is out");
+    await expect(toast).toContainText("You have 1.0.0-alpha.4, 3 releases behind");
+    await toast.getByRole("button", { name: "Copy update command" }).click();
+    await expect(toast.getByRole("button", { name: "Copied" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(notice.command);
+
+    await toast.getByRole("button", { name: "Don't show again" }).click();
+    await expect(toast).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator(".react-flow__node").first()).toBeVisible();
+    await expect(toast).toHaveCount(0);
+
+    // A newer release than the one turned down is told again.
+    await page.route("**/api/update", (route) => route.fulfill({ json: { ...notice, latest: "1.0.1", behind: 4 } }));
+    await page.reload();
+    await expect(toast).toContainText("attraverso 1.0.1 is out");
+  });
+
+  test("shows nothing when the host has no notice", async ({ page }) => {
+    await page.route("**/api/update", (route) => route.fulfill({ json: null }));
+    await page.goto("/#demo");
+    await expect(page.locator(".react-flow__node").first()).toBeVisible();
+    await expect(page.locator(".update-toast")).toHaveCount(0);
+  });
+});

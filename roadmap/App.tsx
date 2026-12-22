@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod/mini";
 import { readStoredText } from "./stored";
+import { UpdateToast } from "./UpdateToast";
 import {
   ReactFlow,
   Background,
@@ -2029,6 +2030,7 @@ export function App({
           </div>
         )}
       </div>
+      <UpdateToast />
     </div>
   );
 }
