@@ -295,15 +295,15 @@ test.describe("the served store", () => {
     await deps.getByRole("button", { name: "Fold MCP-2's sub-items" }).click();
     await expect(nested).toHaveCount(0);
 
-    // Another project's dependency opens its own plan's sub-items, named with its key, and its open deps: under a
-    // heading each, as it has both. The done dep is left out of the list but counted in the ring, as a Next bar does;
-    // to do, so the ring stands in its status icon's slot (VIEW-86).
+    // Another project's dependency opens its own plan's sub-items, named with its key, and its deps, the done one
+    // included and counted in the ring, as a Next bar does: under a heading each, as it has both. To do, so the ring
+    // stands in its status icon's slot (VIEW-86).
     const oth1 = deps.locator(".item-list__head", { has: page.locator(".next__id", { hasText: /^other:OTH-1$/ }) });
     await expect(oth1.locator(".item-row__status .progress-ring")).toHaveAttribute("title", "1 of 3 done, 1 of 3 in review");
     await deps.getByRole("button", { name: "Unfold other:OTH-1's sub-items and dependencies" }).click();
     await expect(deps.locator(".item-list__subhead")).toHaveText(["Sub-items", "Depends on"]);
     await expect(page.getByRole("list", { name: "other:OTH-1's sub-items" }).locator(".item-row")).toContainText("other:OTH-1.1");
-    await expect(page.getByRole("list", { name: "other:OTH-1's dependencies" }).locator(".item-row")).toHaveText([/other:OTH-2/]);
+    await expect(page.getByRole("list", { name: "other:OTH-1's dependencies" }).locator(".item-row")).toHaveText([/other:OTH-3/, /other:OTH-2/]);
 
     // The parent itself lists them in a section of their own, and a row goes to the sub-item.
     await deps.locator(".item-row", { hasText: "MCP-2" }).first().click();

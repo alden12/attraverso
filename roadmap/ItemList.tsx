@@ -19,10 +19,10 @@
  *
  * **What a row opens is its members as a Next lane counts them**: its sub-items and what it depends on (Alden,
  * 2026-12-21). A push is an item whose deps are its work, so a row of children alone opened nothing on one, and its
- * ring disagreed with the bar on its Next tile. Only the open deps are listed, since what is left is why you would
- * look, but the ring counts the done ones too, as the bar does. Each fold is one level and one click, and the deps
- * graph has no cycles, so it cannot run away. With both kinds, each gets a small heading, as "part of" and "needed
- * by" read differently.
+ * ring disagreed with the bar on its Next tile. Every dep is listed, done ones too, as sub-items are: a ring counts
+ * them, and a full one with nothing to open left nothing to say what it meant (Alden, 2026-12-22). Each fold is one level and one click, and the deps
+ * graph has no cycles, so it cannot run away. Each kind gets a small heading, even alone, as "part of" and "needed
+ * by" read differently and a list without one leaves which it is to guess (Alden, 2026-12-22).
  */
 import { createContext, useState, type ReactNode } from "react";
 import { ItemRow } from "./ItemRow";
@@ -55,17 +55,17 @@ interface Props extends Rows {
   onToggle: () => void;
 }
 
-/** What a row opens: its sub-items, all of them as the pane lists them, and its open deps (one also a sub-item
- *  listed once, there), with the progress of every one, done deps included, as a Next tile's bar counts. An
- *  unloaded plan's dep is listed, since it may well be open; a dangling one is not, having nothing to show. */
+/** What a row opens: its sub-items and its deps, done ones included (one also a sub-item listed once, there), with
+ *  the progress of every one, as a Next tile's bar counts. An unloaded plan's dep is listed, having a name to show;
+ *  a dangling one is not, having nothing to show. */
 export function membersOf(ref: string, rows: Pick<Rows, "resolve" | "childrenOf" | "depsOf">) {
   const children = rows.childrenOf(ref);
   const deps = rows.depsOf(ref).filter((dep) => !children.includes(dep));
-  const openDeps = deps.filter((dep) => {
+  const listed = deps.filter((dep) => {
     const item = rows.resolve(dep);
-    return item === "plan-not-loaded" || (typeof item !== "string" && STATUSES[item.status].open);
+    return item === "plan-not-loaded" || typeof item !== "string";
   });
-  return { children, deps: openDeps, progress: progressOf([...children, ...deps], rows.resolve) };
+  return { children, deps: listed, progress: progressOf([...children, ...deps], rows.resolve) };
 }
 
 /**
@@ -179,7 +179,7 @@ function List({ refs, label, nested, rows }: { refs: readonly string[]; label: s
 const NOTHING = { children: [], deps: [], progress: { done: 0, review: 0, total: 0 } } as const;
 
 /**
- * One row that opens its members under it (its sub-items and open deps, as `membersOf` gives them): the arrow before
+ * One row that opens its members under it (its sub-items and deps, as `membersOf` gives them): the arrow before
  * it (a blank of the same width when it has none, so every row's status lines up), and the row, its ring standing in for
  * a to-do icon.
  * The caller wraps it in its `<li>`.
@@ -231,9 +231,9 @@ export function ExpandableRow({
       </div>
       {open && (
         <div className="item-list__members">
-          {children.length > 0 && deps.length > 0 && <p className="item-list__subhead">Sub-items</p>}
+          {children.length > 0 && <p className="item-list__subhead">Sub-items</p>}
           {children.length > 0 && <List refs={children} label={`${itemRef}'s sub-items`} nested rows={rows} />}
-          {children.length > 0 && deps.length > 0 && <p className="item-list__subhead">Depends on</p>}
+          {deps.length > 0 && <p className="item-list__subhead">Depends on</p>}
           {deps.length > 0 && <List refs={deps} label={`${itemRef}'s dependencies`} nested rows={rows} />}
         </div>
       )}

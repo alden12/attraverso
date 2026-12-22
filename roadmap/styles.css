@@ -824,14 +824,37 @@ button.item-list__fold:hover {
 }
 /* What a row opens, indented under it with a rule down its left. With both sub-items and deps, each under a small
    heading, inside the same rule, so the two read as one row's. */
+/* The bottom margin keeps the rule off the end of a Next card, where a last row's members would run it into the edge. */
 .item-list__members {
   margin-left: 16px;
+  margin-bottom: 6px;
   border-left: 1px solid var(--line);
 }
+/* An indent rainbow, each level's rule its own faint hue (blue, pink, green, purple, amber, round again; Alden,
+   2026-12-22), so a deep tree's levels can be told apart. CSS can't count depth, so each level hands the next the
+   list turned by one: a members block draws the first of the `a` set and writes the `b` set as `a` shifted, and the
+   nested list between it and the next block copies `b` back to `a`. Two sets, since a property defined from itself on
+   one element is a cycle. The fallbacks are the top level's. */
+.item-list__members {
+  border-left-color: var(--rainbow-a1, rgb(79 157 255 / 0.45));
+  --rainbow-b1: var(--rainbow-a2, rgb(198 83 175 / 0.45));
+  --rainbow-b2: var(--rainbow-a3, rgb(52 211 153 / 0.45));
+  --rainbow-b3: var(--rainbow-a4, rgb(168 132 243 / 0.45));
+  --rainbow-b4: var(--rainbow-a5, rgb(255 179 0 / 0.45));
+  --rainbow-b5: var(--rainbow-a1, rgb(79 157 255 / 0.45));
+}
+.item-list__members .item-list--nested {
+  --rainbow-a1: var(--rainbow-b1);
+  --rainbow-a2: var(--rainbow-b2);
+  --rainbow-a3: var(--rainbow-b3);
+  --rainbow-a4: var(--rainbow-b4);
+  --rainbow-a5: var(--rainbow-b5);
+}
+/* Lined up with the nested rows' fold arrows. */
 .item-list__subhead {
-  margin: 4px 0 0 8px;
+  margin: 4px 0 0 12px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }

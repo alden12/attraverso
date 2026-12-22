@@ -46,10 +46,10 @@ describe("what a row opens (VIEW-85)", () => {
     depsOf: () => deps,
   });
 
-  it("lists its sub-items and only its open deps, and counts the done ones in its progress, as a Next bar does", () => {
+  it("lists its sub-items and every dep, done ones too, and counts them in its progress, as a Next bar does", () => {
     const members = membersOf("A-1", rows(["A-1.1"], ["A-2", "A-3", "A-4"]));
     expect(members.children).toEqual(["A-1.1"]);
-    expect(members.deps).toEqual(["A-3"]);
+    expect(members.deps).toEqual(["A-2", "A-3", "A-4"]);
     expect(members.progress).toEqual({ done: 1, review: 0, total: 3 });
   });
 
