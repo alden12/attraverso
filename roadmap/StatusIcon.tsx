@@ -4,7 +4,7 @@
  * the same size in another, and the large circle a tenth bigger than the bullseye and half a pixel higher. No glyph
  * could be picked that lined up everywhere, so each is a shape on one 14-unit box, the progress ring's, in one stroke.
  *
- * The open statuses read as a sequence: an empty circle (to do), half filled (in progress), a ring with its centre
+ * The open statuses read as a sequence: an empty circle (to do), half filled (in progress), all of it
  * filled (built, in review), then a tick. Planning is a pencil and context a diamond, apart from the sequence, since
  * neither is a step along it. Sized `1em`, so an icon follows the text it sits in, as the glyphs did.
  *
@@ -25,12 +25,7 @@ const SHAPES = {
       <path d={`M7 ${7 - R} A${R} ${R} 0 0 0 7 ${7 + R} Z`} fill="currentColor" stroke="none" />
     </>
   ),
-  review: (
-    <>
-      <circle cx="7" cy="7" r={R} />
-      <circle cx="7" cy="7" r="2.4" fill="currentColor" stroke="none" />
-    </>
-  ),
+  review: <circle cx="7" cy="7" r={R} fill="currentColor" />,
   done: <path d="M2.5 7.4 L5.7 10.5 L11.5 3.8" strokeWidth="2" />,
   planning: (
     <>
