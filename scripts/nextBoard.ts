@@ -5,8 +5,9 @@
  * and the viewer's Next pane (`VIEW-75.1`). Each deciding the groups for itself is how they would come to disagree.
  *
  * **A push is an ordinary item whose deps are its work**, so nothing here marks one: any entry with open deps or
- * open children is drawn as a group of them, one level deep, and an entry with neither is a plain row. A member that
- * is a parent stands for its open children and shows as one row with their count, not as its subtree.
+ * open children is drawn as a group of them, one level deep, and an entry with neither is a plain row (with a full
+ * bar when it has members, all done). A member that is a parent stands for its open children and shows as one row
+ * with their count, not as its subtree.
  *
  * **Each item is drawn once, in the highest place it would show**: the Next entries in order, each taking its open
  * members not already drawn. An entry already drawn higher up is hidden as an entry but keeps its place, so it comes
@@ -59,7 +60,7 @@ export interface BoardTile {
   /** Its open members drawn higher up, and where. */
   elsewhere: (Place & { ref: string })[];
   /** Its members done and in review, of all of them (context ones aside), each counted once however many children it
-   *  has. Null when none is open, so a plain row has no progress to draw. */
+   *  has. Null when it has none, so a plain row has no progress to draw. */
   progress: Progress | null;
 }
 
@@ -217,17 +218,18 @@ export function nextBoard({
         members.push(member);
       }
     }
-    // Nothing open, nothing to show progress on: an item whose one blocker is done is a plain row.
+    // Progress whenever it has members, all done included: a push whose work is all done, or a ticket whose blockers
+    // are, is still to do, and a full bar says it is ready to close or to start, as the item pane's full ring does
+    // (Alden, 2026-12-22). Only an item with no members at all is a plain row.
     const done = all.filter((member) => member.item?.status === "done").length;
     const review = all.filter((member) => member.item?.status === "review").length;
-    const anyOpen = members.length + away.length > 0;
     return {
       ref: item.id,
       item,
       position: position.get(item.id)!,
       members,
       elsewhere: away,
-      progress: anyOpen ? { done, review, total: all.length } : null,
+      progress: all.length > 0 ? { done, review, total: all.length } : null,
     };
   };
 

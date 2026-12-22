@@ -54,9 +54,10 @@ describe("nextBoard", () => {
     expect(below.next[1]!.elsewhere).toEqual([{ ref: "VIEW-74", tile: "VIEW-74" }]);
   });
 
-  it("draws an entry whose members are all done as a plain row", () => {
+  it("gives an entry whose members are all done its full progress, as ready to close or start", () => {
     const board = nextBoard({ next: ["PROJ-16"], items: [item("PROJ-16", "to-do", ["PROJ-8"]), item("PROJ-8", "done")] });
-    expect(board.next[0]!.progress).toBeNull();
+    expect(shape(board).next).toEqual([["PROJ-16", []]]);
+    expect(board.next[0]!.progress).toEqual({ done: 1, review: 0, total: 1 });
   });
 
   it("holds a member in a Next lane only when the lane's entry ranks above it", () => {
