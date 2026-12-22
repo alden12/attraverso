@@ -2,30 +2,35 @@
  * Takes the README's screenshots (`DIST-8.1`): the graph, the board, the calendar and the graph on a phone, into
  * `docs/screenshots/`, so retaking them is one command rather than an afternoon (`DIST-8`).
  *
- *   yarn workspace attraverso screenshots [--project <key>] [--item <ref>]
+ *   yarn workspace attraverso screenshots [--project <key>] [--item <ref>] [--date <YYYY-MM-DD>]
  *
- * It serves the viewer with the dev server, over whatever plan that finds (`APM_STORE_PATH`, else the nearest
- * `attraverso.yaml` and the plans below it, as `yarn viewer` does), and drives it with Playwright, which the e2e suite
- * already installs. `--project` picks the project (the first otherwise); `--item` opens one in the board's pane, so the
- * shot shows an item's body and its source references (`CTX-13`).
+ * **Of the demo plan** (`docs/demo/`, built by `scripts/demoPlan.ts`), a mad scientist's, so the public README shows
+ * no one's real work; `--project lair --item DOOM-1.3` is the default. `APM_STORE_PATH` points it at other plan files
+ * instead, as it does `yarn viewer`, where `--project` picks the project (the first otherwise) and `--item` opens one
+ * in the board's pane, so the shot shows an item's body and its source references (`CTX-13`).
+ *
+ * It serves the viewer with the dev server and drives it with Playwright, which the e2e suite already installs.
  *
  * **Framed as the README places them**: the graph wide and centred at the end of Why, the other three in a row. Done
- * items are hidden, as a person looking at what is left would.
+ * items stay shown, so the demo's history (what the scientist got working, and what was recalled) is on the map too.
  *
  * **Stable pixels**: a fixed viewport and scale, reduced motion, fonts loaded and the layout settled before each
- * shot, and the plan's committed layout drawn, so a retake with nothing changed gives the same picture and a diff in
- * a pull request means something changed. Run by hand, before a release, rather than on every viewer change, which
- * would churn four binary files through every pull request; the images are committed like any other change.
+ * shot, and the browser's clock frozen to the plan's newest change (or `--date`), so the calendar opens on the same
+ * month with the same day marked whenever it runs. A retake with nothing changed gives the same picture, and a diff in a pull request
+ * means something changed. Run by hand, before a release, rather than on every viewer change, which would churn four
+ * binary files through every pull request; the images are committed like any other change.
  */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "@playwright/test";
 import { createServer as createViteServer } from "vite";
 
 const core = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(core, "docs", "screenshots");
+/** The demo plan's files, and what the shots show of it by default. */
+const DEMO = { files: ["lair.yaml", "plants.yaml"].map((name) => join(core, "docs", "demo", name)), project: "lair", item: "DOOM-1.3" };
 
 /**
  * Each shot's frame. The desktop three share a width so the viewer draws one layout; the heights were set by eye
@@ -43,9 +48,6 @@ const PHONE_SCALE = 1.27;
 const JPEG_QUALITY = 85;
 /** What both browser contexts share, for stable pixels: no animation mid-shot, and the viewer's dark theme. */
 const CONTEXT = { reducedMotion: "reduce", colorScheme: "dark" } as const;
-/** Where to zoom in and by how much, set by eye: the point stays put, and the delta brings a card's title to a readable size. */
-const ZOOM = { graph: { x: 760, y: 400, delta: 50 }, phone: { x: 195, y: 330, delta: 30 } };
-
 function arg(name: string): string | undefined {
   const at = process.argv.indexOf(`--${name}`);
   return at === -1 ? undefined : process.argv[at + 1];
@@ -83,37 +85,24 @@ async function settled(page: Page): Promise<void> {
 }
 
 /**
- * Zoom the graph in around a point, as a trackpad pinch does (a wheel with Control held), so a shot of a big plan
- * is close enough to read rather than the whole map at a size where every title is a grey line.
+ * The newest `updated_at` in the plan files, as the moment the browser's clock is frozen to: the calendar opens on
+ * that month with that day marked, so a retake next month draws the same calendar. Read from the files with a pattern
+ * rather than parsed, since any change the plan records has one, wherever it sits.
  */
-async function zoomAt(page: Page, x: number, y: number, delta: number): Promise<void> {
-  await page.mouse.move(x, y);
-  await page.keyboard.down("Control");
-  await page.mouse.wheel(0, -delta);
-  await page.keyboard.up("Control");
-}
-
-/**
- * Hide done items from the settings, then close them. Which statuses are hidden is the page's own state, not kept in
- * browser storage, so every context does this for itself. A wide screen shows the settings in the side pane, closed
- * by its Close button; under 700px they open as a dialog over a backdrop, closed by a click on the backdrop, below
- * the dialog (which hangs from the toolbar).
- */
-async function hideDone(page: Page, { narrow }: { narrow: boolean }): Promise<void> {
-  await page.locator('.toolbtn[aria-label="Settings"]').click();
-  if (narrow) {
-    await page.locator('.settings[role="dialog"] .chip', { hasText: "done" }).first().click();
-    const { height } = page.viewportSize() ?? FRAMES.phone;
-    await page.locator(".settings__backdrop").click({ position: { x: 8, y: height - 8 } });
-    await page.locator('.settings[role="dialog"]').waitFor({ state: "detached" });
-  } else {
-    await page.locator(".settings .chip", { hasText: "done" }).first().click();
-    await page.locator('aside.detail[aria-label="Settings"]').getByRole("button", { name: "Close" }).click();
-  }
+function newestChange(files: string[]): Date {
+  const stamps = files.flatMap((file) => [...readFileSync(file, "utf8").matchAll(/updated_at: "?([0-9TZ:.-]+)"?/g)].map((match) => match[1]!));
+  const newest = stamps.sort().at(-1);
+  if (newest === undefined) throw new Error(`no updated_at in ${files.join(", ")}, so there is no date to freeze the clock to`);
+  return new Date(newest);
 }
 
 async function main(): Promise<void> {
   const port = await freePort();
+  const demo = process.env.APM_STORE_PATH === undefined;
+  if (demo) process.env.APM_STORE_PATH = DEMO.files.join(delimiter);
+  const date = arg("date");
+  const now = date === undefined ? newestChange(process.env.APM_STORE_PATH!.split(delimiter)) : new Date(date);
+  if (Number.isNaN(now.getTime())) throw new Error(`--date ${date} is not a date: give one as YYYY-MM-DD`);
   // No ask to npm from a screenshot run (VIEW-82).
   process.env.ATTRAVERSO_NO_UPDATE_CHECK = "1";
   // The dev server `yarn viewer` runs, in this process, so it closes with the run.
@@ -126,22 +115,20 @@ async function main(): Promise<void> {
   const base = `http://127.0.0.1:${port}`;
   try {
     await waitFor(`${base}/api/store`);
-    const project = arg("project");
-    const item = arg("item");
+    const project = arg("project") ?? (demo ? DEMO.project : undefined);
+    const item = arg("item") ?? (demo ? DEMO.item : undefined);
     const hash = project === undefined ? "" : `#${encodeURIComponent(project)}`;
     mkdirSync(out, { recursive: true });
     const browser = await chromium.launch();
     try {
       const desktop = await browser.newContext({ viewport: FRAMES.graph, ...CONTEXT });
       const page = await desktop.newPage();
+      await page.clock.setFixedTime(now);
       await page.goto(`${base}/${hash}`);
       await page.locator(".react-flow__node").first().waitFor();
-      await hideDone(page, { narrow: false });
       await settled(page);
-      // Hiding done items closes the map up, so it is fitted again to fill the frame.
+      // Fitted, as a person pressing the button sees the whole map.
       await page.locator(".react-flow__controls-fitview").click();
-      await settled(page);
-      await zoomAt(page, ZOOM.graph.x, ZOOM.graph.y, ZOOM.graph.delta);
       await settled(page);
       await page.screenshot({ path: join(out, "desktop-graph.jpg"), quality: JPEG_QUALITY });
 
@@ -153,7 +140,7 @@ async function main(): Promise<void> {
         try {
           await card.waitFor({ timeout: 10_000 });
         } catch {
-          throw new Error(`no card on the board for --item ${item}: is it in this project, and not done (done items are hidden)?`);
+          throw new Error(`no card on the board for --item ${item}: is it in this project?`);
         }
         await card.click();
       }
@@ -173,14 +160,11 @@ async function main(): Promise<void> {
 
       const phone = await browser.newContext({ viewport: FRAMES.phone, deviceScaleFactor: PHONE_SCALE, isMobile: true, hasTouch: true, ...CONTEXT });
       const mobile = await phone.newPage();
+      await mobile.clock.setFixedTime(now);
       await mobile.goto(`${base}/${hash}`);
       await mobile.locator(".react-flow__node").first().waitFor();
-      await hideDone(mobile, { narrow: true });
       await settled(mobile);
-      // Fitted again after hiding, as on the desktop.
       await mobile.locator(".react-flow__controls-fitview").click();
-      await settled(mobile);
-      await zoomAt(mobile, ZOOM.phone.x, ZOOM.phone.y, ZOOM.phone.delta);
       await settled(mobile);
       await mobile.screenshot({ path: join(out, "mobile-graph.jpg"), quality: JPEG_QUALITY });
       await phone.close();

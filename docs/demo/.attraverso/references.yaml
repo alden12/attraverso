@@ -1,0 +1,17 @@
+lair:
+  items:
+    DOOM-1.3:
+      aim1:
+        - source: test
+          detail: ./fire_ray.sh --target=moon --dry-run
+          text: Every test fire so far has swung round to point at the lair
+          id: 01a29ecc-e749-7373-ae5a-6b58a52ce634
+          at: 2026-12-22T17:29:18.408Z
+          actor: demo
+      vol1:
+        - source: user
+          detail: Absolutely not. (every minion, asked one at a time)
+          text: "**Aim by hand**, which needs someone to stand beside a death ray. No volunteers yet"
+          id: 01a29ecc-e749-7373-ae5a-6f6f5664344d
+          at: 2026-12-22T17:29:18.408Z
+          actor: demo
