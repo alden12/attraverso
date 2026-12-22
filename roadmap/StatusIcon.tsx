@@ -20,8 +20,9 @@ const SHAPES = {
   "in-progress": (
     <>
       <circle cx="7" cy="7" r={R} />
-      {/* The left half, filled: the arc from the top round the left side to the bottom. */}
-      <path d={`M7 ${7 - R} A${R} ${R} 0 0 0 7 ${7 + R} Z`} fill="currentColor" />
+      {/* The left half, filled: the arc from the top round the left side to the bottom. Unstroked, or its straight
+          edge takes the outline's stroke too, half of it past the centre, and the split reads off to the right. */}
+      <path d={`M7 ${7 - R} A${R} ${R} 0 0 0 7 ${7 + R} Z`} fill="currentColor" stroke="none" />
     </>
   ),
   review: (
