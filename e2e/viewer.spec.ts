@@ -1719,6 +1719,13 @@ test.describe("the built-in reviews page", () => {
     await page.getByRole("tab", { name: "Reviews" }).click();
     await expect(page).toHaveURL(/#demo\/reviews\/example-7$/);
     await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
+    // Clicked again over a review, it goes to the list, and back returns to the review.
+    await page.getByRole("tab", { name: "Reviews" }).click();
+    await expect(page).toHaveURL(/#demo\/reviews$/);
+    await expect(page.getByRole("heading", { name: TITLE })).toBeHidden();
+    await page.goBack();
+    await expect(page).toHaveURL(/#demo\/reviews\/example-7$/);
+    await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
   });
 
   /** A store with an agreed order, since the demo fixture has none and an empty Next list never opens. */

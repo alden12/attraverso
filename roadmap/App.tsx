@@ -398,9 +398,14 @@ export function App({
   // the board did, and board, page, graph shows Next on the graph exactly as board, graph does. Asking for any list
   // over the page (`openList`) or leaving it (`setView`) ends the suppression; one opened over the page stays open.
   const [nextHiddenByBoard, setNextHiddenByBoard] = useState(false);
-  // Writing the hash is the navigation, as for a project: `mount.tsx` reads the page's route from it.
+  // Writing the hash is the navigation, as for a project: `mount.tsx` reads the page's route from it. The tab of the
+  // page already showing goes to that page's start (the reviews list from a review), as a site's home link does: a
+  // new history entry, so back returns to where it was; on the start already, it does nothing.
   const showPage = (key: string) => {
-    if (shownPageKey === key) return;
+    if (shownPageKey === key) {
+      if (page !== null && page.route !== null) window.location.hash = pageHash(projectKey, { key, route: null });
+      return;
+    }
     if (view === "board" && shownPageKey === null && listShown === "next") setNextHiddenByBoard(true);
     window.location.hash = pageHash(projectKey, { key, route: lastRoutes.current.get(key) ?? null });
   };
