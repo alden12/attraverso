@@ -25,8 +25,8 @@ export const STATUSES = {
   done: { icon: "✓", label: "done", colour: "#34d399", strike: true, open: false }, // green - shipped on main
   review: { icon: "◉", label: "review", colour: "#a884f3", strike: false, open: true }, // purple - built, in a PR
   "in-progress": { icon: "◐", label: "in-progress", colour: "#4f9dff", strike: false, open: true }, // blue - being built now
-  "to-do": { icon: "○", label: "to-do", colour: "#fbbf24", strike: false, open: true }, // yellow - ready to build
-  planning: { icon: "✎", label: "planning", colour: "#c653af", strike: false, open: true }, // pink, a pencil - still being drafted (orange read as a problem)
+  "to-do": { icon: "○", label: "to-do", colour: "#c653af", strike: false, open: true }, // pink - ready to build
+  planning: { icon: "✎", label: "planning", colour: "#ffb300", strike: false, open: true }, // amber, a pencil - still being drafted (a pencil reads as a draft, where an amber circle read as a warning)
   context: { icon: "◇", label: "context", colour: "#22d3ee", strike: false, open: false }, // cyan - known, not to do
 } as const;
 export type Status = keyof typeof STATUSES;

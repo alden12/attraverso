@@ -19,6 +19,7 @@
 import { useEffect, useState } from "react";
 import { STATUSES, type Status } from "../scripts/tickets";
 import { canWrite, setTicketStatus } from "./store";
+import { StatusIcon } from "./StatusIcon";
 
 interface Props {
   projectKey: string;
@@ -30,7 +31,13 @@ interface Props {
   reload: () => void;
 }
 
-const label = (status: Status): string => `${STATUSES[status].icon} ${STATUSES[status].label}`;
+/** The status's drawn icon, in its colour, before the control: a dropdown's options can hold only text, and a text
+ *  glyph came out a different size in each browser, so the icon sits outside it and the options are words alone. */
+const icon = (status: Status) => (
+  <span className="detail__status-icon" style={{ color: STATUSES[status].colour }}>
+    <StatusIcon status={status} />
+  </span>
+);
 
 export function StatusPicker({ projectKey, ref_, status, reload }: Props): React.JSX.Element {
   const [busy, setBusy] = useState(false);
@@ -39,7 +46,13 @@ export function StatusPicker({ projectKey, ref_, status, reload }: Props): React
   // A failure carried over from the previous ticket would read as a complaint about this one.
   useEffect(() => setError(null), [ref_]);
 
-  if (!canWrite()) return <span className="detail__status">{label(status)}</span>;
+  if (!canWrite())
+    return (
+      <span className="detail__status">
+        {icon(status)}
+        {STATUSES[status].label}
+      </span>
+    );
 
   async function choose(next: Status): Promise<void> {
     if (next === status) return;
@@ -59,6 +72,7 @@ export function StatusPicker({ projectKey, ref_, status, reload }: Props): React
 
   return (
     <>
+      {icon(status)}
       <select
         className="detail__status detail__status--edit"
         value={status}
@@ -68,7 +82,7 @@ export function StatusPicker({ projectKey, ref_, status, reload }: Props): React
       >
         {(Object.keys(STATUSES) as Status[]).map((key) => (
           <option key={key} value={key}>
-            {label(key)}
+            {STATUSES[key].label}
           </option>
         ))}
       </select>

@@ -1678,6 +1678,14 @@ button.item-list__fold:hover {
   color: var(--muted);
   font-size: 12px;
 }
+/* The status's icon, before its label or its dropdown (StatusPicker). */
+.detail__status-icon {
+  font-size: 12px;
+  margin-right: 2px;
+}
+.detail__status .detail__status-icon {
+  margin-right: 5px;
+}
 /* Styled to read as the label it replaces until you reach for it, so the header does not gain a form control's
    weight for a field that is usually only being read. */
 .detail__status--edit {
