@@ -9,7 +9,7 @@ stdout. Point it at the server with an `mcpServers` entry in
 Install the package once, then point Desktop at it by absolute path:
 
 ```sh
-npm install -g attraverso@alpha
+npm install -g attraverso
 command -v node                          # the node to name in the config
 echo "$(npm root -g)/attraverso/server.js"   # the server to run
 ```
@@ -33,7 +33,7 @@ repo, so `node_modules/attraverso/server.js` resolves there; Desktop has no repo
 by launchd, which does not inherit your shell's `PATH`. A bare `node` or `npx` (especially one installed through nvm)
 is not found, and `npx` is itself a script that looks `node` up on the `PATH`. Naming both files directly avoids the
 lookup.
-Upgrading is `npm install -g attraverso@alpha` again; the paths stay the same.
+Upgrading is `npm install -g attraverso@latest`; the paths stay the same.
 
 If the tools do not appear, the Desktop log usually says why:
 `~/Library/Logs/Claude/mcp-server-attraverso.log`. To prove the command in isolation, run exactly what the
