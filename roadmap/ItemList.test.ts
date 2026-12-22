@@ -84,12 +84,13 @@ describe("an item's deps, named from the plan open here (VIEW-85)", () => {
 describe("ringStandsIn", () => {
   const some = { done: 1, review: 0, total: 3 };
 
-  it("stands in for a to-do item's icon, an empty ring included", () => {
+  it("stands in for a to-do item's icon once a member is done or in review", () => {
     expect(ringStandsIn("to-do", some)).toBe(true);
-    expect(ringStandsIn("to-do", { done: 0, review: 0, total: 2 })).toBe(true);
+    expect(ringStandsIn("to-do", { done: 0, review: 1, total: 2 })).toBe(true);
   });
 
-  it("leaves the icon when there is nothing to count", () => {
+  it("leaves the icon when the ring would be empty, or there is nothing to count", () => {
+    expect(ringStandsIn("to-do", { done: 0, review: 0, total: 2 })).toBe(false);
     expect(ringStandsIn("to-do", { done: 0, review: 0, total: 0 })).toBe(false);
     expect(ringStandsIn("to-do", null)).toBe(false);
   });

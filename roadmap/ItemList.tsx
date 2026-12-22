@@ -106,12 +106,13 @@ export const progressTitle = ({ done, review, total }: Progress): string =>
 
 /**
  * Whether an item's progress is drawn in place of its status icon (VIEW-86, Alden, 2026-12-21): only a to-do item, and
- * only when it has members with work, 0 of N included, since an empty ring still says none is done. Any other status is
- * one someone set (planning says not ready, which a ring can't, and done is respected with members still open), so it
- * keeps its icon. A ring therefore means the status is de facto derived, an icon that it was set.
+ * only when something among its members is done or in review: the rule a Next tile's bar follows for its icon, so at
+ * 0 of N the icon stays rather than an empty ring (Alden, 2026-12-22).
+ * Any other status is one someone set (planning says not ready, which a ring can't, and done is respected with members
+ * still open), so it keeps its icon. A ring therefore means the status is de facto derived, an icon that it was set.
  */
 export const ringStandsIn = (status: Status, progress: Progress | null): progress is Progress =>
-  status === "to-do" && progress !== null && progress.total > 0;
+  status === "to-do" && progress !== null && progress.done + progress.review > 0;
 
 /** An item's progress by its ref, for the graph's nodes, which are drawn by React Flow from data built without the
  *  plan's lookups: the viewer provides it around the graph, and a node outside one draws its icon. */

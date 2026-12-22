@@ -277,11 +277,12 @@ test.describe("the served store", () => {
     // MCP-1 has no sub-items, so no such section.
     await expect(page.getByRole("button", { name: /^Sub-items/ })).toHaveCount(0);
 
-    // The arrow is before the row, and the ring at its end says how far along its sub-items are.
+    // The arrow is before the row. MCP-2's status was set (in progress), so it shows its icon and no ring (VIEW-86).
     const mcp2 = deps.locator(".item-list__head", { has: page.locator(".next__id", { hasText: /^MCP-2$/ }) });
     const fold = mcp2.getByRole("button", { name: "Unfold MCP-2's sub-items" });
     await expect(fold).toHaveText("▸");
-    await expect(mcp2.locator(".progress-ring")).toHaveAttribute("title", "1 of 2 done, 1 of 2 in review");
+    await expect(mcp2.locator(".progress-ring")).toHaveCount(0);
+    await expect(mcp2.locator(".item-row__status .status-icon")).toBeVisible();
     // The whole row's hover is the item's full title, its status icon included.
     await expect(mcp2.locator(".item-row")).toHaveAttribute("title", "title of MCP-2");
     await expect(mcp2.locator(".item-row__status")).not.toHaveAttribute("title");
@@ -295,9 +296,10 @@ test.describe("the served store", () => {
     await expect(nested).toHaveCount(0);
 
     // Another project's dependency opens its own plan's sub-items, named with its key, and its open deps: under a
-    // heading each, as it has both. The done dep is left out of the list but counted in the ring, as a Next bar does.
+    // heading each, as it has both. The done dep is left out of the list but counted in the ring, as a Next bar does;
+    // to do, so the ring stands in its status icon's slot (VIEW-86).
     const oth1 = deps.locator(".item-list__head", { has: page.locator(".next__id", { hasText: /^other:OTH-1$/ }) });
-    await expect(oth1.locator(".progress-ring")).toHaveAttribute("title", "1 of 3 done, 1 of 3 in review");
+    await expect(oth1.locator(".item-row__status .progress-ring")).toHaveAttribute("title", "1 of 3 done, 1 of 3 in review");
     await deps.getByRole("button", { name: "Unfold other:OTH-1's sub-items and dependencies" }).click();
     await expect(deps.locator(".item-list__subhead")).toHaveText(["Sub-items", "Depends on"]);
     await expect(page.getByRole("list", { name: "other:OTH-1's sub-items" }).locator(".item-row")).toContainText("other:OTH-1.1");
@@ -311,11 +313,11 @@ test.describe("the served store", () => {
     await subItems.locator(".item-row", { hasText: "MCP-2.1" }).click();
     await expect(page.locator(".detail .detail__id")).toHaveText("MCP-2.1");
 
-    // A Next lane's member opens its sub-items the same way, and its ring reads the same.
+    // A Next lane's member opens its sub-items the same way, and a ring reads the same.
     await page.locator(".detail").getByRole("button", { name: "Close" }).click();
     await page.locator(".topbar .toolbtn", { hasText: "next" }).click();
     const lane = page.locator('aside.detail[aria-label="Next"] .next-tile__lane');
-    await expect(lane.locator(".progress-ring").first()).toHaveAttribute("title", "1 of 2 done, 1 of 2 in review");
+    await expect(lane.locator(".progress-ring").first()).toHaveAttribute("title", "1 of 3 done, 1 of 3 in review");
     await lane.getByRole("button", { name: "Unfold MCP-2's sub-items" }).click();
     await expect(lane.locator(".item-list--nested .next__id")).toHaveText(["MCP-2.1", "MCP-2.2"]);
 

@@ -21,7 +21,7 @@ import { useState } from "react";
 import { z } from "zod/mini";
 import { describePlace, MEMBERS_SHOWN, type BoardMember, type BoardTile, type NextBoard } from "../scripts/nextBoard";
 import { STATUSES } from "../scripts/tickets";
-import { ExpandableRow, progressTitle, type Rows } from "./ItemList";
+import { ExpandableRow, progressTitle, ringStandsIn, type Rows } from "./ItemList";
 import { readStored } from "./stored";
 import { StatusIcon } from "./StatusIcon";
 
@@ -103,10 +103,9 @@ export function NextPane({
           <button className="next-tile__main" onClick={() => onPick(t.ref)} title={t.item.title}>
             <span className="next__pos">{t.position}</span>
             {/* Named rather than hovered, as `ItemRow`'s is, so the button's title shows over the whole head. Left out,
-                slot and all so the ref starts the line, when a to-do tile's bar has something done or in review to
-                show: the bar stands in for the icon there, as a row's ring does (`ringStandsIn`). At 0 of N the icon
-                stays, the bar having nothing in it yet (Alden, 2026-12-22). */}
-            {!(t.item.status === "to-do" && t.progress !== null && t.progress.done + t.progress.review > 0) && (
+                slot and all so the ref starts the line, where the bar stands in for it by the rule a row's ring does
+                (`ringStandsIn`): a to-do tile whose bar has something done or in review (Alden, 2026-12-22). */}
+            {!ringStandsIn(t.item.status, t.progress) && (
               <span className="next-tile__status" style={{ color: status.colour }} aria-label={status.label}>
                 <StatusIcon status={t.item.status} />
               </span>
