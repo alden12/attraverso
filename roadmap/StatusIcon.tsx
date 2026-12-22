@@ -8,24 +8,29 @@
  * filled (built, in review), then a tick. Planning is a pencil and context a diamond, apart from the sequence, since
  * neither is a step along it. Sized `1em`, so an icon follows the text it sits in, as the glyphs did.
  *
- * `STATUSES[status].icon` stays as the text form, for what can only hold text (a native dropdown's options).
+ * `STATUSES[status].icon` stays as the text form, for a surface that can only hold text.
  */
 import type { ReactNode } from "react";
 import type { Status } from "../scripts/tickets";
 
+/** The box every shape is drawn on, and the progress ring's (`ItemList.tsx` takes its size from here), so a ring and an
+ *  icon are one size wherever they sit together. The shapes' own coordinates are on this box. */
+export const ICON_BOX = 14;
+export const ICON_CENTRE = ICON_BOX / 2;
+const C = ICON_CENTRE;
 const R = 5.25;
 
 const SHAPES = {
-  "to-do": <circle cx="7" cy="7" r={R} />,
+  "to-do": <circle cx={C} cy={C} r={R} />,
   "in-progress": (
     <>
-      <circle cx="7" cy="7" r={R} />
+      <circle cx={C} cy={C} r={R} />
       {/* The left half, filled: the arc from the top round the left side to the bottom. Unstroked, or its straight
           edge takes the outline's stroke too, half of it past the centre, and the split reads off to the right. */}
-      <path d={`M7 ${7 - R} A${R} ${R} 0 0 0 7 ${7 + R} Z`} fill="currentColor" stroke="none" />
+      <path d={`M${C} ${C - R} A${R} ${R} 0 0 0 ${C} ${C + R} Z`} fill="currentColor" stroke="none" />
     </>
   ),
-  review: <circle cx="7" cy="7" r={R} fill="currentColor" />,
+  review: <circle cx={C} cy={C} r={R} fill="currentColor" />,
   done: <path d="M2.5 7.4 L5.7 10.5 L11.5 3.8" strokeWidth="2" />,
   planning: (
     <>
@@ -37,11 +42,11 @@ const SHAPES = {
   context: <path d="M7 1.6 L12.4 7 L7 12.4 L1.6 7 Z" />,
 } satisfies Record<Status, ReactNode>;
 
-export function StatusIcon({ status, className }: { status: Status; className?: string }) {
+export function StatusIcon({ status }: { status: Status }) {
   return (
     <svg
-      className={className === undefined ? "status-icon" : `status-icon ${className}`}
-      viewBox="0 0 14 14"
+      className="status-icon"
+      viewBox={`0 0 ${ICON_BOX} ${ICON_BOX}`}
       width="1em"
       height="1em"
       fill="none"

@@ -9,10 +9,11 @@
  */
 
 /** The fixed status vocabulary: the workflow in order (shipped -> back-of-queue), then `context`. `icon` is the
- *  status's text form, for what can only hold text (the viewer draws the shape, `roadmap/StatusIcon.tsx`, since a font
- *  glyph came out a different size in each browser; the open ones read as a sequence, an empty circle, half filled, a
- *  ring with its centre filled, then a tick, Alden 2026-12-21), `colour` is the hue it uses when colouring by status, `strike` marks a status whose
- *  title is struck through (a closed/complete item), and `open` whether an item in it is work still to do.
+ *  status's text form, for a surface that can only hold text (the viewer draws the shape, `roadmap/StatusIcon.tsx`,
+ *  since a font glyph came out a different size in each browser; the open ones read as a sequence, an empty circle,
+ *  half filled, all of it filled, then a tick, Alden 2026-12-21), `colour` is the hue it uses when colouring by
+ *  status, `strike` marks a status whose title is struck through (a closed/complete item), and `open` whether an item
+ *  in it is work still to do.
  *
  *  **`context` is knowledge rather than work** (`CTX-19`): a part of a system, a how-to, a decision's reasoning.
  *  Not a step in the workflow, so it comes after it, and not open: like `done` it never blocks what depends on
@@ -23,7 +24,7 @@
  *  already drive. */
 export const STATUSES = {
   done: { icon: "✓", label: "done", colour: "#34d399", strike: true, open: false }, // green - shipped on main
-  review: { icon: "◉", label: "review", colour: "#a884f3", strike: false, open: true }, // purple - built, in a PR
+  review: { icon: "●", label: "review", colour: "#a884f3", strike: false, open: true }, // purple - built, in a PR
   "in-progress": { icon: "◐", label: "in-progress", colour: "#4f9dff", strike: false, open: true }, // blue - being built now
   "to-do": { icon: "○", label: "to-do", colour: "#c653af", strike: false, open: true }, // pink - ready to build
   planning: { icon: "✎", label: "planning", colour: "#ffb300", strike: false, open: true }, // amber, a pencil - still being drafted (a pencil reads as a draft, where an amber circle read as a warning)

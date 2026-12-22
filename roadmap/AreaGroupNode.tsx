@@ -147,7 +147,7 @@ export function AreaOverviewNode({ data }: NodeProps<OverviewNode>) {
         </div>
         <div className="area-box__overview-counts">
           {data.byStatus.map(([status, count]) => (
-            <span key={status} style={{ color: STATUSES[status].colour }}>
+            <span key={status} style={{ color: STATUSES[status].colour }} title={status}>
               <StatusIcon status={status} /> {count}
             </span>
           ))}

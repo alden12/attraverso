@@ -1120,14 +1120,14 @@ button.item-list__fold:hover {
 .item-row .next__id[data-strike="true"] {
   text-decoration: line-through;
 }
-/* A fixed width with the icon centred in it, so a column of rows lines up whatever the status: the to-do circle
-   draws narrower than the others, and the ref after it would otherwise start a little further left. */
 /* A status's drawn icon (StatusIcon), 1em square: sits on the text's line wherever it is, as the glyph it replaced did. */
 .status-icon {
   display: inline-block;
   flex: none;
   vertical-align: -0.125em;
 }
+/* A fixed width with the icon centred in it, so a column of rows lines up whatever it holds: the drawn icons are all
+   one square, but a missing item's "?" is a character of its own width. */
 .item-row__status {
   font-size: 11px;
   flex: none;

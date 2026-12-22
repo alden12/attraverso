@@ -231,7 +231,7 @@ export function Board({ items, areas, hiddenStatuses, next, colours, areaName, s
                       >
                         <span className="board__card-head">
                           <span className="board__ref">{item.id}</span>
-                          <span className="board__status" style={{ color: STATUSES[item.status].colour }}>
+                          <span className="board__status" style={{ color: STATUSES[item.status].colour }} aria-label={STATUSES[item.status].label}>
                             <StatusIcon status={item.status} />
                           </span>
                           {position.has(item.id) && (

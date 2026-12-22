@@ -25,6 +25,7 @@
 import { useState, type ReactNode } from "react";
 import { ItemRow } from "./ItemRow";
 import { Section } from "./Section";
+import { ICON_BOX, ICON_CENTRE } from "./StatusIcon";
 import { compareRefs, type Progress } from "../scripts/nextBoard";
 import { splitScope, STATUS_ORDER, STATUS_VALUES, STATUSES, type RoadmapItem } from "../scripts/tickets";
 import type { Missing } from "./ItemRow";
@@ -101,13 +102,15 @@ export function progressOf(refs: readonly string[], resolve: Rows["resolve"]): P
 export const progressTitle = ({ done, review, total }: Progress): string =>
   review === 0 ? `${done} of ${total} done` : `${done} of ${total} done, ${review} of ${total} in review`;
 
-const RADIUS = 5;
-/** The stroke's width, which `.progress-ring circle` in the stylesheet sets and must match: the box leaves a stroke's
- *  width outside the radius on every side (half for the stroke's outer half, half a margin), so a wider stroke set
- *  there alone would be clipped. */
+/** The status icon's box, so a ring and an icon are the same size where they sit together (`VIEW-86` puts the ring in
+ *  the icon's slot). */
+const SIZE = ICON_BOX;
+const CENTRE = ICON_CENTRE;
+/** The stroke's width, which `.progress-ring circle` in the stylesheet sets and must match: the radius leaves a stroke's
+ *  width inside the box on every side (half for the stroke's outer half, half a margin), so a wider stroke set there
+ *  alone would be clipped. */
 const STROKE = 2;
-const SIZE = 2 * (RADIUS + STROKE);
-const CENTRE = SIZE / 2;
+const RADIUS = CENTRE - STROKE;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 /** A small ring: done in done's colour from the top, then review in review's, the rest the track. The colours are
