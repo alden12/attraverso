@@ -7,8 +7,6 @@
  * The open statuses read as a sequence: an empty circle (to do), half filled (in progress), all of it
  * filled (built, in review), then a tick. Planning is a pencil and context a diamond, apart from the sequence, since
  * neither is a step along it. Sized `1em`, so an icon follows the text it sits in, as the glyphs did.
- *
- * `STATUSES[status].icon` stays as the text form, for a surface that can only hold text.
  */
 import type { ReactNode } from "react";
 import type { Status } from "../scripts/tickets";
