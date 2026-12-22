@@ -47,12 +47,15 @@ function useFolded(project: string): [Set<string>, (ref: string) => void] {
 export function NextPane({
   board,
   project,
+  projectName,
   rows,
   onPick,
   onClose,
 }: {
   board: NextBoard;
   project: string;
+  /** Named beside the pane's heading, so which project's order this is never has to be inferred. */
+  projectName: string;
   /** What a lane's rows need, as the item pane's lists have it: another project's member opens that project with the
    *  item selected, and one whose plan is not loaded has nowhere to go. */
   rows: Rows;
@@ -159,16 +162,25 @@ export function NextPane({
   return (
     <aside className="detail" aria-label="Next">
       <div className="detail__head">
-        <span className="detail__id">Next</span>
+        <span className="next__head">
+          <span className="detail__id">Next</span>
+          <span className="next__project">{projectName}</span>
+        </span>
         <button className="detail__close" onClick={onClose} aria-label="Close">
           ×
         </button>
       </div>
       <div className="next-board">
         {/* The pane's own heading names it, so the list has none (a "Next" under "Next" read as a stutter). */}
-        <ul className="next-board__tiles" aria-label="Next entries">
-          {board.next.map((t) => tile(t))}
-        </ul>
+        {board.next.length === 0 ? (
+          // Opened on an empty list rather than disabled, so the pane says how to fill it: the order is the agent's to
+          // write, with set_next, and there is no control for it here.
+          <p className="next-board__empty">Nothing on Next yet. Ask the agent to add items to the Next list.</p>
+        ) : (
+          <ul className="next-board__tiles" aria-label="Next entries">
+            {board.next.map((t) => tile(t))}
+          </ul>
+        )}
       </div>
     </aside>
   );

@@ -242,14 +242,24 @@ export function App({
   const settingsOpen = menu === "view";
   // The next list and the search box, in the right-hand pane with everything else you open over the graph, so the
   // canvas is left to the graph. The pane holds one thing at a time (VIEW-30): an item, an area, or one of
-  // these. Every screen starts with the graph alone and the pane closed: the next button in the sidebar opens the
-  // agreed order. It started open on a wide screen until 2026-12-01, which cost the map a third of its width on
-  // every load for a list that is one click away.
+  // these. A first visit starts with the graph alone and the pane closed: it started open on a wide screen until
+  // 2026-12-01, which cost the map a third of its width on every load for a list that is one click away. After that
+  // it opens as it was left in this browser (`LIST_KEY`), so a refresh keeps Next open (Alden, 2026-12-22); the URL
+  // could carry it once the viewer routes (VIEW-83).
   const [handover] = useState(readHandover);
   useEffect(() => sessionStorage.removeItem(HANDOVER), []);
-  const [listShown, setListShown] = useState<ListKind | null>(() =>
-    handover?.kind === "next" && handover.at === selection.project?.key ? "next" : null,
-  );
+  const [listShown, setListShown] = useState<ListKind | null>(() => {
+    if (handover?.kind === "next" && handover.at === selection.project?.key) return "next";
+    const kept = readStoredText(LIST_KEY, z.enum(["next", "search", "view", "none"]), "none");
+    return kept === "none" ? null : kept;
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(LIST_KEY, listShown ?? "none");
+    } catch {
+      // unavailable storage: the pane opens closed next time
+    }
+  }, [listShown]);
   const [searchQuery, setSearchQuery] = useState("");
   // Where an item was opened from, so its pane can offer the way back: the list, the search as it was left, the
   // area, or another project's Next (a lane's `key:REF` row, which switched project to open it). Opening it from the
@@ -463,13 +473,11 @@ export function App({
     const elsewhere = new Map(plan.projects.map((p) => [p.key, p.key === project?.key ? items : p.items] as const));
     return nextBoard({ next: project?.next ?? NO_REFS, items, elsewhere });
   }, [plan.projects, project, items]);
-  const nextEmpty = nextTiles.next.length === 0;
-  // An empty board has nothing to show, so asking for it shows nothing rather than an empty pane.
   // The board shows the agreed order as its first lane, so the pane would only repeat it there. Over a package's page
   // it opens docked beside the page as any pane does, unless it is the board's suppressed one (`showPage`).
   const onBoard = view === "board" && shownPageKey === null;
   const nextSuppressed = onBoard || (shownPageKey !== null && nextHiddenByBoard);
-  const listPane = listShown === "next" && (nextEmpty || nextSuppressed) ? null : listShown;
+  const listPane = listShown === "next" && nextSuppressed ? null : listShown;
 
   // The pane's width, dragged by its left edge and remembered in this browser: how much of the graph to give up
   // is a matter of screen and taste, not of the plan, so it is not saved anywhere shared.
@@ -1605,7 +1613,7 @@ export function App({
           {/* The sidebar's foot on a wide screen (VIEW-73): the agreed order, which opens in the
               right-hand pane, and one gear for every setting, opening there too (what is shown first, what is set
               rarely below it). The canvas keeps only the project switcher. Next carries no count, which cluttered
-              the rail; they are disabled when empty. */}
+              the rail, and it opens on an empty list too, which says how to fill one. */}
           {!narrow && (
             <div className="rail-foot">
               {/* Not on the board, which has the agreed order as a lane of its own. */}
@@ -1613,7 +1621,6 @@ export function App({
               <button
                 className="toolbtn"
                 data-on={listPane === "next"}
-                disabled={nextEmpty}
                 title="The order agreed with set_next"
                 onClick={() => (listPane === "next" ? setListShown(null) : openList("next"))}
               >
@@ -1735,7 +1742,7 @@ export function App({
           {view === "graph" && (project !== null || projectFab) && (
           <div className="fabs">
           {projectFab}
-          {narrow && !nextEmpty && (
+          {narrow && (
             <button
               className="next-fab"
               data-on={listPane === "next"}
@@ -1789,7 +1796,7 @@ export function App({
               onDates={setCalendarDates}
               // The calendar's own Next button only on a phone: a wide screen has it in the sidebar (VIEW-73).
               nextList={
-                nextEmpty || !narrow
+                !narrow
                   ? undefined
                   : { count: nextTiles.next.length, open: listPane === "next", toggle: () => (listPane === "next" ? setListShown(null) : openList("next")) }
               }
@@ -2112,6 +2119,7 @@ export function App({
             key={project.key}
             board={nextTiles}
             project={project.key}
+            projectName={project.name}
             // A lane's rows go where the item pane's do, except that one of this project's is opened as from Next, so
             // its pane offers the way back to the list.
             rows={{ ...itemListRows, pick: pickRowFromNext }}
@@ -2140,6 +2148,8 @@ export function App({
 }
 
 const PANE_WIDTH_KEY = "attraverso.pane.width";
+/** Which list the pane was left showing, or "none". */
+const LIST_KEY = "attraverso.pane.list";
 const PANE_DEFAULT_WIDTH = 420;
 const PANE_MIN_WIDTH = 300;
 

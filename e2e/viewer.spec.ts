@@ -1002,13 +1002,37 @@ test.describe("several projects in one store", () => {
     await expect(page.locator(".metrics__table")).toHaveCount(1);
   });
 
-  test("shows no panel, and its button disabled, when nobody has recorded an order", async ({ page }) => {
-    // The state this project is in right now, which is exactly why the test above cannot use the live store.
-    // The shared fixture holds two projects and no `next`, so the hash picks one and the panel has nothing.
+  test("opens on an empty order too, saying how to fill it, named by project", async ({ page }) => {
+    // The shared fixture holds two projects and no `next`, so the hash picks one and the panel has nothing to list.
     await page.goto("/#apm");
     await expect(page.locator(".react-flow__node").first()).toBeVisible();
-    await expect(page.locator('aside.detail[aria-label="Next"]')).toHaveCount(0);
-    await expect(page.locator(".topbar .toolbtn", { hasText: "next" })).toBeDisabled();
+    const pane = page.locator('aside.detail[aria-label="Next"]');
+    await expect(pane).toHaveCount(0);
+    await page.locator(".topbar .toolbtn", { hasText: "next" }).click();
+    await expect(pane.locator(".next__project")).toHaveText("AI PM");
+    await expect(pane.locator(".next-board__empty")).toContainText("Ask the agent to add items to the Next list");
+  });
+
+  test("opens the pane as it was left, over a reload, and closed once closed", async ({ page }) => {
+    // A reload of this page would run its init script, which clears storage, so a second tab of the same browser,
+    // which shares it and has no such script, stands in for one, served the same store.
+    const reload = async () => {
+      const again = await page.context().newPage();
+      await again.route("**/api/store", (route) => route.fulfill({ json: TWO_PROJECTS }));
+      await again.goto("/#apm");
+      await expect(again.locator(".react-flow__node").first()).toBeVisible();
+      return again;
+    };
+    await page.goto("/#apm");
+    await expect(page.locator(".react-flow__node").first()).toBeVisible();
+    await page.locator(".topbar .toolbtn", { hasText: "next" }).click();
+    await expect(page.locator('aside.detail[aria-label="Next"]')).toHaveCount(1);
+    const second = await reload();
+    const pane = second.locator('aside.detail[aria-label="Next"]');
+    await expect(pane).toHaveCount(1);
+    await pane.getByRole("button", { name: "Close" }).click();
+    const third = await reload();
+    await expect(third.locator('aside.detail[aria-label="Next"]')).toHaveCount(0);
   });
 
   test("opens the first project when none is named, and offers the others (VIEW-31)", async ({ page }) => {

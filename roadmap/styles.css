@@ -1031,9 +1031,29 @@ button.item-list__fold:hover {
 
 /* The Next pane's board (VIEW-75.1, PROJ-16): the Next entries as tiles, a push's open work under it.
    A tile's title gets two lines rather than one cut line, which is the point of a tile. */
+/* As much above the first tile as beside them (Alden, 2026-12-22). */
 .next-board {
   overflow-y: auto;
-  padding: 4px 8px 12px;
+  padding: 8px 8px 12px;
+}
+.next-board__empty {
+  margin: 12px 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+/* The pane's heading and, beside it, the project it is the order of. */
+.next__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.next__project {
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .next-board__tiles,
 .next-tile__lane {
