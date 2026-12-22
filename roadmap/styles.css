@@ -809,12 +809,7 @@ button.item-list__fold:hover {
 .progress-ring__track {
   stroke: var(--line);
 }
-.progress-ring .progress-ring__tick {
-  fill: none;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
+
 /* In a status icon's slot, in place of a to-do icon (ringStandsIn): a third bigger than the icon, so it reads apart
    from one and its segments read at all (Alden, 2026-12-22), centred on the icon's 1em by equal negative margins, so
    the slot keeps its width and refs after it stay lined up. */

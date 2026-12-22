@@ -27,7 +27,7 @@
 import { createContext, useState, type ReactNode } from "react";
 import { ItemRow } from "./ItemRow";
 import { Section } from "./Section";
-import { ICON_BOX, ICON_CENTRE } from "./StatusIcon";
+import { ICON_BOX, ICON_CENTRE, StatusIcon } from "./StatusIcon";
 import { compareRefs, type Progress } from "../scripts/nextBoard";
 import { splitScope, STATUS_ORDER, STATUS_VALUES, STATUSES, type RoadmapItem, type Status } from "../scripts/tickets";
 import type { Missing } from "./ItemRow";
@@ -132,6 +132,15 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 /** A small ring: done in done's colour from the top, then review in review's, the rest the track. The colours are
  *  read from `STATUSES` rather than copied into the stylesheet, where a change would miss them. */
 export function ProgressRing({ progress, asIcon = false }: { progress: Progress; /** In a status icon's slot, at its size. */ asIcon?: boolean }) {
+  // Every member done, in an icon's slot: the to-do circle itself in done's colour, its size and stroke exactly, so the
+  // two read as one shape in two colours (Alden, 2026-12-22). A tick inside read as done, and the item is still to do;
+  // the half-drawn rings around it say what a whole one means.
+  if (asIcon && progress.done === progress.total)
+    return (
+      <span className="progress-ring--full" style={{ color: STATUSES.done.colour }} title={progressTitle(progress)}>
+        <StatusIcon status="to-do" />
+      </span>
+    );
   const arc = (count: number) => (CIRCUMFERENCE * count) / progress.total;
   const segment = (count: number, before: number, colour: string) =>
     count > 0 && (
@@ -140,21 +149,12 @@ export function ProgressRing({ progress, asIcon = false }: { progress: Progress;
   return (
     <span className={asIcon ? "progress-ring progress-ring--icon" : "progress-ring"} title={progressTitle(progress)}>
       <svg viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} aria-hidden="true">
-        {/* Turned a quarter, so the segments start at the top; the tick stays upright. */}
+        {/* Turned a quarter, so the segments start at the top. */}
         <g transform={`rotate(-90 ${CENTRE} ${CENTRE})`}>
           <circle r={RADIUS} cx={CENTRE} cy={CENTRE} className="progress-ring__track" />
           {segment(progress.done, 0, STATUSES.done.colour)}
           {segment(progress.review, progress.done, STATUSES.review.colour)}
         </g>
-        {/* Every member done: a tick inside, so a whole green ring can't pass for a status icon (Alden, 2026-12-22).
-            Done's tick at half size, about the centre. */}
-        {progress.done === progress.total && (
-          <path
-            className="progress-ring__tick"
-            d="M4.75 7.2 L6.35 8.75 L9.25 5.4"
-            stroke={STATUSES.done.colour}
-          />
-        )}
       </svg>
     </span>
   );
