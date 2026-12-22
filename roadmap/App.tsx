@@ -158,6 +158,36 @@ const fmtDay = (day: string): string =>
 const fmtInstant = (at: string): string =>
   new Date(at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
+/** Where an item was opened from, for its pane's back arrow (`cameFrom`). */
+type CameFrom = "next" | "search" | { area: string } | { nextOf: string };
+const cameFromLabel = (from: CameFrom) =>
+  typeof from === "string" ? (from === "next" ? "Next" : "Search") : "area" in from ? from.area : `Next in ${from.nextOf}`;
+
+/**
+ * What crosses a project switch, which remounts the viewer with nothing of the last one's state (`mount.tsx`): an item
+ * opened from a Next lane's row in another project, so its pane offers the way back to that project's Next (Alden,
+ * 2026-12-22: it had none, and the Next button there opens that project's own list), and, going back, that project's
+ * Next to open on arriving. This tab's only, and read once, so a reload or a later switch finds nothing.
+ */
+const HANDOVER = "attraverso.handover";
+const HandoverSchema = z.union([
+  z.object({ kind: z.literal("opened"), at: z.string(), from: z.string() }),
+  z.object({ kind: z.literal("next"), at: z.string() }),
+]);
+type Handover = z.infer<typeof HandoverSchema>;
+/** The hand-over left for this mount, if any. Parsed, since storage is outside the process. Read without clearing it,
+ *  since React may call an initialiser twice; the mount clears it in an effect. */
+function readHandover(): Handover | null {
+  try {
+    const raw = sessionStorage.getItem(HANDOVER);
+    if (raw === null) return null;
+    const parsed = HandoverSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
 export function App({
   plan,
   selection,
@@ -215,11 +245,18 @@ export function App({
   // these. Every screen starts with the graph alone and the pane closed: the next button in the sidebar opens the
   // agreed order. It started open on a wide screen until 2026-12-01, which cost the map a third of its width on
   // every load for a list that is one click away.
-  const [listShown, setListShown] = useState<ListKind | null>(null);
+  const [handover] = useState(readHandover);
+  useEffect(() => sessionStorage.removeItem(HANDOVER), []);
+  const [listShown, setListShown] = useState<ListKind | null>(() =>
+    handover?.kind === "next" && handover.at === selection.project?.key ? "next" : null,
+  );
   const [searchQuery, setSearchQuery] = useState("");
-  // Where an item was opened from, so its pane can offer the way back: the list, the search as it was left, or the
-  // area. Opening it from the graph itself leaves nothing to go back to.
-  const [cameFrom, setCameFrom] = useState<"next" | "search" | { area: string } | null>(null);
+  // Where an item was opened from, so its pane can offer the way back: the list, the search as it was left, the
+  // area, or another project's Next (a lane's `key:REF` row, which switched project to open it). Opening it from the
+  // graph itself leaves nothing to go back to.
+  const [cameFrom, setCameFrom] = useState<CameFrom | null>(() =>
+    handover?.kind === "opened" && handover.at === `${selection.project?.key}/${focus}` ? { nextOf: handover.from } : null,
+  );
   // The search box (VIEW-25). `/` or Cmd/Ctrl+K opens it from anywhere but a text field, which is where those
   // keys are text.
   useEffect(() => {
@@ -279,10 +316,15 @@ export function App({
     setNextHiddenByBoard(false);
   }
   /** Back from an item to where it was opened from. */
-  const goBack = (from: NonNullable<typeof cameFrom>) => {
+  const goBack = (from: CameFrom) => {
     setCameFrom(null);
     if (typeof from === "string") openList(from);
-    else openArea(from.area);
+    else if ("area" in from) openArea(from.area);
+    else {
+      // Back across the switch: that project's viewer mounts afresh, so it is told to open its Next.
+      sessionStorage.setItem(HANDOVER, JSON.stringify({ kind: "next", at: from.nextOf } satisfies Handover));
+      window.location.hash = encodeURIComponent(from.nextOf);
+    }
   };
   useEffect(() => {
     if (selectedId === null) return;
@@ -1033,6 +1075,18 @@ export function App({
     if (item === undefined) return;
     goToItem(item);
     setCameFrom("next");
+  };
+  /** A Next lane's row: this project's opens with the way back to Next; another loaded project's switches to it, and
+   *  hands the way back over the switch, which remounts the viewer and would otherwise forget it. */
+  const pickRowFromNext = (ref: string) => {
+    const scope = splitScope(ref);
+    if (scope === null) return () => pickFromNext(ref);
+    const open = itemListRows.pick(ref);
+    if (open === undefined || project === null) return open;
+    return () => {
+      sessionStorage.setItem(HANDOVER, JSON.stringify({ kind: "opened", at: `${scope.project}/${scope.ref}`, from: project.key } satisfies Handover));
+      open();
+    };
   };
   /** What the item pane's lists of items share: a ref naming another project (`key:REF`) opens that project on the
    *  item when this viewer has it loaded; one that isn't loaded has nowhere to go, so its row says so. */
@@ -1870,8 +1924,8 @@ export function App({
                   <button
                     className="detail__close detail__back"
                     onClick={() => goBack(cameFrom)}
-                    aria-label={`Back to ${typeof cameFrom === "string" ? (cameFrom === "next" ? "Next" : "Search") : cameFrom.area}`}
-                    title={`Back to ${typeof cameFrom === "string" ? (cameFrom === "next" ? "Next" : "Search") : cameFrom.area}`}
+                    aria-label={`Back to ${cameFromLabel(cameFrom)}`}
+                    title={`Back to ${cameFromLabel(cameFrom)}`}
                   >
                     ‹
                   </button>
@@ -2053,7 +2107,7 @@ export function App({
             project={project.key}
             // A lane's rows go where the item pane's do, except that one of this project's is opened as from Next, so
             // its pane offers the way back to the list.
-            rows={{ ...itemListRows, pick: (ref) => (splitScope(ref) === null ? () => pickFromNext(ref) : itemListRows.pick(ref)) }}
+            rows={{ ...itemListRows, pick: pickRowFromNext }}
             onPick={pickFromNext}
             onClose={() => setListShown(null)}
           />

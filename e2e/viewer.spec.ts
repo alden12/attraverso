@@ -318,6 +318,15 @@ test.describe("the served store", () => {
     await expect(lane.locator(".progress-ring").first()).toHaveAttribute("title", "1 of 2 done, 1 of 2 in review");
     await lane.getByRole("button", { name: "Unfold MCP-2's sub-items" }).click();
     await expect(lane.locator(".item-list--nested .next__id")).toHaveText(["MCP-2.1", "MCP-2.2"]);
+
+    // A lane's row in another project switches to it, and its pane goes back to this project's Next, not that one's.
+    await lane.locator(".item-row", { has: page.locator(".next__id", { hasText: /^other:OTH-1$/ }) }).click();
+    await expect(page).toHaveURL(/#other\/OTH-1$/);
+    const back = page.locator(".detail__back");
+    await expect(back).toHaveAttribute("title", "Back to Next in apm");
+    await back.click();
+    await expect(page).toHaveURL(/#apm$/);
+    await expect(page.locator('aside.detail[aria-label="Next"] .next-tile .next__id').first()).toHaveText("MCP-1");
   });
 
   test("opens the detail pane with the ticket's own prose", async ({ page }) => {
