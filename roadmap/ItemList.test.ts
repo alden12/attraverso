@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RoadmapItem, Status } from "../scripts/tickets";
 import type { Missing } from "./ItemRow";
-import { depsNamedFrom, membersOf, progressOf, progressTitle } from "./ItemList";
+import { depsNamedFrom, membersOf, progressOf, progressTitle, ringStandsIn } from "./ItemList";
 
 const item = (id: string, status: Status): RoadmapItem => ({
   id,
@@ -78,5 +78,25 @@ describe("an item's deps, named from the plan open here (VIEW-85)", () => {
 
   it("keeps every scoped dep when no plan is open", () => {
     expect(depsNamedFrom("other:B-1", ["apm:A-2"], undefined)).toEqual(["apm:A-2"]);
+  });
+});
+
+describe("ringStandsIn", () => {
+  const some = { done: 1, review: 0, total: 3 };
+
+  it("stands in for a to-do item's icon, an empty ring included", () => {
+    expect(ringStandsIn("to-do", some)).toBe(true);
+    expect(ringStandsIn("to-do", { done: 0, review: 0, total: 2 })).toBe(true);
+  });
+
+  it("leaves the icon when there is nothing to count", () => {
+    expect(ringStandsIn("to-do", { done: 0, review: 0, total: 0 })).toBe(false);
+    expect(ringStandsIn("to-do", null)).toBe(false);
+  });
+
+  it("leaves every set status its icon, done with members open included", () => {
+    for (const status of ["planning", "in-progress", "review", "done", "context"] as const) {
+      expect(ringStandsIn(status, some)).toBe(false);
+    }
   });
 });

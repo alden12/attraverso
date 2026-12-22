@@ -33,11 +33,14 @@ interface Props {
   className?: string;
   /** Shown before the status, such as its place on Next. */
   lead?: ReactNode;
+  /** Drawn in the status's slot in place of its icon: an item's progress, where it stands in for a to-do icon
+   *  (`ringStandsIn`). The slot keeps its width either way, so refs line up. */
+  icon?: ReactNode;
   /** Shown at the end of the row, right-aligned. */
   children?: ReactNode;
 }
 
-export function ItemRow({ itemRef, item, colour, hidden = false, onPick, className, lead, children }: Props) {
+export function ItemRow({ itemRef, item, colour, hidden = false, onPick, className, lead, icon, children }: Props) {
   const scope = splitScope(itemRef);
   const found = typeof item === "string" ? null : item;
   const status = found === null ? null : STATUSES[found.status];
@@ -50,13 +53,13 @@ export function ItemRow({ itemRef, item, colour, hidden = false, onPick, classNa
       onClick={onPick}
       // The title is cut with an ellipsis in a narrow pane, so the whole of it is a hover away, as in the area pane.
       // Anywhere on the row: the status icon had a hover of its own, so the title showed only past it (Alden,
-      // 2026-12-21, "not consistently"). The status is still named to a screen reader, and only a ring at the end
-      // keeps a hover of its own, being about the sub-items rather than the item.
+      // 2026-12-21, "not consistently"). The status is still named to a screen reader, and only a ring in the
+      // icon's slot keeps a hover of its own, being about the members rather than the item.
       title={text}
     >
       {lead !== undefined && <span className="item-row__lead">{lead}</span>}
       <span className="item-row__status" style={{ color: status?.colour }} aria-label={status?.label ?? text}>
-        {found === null ? "?" : <StatusIcon status={found.status} />}
+        {found === null ? "?" : (icon ?? <StatusIcon status={found.status} />)}
       </span>
       {/* Struck through when done, as on the cards, so a finished dependency reads as finished at a glance. */}
       <span className="next__id" style={{ color: colour }} data-strike={status?.strike ?? false}>

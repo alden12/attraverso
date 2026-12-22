@@ -13,8 +13,9 @@
  *   the rest under them and "Show fewer" puts them back. It selected the tile's item before, which left the rest
  *   reachable only through that item's links. Not kept: a long lane read once is not a setting.
  * - **Filtered out of the graph is dimmed, never dropped**, as before: the agreed order is the agreed order.
- * - **A member opens its sub-items in place**, as a row in the item pane does (`ExpandableRow`, VIEW-85), and ends in
- *   their progress ring; the tile's bar counts done and in review in the same two colours, so the two read alike.
+ * - **A member opens its sub-items in place**, as a row in the item pane does (`ExpandableRow`, VIEW-85), and a to-do
+ *   member draws their progress ring in place of its icon; the tile's bar counts done and in review in the same two
+ *   colours, so the two read alike.
  */
 import { useState } from "react";
 import { z } from "zod/mini";
@@ -101,10 +102,15 @@ export function NextPane({
         <div className="next-tile__head">
           <button className="next-tile__main" onClick={() => onPick(t.ref)} title={t.item.title}>
             <span className="next__pos">{t.position}</span>
-            {/* Named rather than hovered, as `ItemRow`'s is, so the button's title shows over the whole head. */}
-            <span className="next-tile__status" style={{ color: status.colour }} aria-label={status.label}>
-              <StatusIcon status={t.item.status} />
-            </span>
+            {/* Named rather than hovered, as `ItemRow`'s is, so the button's title shows over the whole head. Left out,
+                slot and all so the ref starts the line, when a to-do tile's bar has something done or in review to
+                show: the bar stands in for the icon there, as a row's ring does (`ringStandsIn`). At 0 of N the icon
+                stays, the bar having nothing in it yet (Alden, 2026-12-22). */}
+            {!(t.item.status === "to-do" && t.progress !== null && t.progress.done + t.progress.review > 0) && (
+              <span className="next-tile__status" style={{ color: status.colour }} aria-label={status.label}>
+                <StatusIcon status={t.item.status} />
+              </span>
+            )}
             <span className="next__id" style={{ color: colourOf(t.ref) }}>
               {t.ref}
             </span>

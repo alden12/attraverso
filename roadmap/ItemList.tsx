@@ -10,8 +10,10 @@
  *
  * **A row with sub-items opens them in place** (Alden, 2026-12-21: a dependency's children, without leaving the item),
  * here and in a Next lane alike (`ExpandableRow`), from an arrow in the space before the row, so clicking the row still
- * opens the item. The row ends in a ring of its sub-items' progress, done then in review, the same two colours as a
- * Next tile's bar: enough to tell a push half done from one not started without opening it. Each opened row can open
+ * opens the item. A to-do row draws its members' progress in place of its icon (`ringStandsIn`), done then in review,
+ * the same two colours as a Next tile's bar: enough to tell a push half done from one not started without opening it.
+ * A row with any other status keeps its icon and no ring: one at the row's end, out of the icon column every other
+ * ring sits in, broke the alignment (Alden, 2026-12-21, VIEW-86). Each opened row can open
  * its own, so a deep tree is a few clicks rather than a cap. Not kept: a row opened to look is not a setting, so the
  * pane keys each list by its item to start them folded.
  *
@@ -22,12 +24,12 @@
  * graph has no cycles, so it cannot run away. With both kinds, each gets a small heading, as "part of" and "needed
  * by" read differently.
  */
-import { useState, type ReactNode } from "react";
+import { createContext, useState, type ReactNode } from "react";
 import { ItemRow } from "./ItemRow";
 import { Section } from "./Section";
 import { ICON_BOX, ICON_CENTRE } from "./StatusIcon";
 import { compareRefs, type Progress } from "../scripts/nextBoard";
-import { splitScope, STATUS_ORDER, STATUS_VALUES, STATUSES, type RoadmapItem } from "../scripts/tickets";
+import { splitScope, STATUS_ORDER, STATUS_VALUES, STATUSES, type RoadmapItem, type Status } from "../scripts/tickets";
 import type { Missing } from "./ItemRow";
 
 /** What drawing a row and opening its sub-items needs, from whoever holds the plan. */
@@ -102,6 +104,19 @@ export function progressOf(refs: readonly string[], resolve: Rows["resolve"]): P
 export const progressTitle = ({ done, review, total }: Progress): string =>
   review === 0 ? `${done} of ${total} done` : `${done} of ${total} done, ${review} of ${total} in review`;
 
+/**
+ * Whether an item's progress is drawn in place of its status icon (VIEW-86, Alden, 2026-12-21): only a to-do item, and
+ * only when it has members with work, 0 of N included, since an empty ring still says none is done. Any other status is
+ * one someone set (planning says not ready, which a ring can't, and done is respected with members still open), so it
+ * keeps its icon. A ring therefore means the status is de facto derived, an icon that it was set.
+ */
+export const ringStandsIn = (status: Status, progress: Progress | null): progress is Progress =>
+  status === "to-do" && progress !== null && progress.total > 0;
+
+/** An item's progress by its ref, for the graph's nodes, which are drawn by React Flow from data built without the
+ *  plan's lookups: the viewer provides it around the graph, and a node outside one draws its icon. */
+export const ProgressByRef = createContext<(ref: string) => Progress | null>(() => null);
+
 /** The status icon's box, so a ring and an icon are the same size where they sit together (`VIEW-86` puts the ring in
  *  the icon's slot). */
 const SIZE = ICON_BOX;
@@ -115,18 +130,30 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 /** A small ring: done in done's colour from the top, then review in review's, the rest the track. The colours are
  *  read from `STATUSES` rather than copied into the stylesheet, where a change would miss them. */
-export function ProgressRing({ progress }: { progress: Progress }) {
+export function ProgressRing({ progress, asIcon = false }: { progress: Progress; /** In a status icon's slot, at its size. */ asIcon?: boolean }) {
   const arc = (count: number) => (CIRCUMFERENCE * count) / progress.total;
   const segment = (count: number, before: number, colour: string) =>
     count > 0 && (
       <circle r={RADIUS} cx={CENTRE} cy={CENTRE} stroke={colour} strokeDasharray={`${arc(count)} ${CIRCUMFERENCE}`} strokeDashoffset={-arc(before)} />
     );
   return (
-    <span className="progress-ring" title={progressTitle(progress)}>
+    <span className={asIcon ? "progress-ring progress-ring--icon" : "progress-ring"} title={progressTitle(progress)}>
       <svg viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} aria-hidden="true">
-        <circle r={RADIUS} cx={CENTRE} cy={CENTRE} className="progress-ring__track" />
-        {segment(progress.done, 0, STATUSES.done.colour)}
-        {segment(progress.review, progress.done, STATUSES.review.colour)}
+        {/* Turned a quarter, so the segments start at the top; the tick stays upright. */}
+        <g transform={`rotate(-90 ${CENTRE} ${CENTRE})`}>
+          <circle r={RADIUS} cx={CENTRE} cy={CENTRE} className="progress-ring__track" />
+          {segment(progress.done, 0, STATUSES.done.colour)}
+          {segment(progress.review, progress.done, STATUSES.review.colour)}
+        </g>
+        {/* Every member done: a tick inside, so a whole green ring can't pass for a status icon (Alden, 2026-12-22).
+            Done's tick at half size, about the centre. */}
+        {progress.done === progress.total && (
+          <path
+            className="progress-ring__tick"
+            d="M4.75 7.2 L6.35 8.75 L9.25 5.4"
+            stroke={STATUSES.done.colour}
+          />
+        )}
       </svg>
     </span>
   );
@@ -152,7 +179,8 @@ const NOTHING = { children: [], deps: [], progress: { done: 0, review: 0, total:
 
 /**
  * One row that opens its members under it (its sub-items and open deps, as `membersOf` gives them): the arrow before
- * it (a blank of the same width when it has none, so every row's status lines up), the row, and their ring at the end.
+ * it (a blank of the same width when it has none, so every row's status lines up), and the row, its ring standing in for
+ * a to-do icon.
  * The caller wraps it in its `<li>`.
  */
 export function ExpandableRow({
@@ -167,7 +195,7 @@ export function ExpandableRow({
   rows: Rows;
   /** A class beside `item-row`, for where it is listed. */
   className?: string;
-  /** Shown at the end of the row, before the ring, such as its place on Next. */
+  /** Shown at the end of the row, such as its place on Next. */
   extra?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -189,6 +217,7 @@ export function ExpandableRow({
           <span className="item-list__fold" aria-hidden="true" />
         )}
         <ItemRow
+          icon={typeof item !== "string" && ringStandsIn(item.status, progress) ? <ProgressRing progress={progress} asIcon /> : undefined}
           className={className}
           itemRef={itemRef}
           item={item}
@@ -197,8 +226,6 @@ export function ExpandableRow({
           onPick={rows.pick(itemRef)}
         >
           {extra}
-          {/* Members all context have no work to show progress on. */}
-          {progress.total > 0 && <ProgressRing progress={progress} />}
         </ItemRow>
       </div>
       {open && (

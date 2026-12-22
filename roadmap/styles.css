@@ -801,9 +801,6 @@ button.item-list__fold:hover {
   align-self: center;
   display: inline-flex;
 }
-.progress-ring svg {
-  transform: rotate(-90deg);
-}
 .progress-ring circle {
   fill: none;
   /* STROKE in ItemList.tsx, which sizes the ring's box to leave room for it. */
@@ -812,8 +809,23 @@ button.item-list__fold:hover {
 .progress-ring__track {
   stroke: var(--line);
 }
-.next-tile__place + .progress-ring {
-  margin-left: 6px;
+.progress-ring .progress-ring__tick {
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* In a status icon's slot, in place of a to-do icon (ringStandsIn): a third bigger than the icon, so it reads apart
+   from one and its segments read at all (Alden, 2026-12-22), centred on the icon's 1em by equal negative margins, so
+   the slot keeps its width and refs after it stay lined up. */
+.progress-ring--icon {
+  --ring: 1.3em;
+  margin: 0 calc((1em - var(--ring)) / 2);
+  vertical-align: calc(-0.125em - (var(--ring) - 1em) / 2);
+}
+.progress-ring--icon svg {
+  width: var(--ring);
+  height: var(--ring);
 }
 /* What a row opens, indented under it with a rule down its left. With both sub-items and deps, each under a small
    heading, inside the same rule, so the two read as one row's. */

@@ -40,7 +40,7 @@ import { spanBy, type CalendarDates } from "./calendarDates";
 import type { BoardGroup } from "./Board";
 import { Logo } from "./Logo";
 import { Search } from "./Search";
-import { depsNamedFrom, ItemList } from "./ItemList";
+import { depsNamedFrom, ItemList, membersOf, ProgressByRef } from "./ItemList";
 import type { Missing } from "./ItemRow";
 import { ProjectMenu, useShownNested } from "./ProjectMenu";
 import { fetchHostTabs, fetchItem, pageHash, writeToken, type HostTab, type ItemDetail, type PageRoute, type SearchHit } from "./store";
@@ -630,6 +630,11 @@ export function App({
       return typeof item === "string" ? NO_REFS : depsNamedFrom(ref, item.deps, project?.key);
     },
     [resolveRef, project],
+  );
+  /** An item's members' progress, for the graph's nodes (`ProgressByRef`), counted as a row counts them. */
+  const progressByRef = useCallback(
+    (ref: string) => membersOf(ref, { resolve: resolveRef, childrenOf, depsOf }).progress,
+    [resolveRef, childrenOf, depsOf],
   );
   const projectOpened = useCallback(
     (node: RoadmapNode): string | undefined => {
@@ -1792,6 +1797,7 @@ export function App({
               onSelect={selectInProject}
             />
           ) : (
+              <ProgressByRef.Provider value={progressByRef}>
               <ReactFlow
                 // Only what's on screen is mounted (off by default in React Flow): a graph of several plans holds
                 // hundreds of cards, and zoomed in most are off screen (`VIEW-78`).
@@ -1908,6 +1914,7 @@ export function App({
                   </div>
                 </Controls>
               </ReactFlow>
+              </ProgressByRef.Provider>
           )}
         </div>
 

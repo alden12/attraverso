@@ -1,6 +1,8 @@
 import { Handle, NodeResizer, Position, type NodeProps } from "@xyflow/react";
 import { STATUSES } from "../scripts/tickets";
 import type { TicketNode } from "./graph";
+import { useContext } from "react";
+import { ProgressByRef, ProgressRing, ringStandsIn } from "./ItemList";
 import { StatusIcon } from "./StatusIcon";
 
 /** A parent ticket: a titled box (id + status glyph + title) that frames its sub-tickets. Selectable like a
@@ -8,6 +10,8 @@ import { StatusIcon } from "./StatusIcon";
 export function TicketGroupNode({ data }: NodeProps<TicketNode>) {
   const { item, colour, statusColour, count, selected, hiddenLinkIn, hiddenLinkOut } = data;
   const status = STATUSES[item.status];
+  // A to-do item's progress stands in for its icon, as on a row (`ringStandsIn`).
+  const progress = useContext(ProgressByRef)(item.id);
   return (
     <div
       className="ticket-box"
@@ -25,7 +29,7 @@ export function TicketGroupNode({ data }: NodeProps<TicketNode>) {
       <div className="ticket-box__title">
         <span className="ticket-box__id">{item.id}</span>
         <span className="ticket-box__status" title={status?.label ?? item.status} style={{ color: statusColour }}>
-          {status === undefined ? "?" : <StatusIcon status={item.status} />}
+          {status === undefined ? "?" : ringStandsIn(item.status, progress) ? <ProgressRing progress={progress} asIcon /> : <StatusIcon status={item.status} />}
         </span>
         <span className="ticket-box__label" data-strike={status?.strike ?? false}>
           {item.title}
