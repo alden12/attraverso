@@ -5,6 +5,7 @@ import { pictureSvg, type Picture } from "./picture";
 import { measureEms } from "./textWidth";
 import { useZoomLabel } from "./ZoomFade";
 import { STATUSES } from "../scripts/tickets";
+import { StatusIcon } from "./StatusIcon";
 
 /** The container box for one area (epic): a tinted, titled frame the area's item cards sit inside. Selecting
  *  it (click the frame/title) shows resize handles so the box can be sized by hand; dragging it moves the box
@@ -30,7 +31,7 @@ export function AreaGroupNode({ data, selected }: NodeProps<AreaNode>) {
         <div className="area-box__summary">
           {data.collapsed.byStatus.map(([status, count]) => (
             <span key={status} className="area-box__status" style={{ color: STATUSES[status].colour }} title={status}>
-              {STATUSES[status].icon} {count}
+              <StatusIcon status={status} /> {count}
             </span>
           ))}
         </div>
@@ -147,7 +148,7 @@ export function AreaOverviewNode({ data }: NodeProps<OverviewNode>) {
         <div className="area-box__overview-counts">
           {data.byStatus.map(([status, count]) => (
             <span key={status} style={{ color: STATUSES[status].colour }}>
-              {STATUSES[status].icon} {count}
+              <StatusIcon status={status} /> {count}
             </span>
           ))}
         </div>

@@ -53,6 +53,7 @@ import { picturesOf, sizeOf } from "./picture";
 import { Board } from "./Board";
 import { NextPane } from "./NextPane";
 import { nextBoard } from "../scripts/nextBoard";
+import { StatusIcon } from "./StatusIcon";
 
 const nodeTypes = { item: ItemNodeView, area: AreaGroupNode, ticket: TicketGroupNode, ghost: GhostNodeView, overview: AreaOverviewNode, frame: PlanFrameView };
 const STATUS_KEYS = Object.keys(STATUSES) as Status[];
@@ -1277,7 +1278,7 @@ export function App({
                   >
                     {/* The status's own icon rather than a dot, so the chip reads as the cards do. */}
                     <span className="chip__icon" aria-hidden="true">
-                      {STATUSES[status].icon}
+                      <StatusIcon status={status} />
                     </span>
                     {STATUSES[status].label}
                     <span className="chip__count">{counts.byStatus.get(status) ?? 0}</span>

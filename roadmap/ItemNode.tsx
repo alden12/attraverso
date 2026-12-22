@@ -1,6 +1,7 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { STATUSES } from "../scripts/tickets";
 import type { ItemNode } from "./graph";
+import { StatusIcon } from "./StatusIcon";
 
 /** One roadmap item as a card: a hued rail (the primary colour - status or area), the id + status glyph
  *  (always in the status hue), and the title (struck through for a done item). A selected node glows; nothing
@@ -20,7 +21,7 @@ export function ItemNodeView({ data }: NodeProps<ItemNode>) {
         <div className="item-node__meta">
           <span className="item-node__id">{item.id}</span>
           <span className="item-node__status" title={status?.label ?? item.status} style={{ color: statusColour }}>
-            {status?.icon ?? "?"}
+            {status === undefined ? "?" : <StatusIcon status={item.status} />}
           </span>
         </div>
         <div className="item-node__title" data-strike={status?.strike ?? false}>

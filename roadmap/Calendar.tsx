@@ -13,6 +13,7 @@ import dayGridPlugin from "@fullcalendar/daygrid";
 import type { EventClickArg, EventContentArg, EventInput } from "@fullcalendar/core";
 import { STATUSES, type RoadmapItem } from "../scripts/tickets";
 import { spanBy, type CalendarDates } from "./calendarDates";
+import { StatusIcon } from "./StatusIcon";
 
 /** One item to place, with the project it came from, since the calendar can show several at once. */
 export interface CalendarEntry {
@@ -93,7 +94,7 @@ export function Calendar({ entries, multiProject, selected, onSelect, focus = nu
         style={projectColour === undefined ? undefined : ({ "--project": projectColour } as React.CSSProperties)} data-strike={status.strike} data-on={isSelected(project, item.id)} title={`${item.id} [${status.label}] ${item.title}`}>
         {/* The glyph in its status colour, on a dark disc so it reads on any area's colour behind it. */}
         <span className="cal__icon" style={{ color: status.colour }}>
-          {status.icon}
+          <StatusIcon status={item.status} />
         </span>
         <span className="cal__ref">{multiProject ? `${project}:${item.id}` : item.id}</span>
         <span className="cal__title">{item.title}</span>

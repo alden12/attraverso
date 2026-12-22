@@ -2,6 +2,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { STATUSES, type RoadmapItem, type Status } from "../scripts/tickets";
 import { ItemRow } from "./ItemRow";
+import { StatusIcon } from "./StatusIcon";
 
 const STATUS_KEYS = Object.keys(STATUSES) as Status[];
 
@@ -104,7 +105,7 @@ export function AreaPane({
         <div className="area-pane__counts">
           {STATUS_KEYS.filter((status) => (counts.get(status) ?? 0) > 0).map((status) => (
             <span key={status}>
-              <span style={{ color: STATUSES[status].colour }}>{STATUSES[status].icon}</span> {counts.get(status)} {STATUSES[status].label}
+              <span style={{ color: STATUSES[status].colour }}><StatusIcon status={status} /></span> {counts.get(status)} {STATUSES[status].label}
             </span>
           ))}
         </div>

@@ -22,6 +22,7 @@ import { describePlace, MEMBERS_SHOWN, type BoardMember, type BoardTile, type Ne
 import { STATUSES } from "../scripts/tickets";
 import { ExpandableRow, progressTitle, type Rows } from "./ItemList";
 import { readStored } from "./stored";
+import { StatusIcon } from "./StatusIcon";
 
 const foldedKey = (project: string) => `attraverso.next.folded.${project}`;
 
@@ -102,7 +103,7 @@ export function NextPane({
             <span className="next__pos">{t.position}</span>
             {/* Named rather than hovered, as `ItemRow`'s is, so the button's title shows over the whole head. */}
             <span className="next-tile__status" style={{ color: status.colour }} aria-label={status.label}>
-              {status.icon}
+              <StatusIcon status={t.item.status} />
             </span>
             <span className="next__id" style={{ color: colourOf(t.ref) }}>
               {t.ref}

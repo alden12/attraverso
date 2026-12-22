@@ -12,6 +12,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { STATUSES, type RoadmapItem, type Status } from "../scripts/tickets";
+import { StatusIcon } from "./StatusIcon";
 
 /** Left to right in the order work moves through them: the reverse of `STATUSES`, which leads with what shipped.
  *  Not `context`, which is known rather than to do (`CTX-19`), so has no column: the board is the work. */
@@ -166,7 +167,7 @@ export function Board({ items, areas, hiddenStatuses, next, colours, areaName, s
       </div>
       {columns.map((status) => (
         <div key={status} className="board__column" role="columnheader" style={{ "--area": STATUSES[status].colour } as React.CSSProperties}>
-          <span className="board__column-icon">{STATUSES[status].icon}</span>
+          <span className="board__column-icon"><StatusIcon status={status} /></span>
           {STATUSES[status].label}
           <span className="board__count">{items.filter((item) => item.status === status).length}</span>
         </div>
@@ -231,7 +232,7 @@ export function Board({ items, areas, hiddenStatuses, next, colours, areaName, s
                         <span className="board__card-head">
                           <span className="board__ref">{item.id}</span>
                           <span className="board__status" style={{ color: STATUSES[item.status].colour }}>
-                            {STATUSES[item.status].icon}
+                            <StatusIcon status={item.status} />
                           </span>
                           {position.has(item.id) && (
                             <span className="board__next" title={`Number ${position.get(item.id)} in the next list`}>

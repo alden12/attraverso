@@ -9,6 +9,7 @@
  */
 import type { ReactNode } from "react";
 import { splitScope, STATUSES, type RoadmapItem } from "../scripts/tickets";
+import { StatusIcon } from "./StatusIcon";
 
 /** Why a row has no item to show. */
 export type Missing = "plan-not-loaded" | "not-in-plan";
@@ -55,7 +56,7 @@ export function ItemRow({ itemRef, item, colour, hidden = false, onPick, classNa
     >
       {lead !== undefined && <span className="item-row__lead">{lead}</span>}
       <span className="item-row__status" style={{ color: status?.colour }} aria-label={status?.label ?? text}>
-        {status?.icon ?? "?"}
+        {found === null ? "?" : <StatusIcon status={found.status} />}
       </span>
       {/* Struck through when done, as on the cards, so a finished dependency reads as finished at a glance. */}
       <span className="next__id" style={{ color: colour }} data-strike={status?.strike ?? false}>

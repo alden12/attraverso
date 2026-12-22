@@ -9,7 +9,9 @@
  */
 
 /** The fixed status vocabulary: the workflow in order (shipped -> back-of-queue), then `context`. `icon` is the
- *  glyph the viewer shows, `colour` is the hue it uses when colouring by status, `strike` marks a status whose
+ *  status's text form, for what can only hold text (the viewer draws the shape, `roadmap/StatusIcon.tsx`, since a font
+ *  glyph came out a different size in each browser; the open ones read as a sequence, an empty circle, half filled, a
+ *  ring with its centre filled, then a tick, Alden 2026-12-21), `colour` is the hue it uses when colouring by status, `strike` marks a status whose
  *  title is struck through (a closed/complete item), and `open` whether an item in it is work still to do.
  *
  *  **`context` is knowledge rather than work** (`CTX-19`): a part of a system, a how-to, a decision's reasoning.
@@ -19,15 +21,11 @@
  *  a system fits together is what it is for. A status rather than a kind column, decided 2026-11-30: the
  *  no-type-column rule holds, and what is wanted (off the board, never blocking) is a filter, which statuses
  *  already drive. */
-// The open statuses read as a sequence (Alden, 2026-12-21): ready to start (a play outline, the plain circle being
-// nondescript), half done, then a ring with its centre filled, for built and being looked at; done is ticked. The
-// filled circle had been in progress and the half one review, so the further along read emptier, and a plain filled
-// circle draws a dot at the rows' size.
 export const STATUSES = {
   done: { icon: "✓", label: "done", colour: "#34d399", strike: true, open: false }, // green - shipped on main
   review: { icon: "◉", label: "review", colour: "#a884f3", strike: false, open: true }, // purple - built, in a PR
   "in-progress": { icon: "◐", label: "in-progress", colour: "#4f9dff", strike: false, open: true }, // blue - being built now
-  "to-do": { icon: "▷", label: "to-do", colour: "#fbbf24", strike: false, open: true }, // yellow - ready to build
+  "to-do": { icon: "○", label: "to-do", colour: "#fbbf24", strike: false, open: true }, // yellow - ready to build
   planning: { icon: "✎", label: "planning", colour: "#c653af", strike: false, open: true }, // pink, a pencil - still being drafted (orange read as a problem)
   context: { icon: "◇", label: "context", colour: "#22d3ee", strike: false, open: false }, // cyan - known, not to do
 } as const;
