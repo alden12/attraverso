@@ -1,8 +1,23 @@
 {
   "name": "attraverso",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Context manager for AI agents: durable, structured project memory over MCP, version-controlled in your repo.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-server",
+    "claude",
+    "claude-code",
+    "ai-agents",
+    "agent-memory",
+    "long-term-memory",
+    "context",
+    "llm",
+    "project-management",
+    "roadmap",
+    "planning"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

@@ -120,6 +120,7 @@ async function main(): Promise<void> {
   const root = JSON.parse(await readFile(join(repoRoot, "package.json"), "utf8")) as {
     version: string;
     description?: string;
+    keywords?: string[];
     license?: string;
     engines?: unknown;
   };
@@ -130,6 +131,8 @@ async function main(): Promise<void> {
         name: PACKAGE_NAME,
         version: root.version,
         description: root.description,
+        // What npm's search matches besides the name and description, so it is passed through like them.
+        keywords: root.keywords,
         license: root.license,
         // **The public mirror, never the development repo** (`DIST-3`). Development happens in a private repo,
         // and a link to it 404s for everyone who clicks it from npm. `alden12/attraverso` is the open core
