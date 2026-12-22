@@ -75,7 +75,7 @@ async function build(project: OwnedProject, areas: { key: string; name: string; 
   await db.update(projects).set({ createdAt: dated(60, 9), updatedAt: dated(0, 9) }).where(eq(projects.id, project.id));
 }
 
-const lair = await createProject(db, { key: "lair", name: "World Domination", type: "software", ownerId }, ACTOR);
+const lair = await createProject(db, { key: "lair", name: "Supervillain World Domination Plan", type: "software", ownerId }, ACTOR);
 await setDirection(
   db,
   lair.id,
@@ -98,7 +98,7 @@ await build(
       ref: "ABOUT-1",
       title: "Rules for minions",
       status: "context",
-      body: "1. No saluting on camera.\n2. The self-destruct button is not a light switch.\n3. Gerald is not to be fed anything with fingers.",
+      body: "1. No pulling faces on camera.\n2. The self-destruct button is not a light switch.\n3. Gerald is not to be fed anything with fingers.",
       changed: 26,
     },
     { ref: "LAIR-1", title: "Buy a dormant volcano", status: "done", body: "Dormant, not extinct: extinct ones come with a heritage listing.", changed: 30 },
@@ -166,7 +166,7 @@ await build(
     { ref: "MIN-3", title: "A heist crew for the fusion core", status: "done", changed: 21 },
     { ref: "MIN-4", title: "Fire minion #4 (again)", status: "to-do", body: "Rehired twice. Knows where the spare keys are.", changed: 1 },
     { ref: "MIN-5", title: "Union negotiations", status: "in-progress", body: "They want dental, and a window.", changed: 2 },
-    { ref: "MIN-6", title: "Teach the minions to stop saluting on camera", status: "to-do", deps: ["MONO-4"], changed: 6 },
+    { ref: "MIN-6", title: "Stop the minions pulling stupid faces on camera", status: "to-do", deps: ["MONO-4"], changed: 6 },
     { ref: "MIN-7", title: "Henchman training", status: "in-progress", changed: 8 },
     { ref: "MIN-7.1", title: "Menacing stares", status: "done", changed: 16 },
     { ref: "MIN-7.2", title: "Evil laugh, in unison", status: "to-do", deps: ["MIN-7.1"], changed: 8 },

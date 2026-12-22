@@ -5,13 +5,13 @@ lair:
         - source: test
           detail: ./fire_ray.sh --target=moon --dry-run
           text: Every test fire so far has swung round to point at the lair
-          id: 01a29ecc-e749-7373-ae5a-6b58a52ce634
-          at: 2026-12-22T17:29:18.408Z
+          id: 01a29edb-51ce-769e-a841-62234b5aee0a
+          at: 2026-12-22T17:45:03.181Z
           actor: demo
       vol1:
         - source: user
           detail: Absolutely not. (every minion, asked one at a time)
           text: "**Aim by hand**, which needs someone to stand beside a death ray. No volunteers yet"
-          id: 01a29ecc-e749-7373-ae5a-6f6f5664344d
-          at: 2026-12-22T17:29:18.408Z
+          id: 01a29edb-51ce-769e-a841-675357b96a49
+          at: 2026-12-22T17:45:03.181Z
           actor: demo
