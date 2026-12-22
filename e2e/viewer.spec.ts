@@ -2159,8 +2159,9 @@ test.describe("a newer release (VIEW-82)", () => {
     await page.route("**/api/update", (route) => route.fulfill({ json: notice }));
     await page.goto("/#demo");
     const toast = page.getByRole("status", { name: "A newer attraverso" });
-    await expect(toast).toContainText("attraverso 1.0.0 is out");
-    await expect(toast).toContainText("You have 1.0.0-alpha.4");
+    await expect(toast).toContainText("Attraverso 1.0.0 available, update here.");
+    await expect(toast).toContainText("Current version: 1.0.0-alpha.4");
+    await expect(toast.getByRole("link", { name: "here" })).toHaveAttribute("href", "https://www.npmjs.com/package/attraverso");
 
     await toast.getByRole("button", { name: "Don't show again" }).click();
     await expect(toast).toHaveCount(0);
@@ -2171,7 +2172,7 @@ test.describe("a newer release (VIEW-82)", () => {
     // A newer release than the one turned down is told again.
     await page.route("**/api/update", (route) => route.fulfill({ json: { ...notice, latest: "1.0.1" } }));
     await page.reload();
-    await expect(toast).toContainText("attraverso 1.0.1 is out");
+    await expect(toast).toContainText("Attraverso 1.0.1 available");
   });
 
   test("closes for this page only", async ({ page }) => {
@@ -2181,7 +2182,7 @@ test.describe("a newer release (VIEW-82)", () => {
     await toast.getByRole("button", { name: "Close" }).click();
     await expect(toast).toHaveCount(0);
     await page.reload();
-    await expect(toast).toContainText("attraverso 1.0.0 is out");
+    await expect(toast).toContainText("Attraverso 1.0.0 available");
   });
 
   test("shows nothing when the host has no notice", async ({ page }) => {

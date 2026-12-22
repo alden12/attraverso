@@ -2959,7 +2959,7 @@ html:has(.app[data-page]) #root {
 .update-toast {
   position: fixed;
   left: 50%;
-  bottom: 20px;
+  bottom: 8px;
   transform: translateX(-50%);
   z-index: 20;
   display: flex;
@@ -2979,6 +2979,9 @@ html:has(.app[data-page]) #root {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+.update-toast__text a {
+  color: var(--accent, #4f9dff);
 }
 .update-toast__sub {
   color: var(--muted);
@@ -3006,4 +3009,26 @@ html:has(.app[data-page]) #root {
 }
 .update-toast button:hover {
   color: var(--text);
+}
+/* On a phone: 8px above the bottom bar of view tabs (60px, as `.app` reserves for it), and the text gets the width,
+   with "Don't show again" on a line of its own below it rather than squeezing the text into a narrow column. */
+@media (max-width: 640px) {
+  .update-toast {
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    flex-wrap: wrap;
+    width: calc(100vw - 16px);
+    row-gap: 4px;
+  }
+  .update-toast__text {
+    flex: 1 1 0;
+  }
+  .update-toast__close {
+    order: 1;
+  }
+  .update-toast__skip {
+    order: 2;
+    flex-basis: 100%;
+    padding-left: 0;
+    text-align: left;
+  }
 }

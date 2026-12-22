@@ -13,6 +13,9 @@ import { readStoredText } from "./stored";
 const noticeSchema = z.object({ installed: z.string(), latest: z.string() });
 type UpdateNotice = z.infer<typeof noticeSchema>;
 
+/** Where "here" goes: the package's npm page, which has the install command and the release history. */
+const NPM_PAGE = "https://www.npmjs.com/package/attraverso";
+
 /** The version whose toast was turned down for good, in this browser. */
 const SKIPPED_KEY = "attraverso.update.skipped";
 
@@ -53,9 +56,13 @@ export function UpdateToast() {
     <div className="update-toast" role="status" aria-label="A newer attraverso">
       <div className="update-toast__text">
         <span>
-          <strong>attraverso {notice.latest}</strong> is out
+          <strong>Attraverso {notice.latest}</strong> available, update{" "}
+          <a href={NPM_PAGE} target="_blank" rel="noreferrer">
+            here
+          </a>
+          .
         </span>
-        <span className="update-toast__sub">You have {notice.installed}</span>
+        <span className="update-toast__sub">Current version: {notice.installed}</span>
       </div>
       <button className="update-toast__skip" onClick={skip}>
         Don't show again
