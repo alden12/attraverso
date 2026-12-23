@@ -312,6 +312,9 @@ test.describe("the served store", () => {
     await expect(subItems.locator(":scope > li .next__id")).toHaveText(["MCP-2.1", "MCP-2.2"]);
     await subItems.locator(".item-row", { hasText: "MCP-2.1" }).click();
     await expect(page.locator(".detail .detail__id")).toHaveText("MCP-2.1");
+    // Each list once, however many items the pane has moved through: the two once shared a key, and React left stale
+    // copies of one stacked in the pane.
+    for (const name of [/^Depends on/, /^Sub-items/]) expect(await page.getByRole("button", { name }).count()).toBeLessThanOrEqual(1);
 
     // A Next lane's member opens its sub-items the same way, and a ring reads the same.
     await page.locator(".detail").getByRole("button", { name: "Close" }).click();

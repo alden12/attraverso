@@ -2054,10 +2054,12 @@ export function App({
                 naming another project opens it on the item, as a calendar entry from another project does (a push's
                 work often lives in a nested plan, PROJ-16). */}
             {/* Keyed by the item, so a row unfolded in one item's list is not still open in the next one's (the pane
-                is reused across items). The section's own fold comes from `sectionProps` and is kept on purpose. */}
+                is reused across items). The section's own fold comes from `sectionProps` and is kept on purpose. The
+                two lists are siblings, so each key also names its list: sharing one, React lost track of which was
+                which, and moving between items left stale "Depends on" sections stacked in the pane. */}
             {selected.deps.length > 0 && (
               <ItemList
-                key={`${scope}:${selected.id}`}
+                key={`deps:${scope}:${selected.id}`}
                 title="Depends on"
                 refs={selected.deps}
                 {...itemListRows}
@@ -2067,7 +2069,7 @@ export function App({
             {/* Then what it is made of (VIEW-85), which otherwise shows only as the box framing them on the graph. */}
             {childrenOf(selected.id).length > 0 && (
               <ItemList
-                key={`${scope}:${selected.id}`}
+                key={`sub-items:${scope}:${selected.id}`}
                 title="Sub-items"
                 refs={childrenOf(selected.id)}
                 {...itemListRows}
