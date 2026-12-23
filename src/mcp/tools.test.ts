@@ -675,7 +675,7 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
 
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
     expect(pack).toContain(`1. PUSH-1 [to-do] a release (0 of ${deps.length} done)\n  - MCP-1 [to-do] title 0`);
-    expect(pack).toContain(`  - and 2 more: get_item PUSH-1\n2. VIEW-1 [in-progress] a view (0 of 1 done)\n  - (drawn above: MCP-3 is under PUSH-1)`);
+    expect(pack).toContain(`  - and 2 more: get_item PUSH-1\n2. VIEW-1 [in-progress] a view (0 of 1 done)\n  - (MCP-3 already appears above in PUSH-1)`);
     expect(pack).not.toContain("MCP-8 [to-do]");
   });
 

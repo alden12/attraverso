@@ -371,7 +371,7 @@ function fmtTile(tile: BoardTile, lead: string): string[] {
     `${lead} ${fmtItem({ ref: tile.ref, status: tile.item.status, title: tile.item.title })}${progress}`,
     ...members,
     ...(rest > 0 ? [`  - and ${rest} more: get_item ${tile.ref}`] : []),
-    ...(tile.elsewhere.length > 0 ? [`  - (drawn above: ${fmtElsewhere(tile.elsewhere)})`] : []),
+    ...(tile.elsewhere.length > 0 ? [`  - (${fmtElsewhere(tile.elsewhere)})`] : []),
   ];
 }
 

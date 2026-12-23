@@ -21,7 +21,7 @@ import { useState } from "react";
 import { z } from "zod/mini";
 import { describePlace, MEMBERS_SHOWN, type BoardMember, type BoardTile, type NextBoard } from "../scripts/nextBoard";
 import { STATUSES } from "../scripts/tickets";
-import { ExpandableRow, progressTitle, ringStandsIn, type Rows } from "./ItemList";
+import { ExpandableRow, progressTitle, ringStandsIn, StatusSlot, type Rows } from "./ItemList";
 import { readStored } from "./stored";
 import { StatusIcon } from "./StatusIcon";
 
@@ -96,6 +96,8 @@ export function NextPane({
 
   const tile = (t: BoardTile) => {
     const hasLane = t.members.length > 0 || t.elsewhere.length > 0;
+    // Members, none of them open: everything it waits on is done (`nextBoard` lists only open members).
+    const finished = t.progress !== null && !hasLane;
     const open = hasLane && !folded.has(t.ref);
     const status = STATUSES[t.item.status];
     const rest = t.members.length - MEMBERS_SHOWN;
@@ -107,8 +109,14 @@ export function NextPane({
             <span className="next__pos">{t.position}</span>
             {/* Named rather than hovered, as `ItemRow`'s is, so the button's title shows over the whole head. Left out,
                 slot and all so the ref starts the line, where the bar stands in for it by the rule a row's ring does
-                (`ringStandsIn`): a to-do tile whose bar has something done or in review (Alden, 2026-12-22). */}
-            {!ringStandsIn(t.item.status, t.progress) && (
+                (`ringStandsIn`): a to-do tile whose bar has something done or in review (Alden, 2026-12-22). A tile
+                whose members are all done has no lane for a bar to count, so it draws what a row in a list would, the
+                full ring in the icon's slot (Alden, 2026-12-23): a full bar over nothing read as an empty item. */}
+            {finished ? (
+              <span className="next-tile__status" style={{ color: status.colour }} aria-label={status.label}>
+                <StatusSlot status={t.item.status} progress={t.progress} />
+              </span>
+            ) : !ringStandsIn(t.item.status, t.progress) && (
               <span className="next-tile__status" style={{ color: status.colour }} aria-label={status.label}>
                 <StatusIcon status={t.item.status} />
               </span>
@@ -117,7 +125,7 @@ export function NextPane({
               {t.ref}
             </span>
             <span className="next-tile__title">{t.item.title}</span>
-            {t.progress !== null && (
+            {t.progress !== null && !finished && (
               <span className="next-tile__progress" title={progressTitle(t.progress)}>
                 <span className="next-tile__bar">
                   {/* done's and review's own colours, from STATUSES rather than a copy in the stylesheet that a change
@@ -152,7 +160,7 @@ export function NextPane({
                 </button>
               </li>
             )}
-            {t.elsewhere.length > 0 && <li className="next-tile__note">drawn above: {t.elsewhere.map(describePlace).join("; ")}</li>}
+            {t.elsewhere.length > 0 && <li className="next-tile__note">{t.elsewhere.map(describePlace).join("; ")}</li>}
           </ul>
         )}
       </li>

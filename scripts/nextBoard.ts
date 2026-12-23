@@ -5,8 +5,8 @@
  * and the viewer's Next pane (`VIEW-75.1`). Each deciding the groups for itself is how they would come to disagree.
  *
  * **A push is an ordinary item whose deps are its work**, so nothing here marks one: any entry with open deps or
- * open children is drawn as a group of them, one level deep, and an entry with neither is a plain row (with a full
- * bar when it has members, all done). A member that is a parent stands for its open children and shows as one row
+ * open children is drawn as a group of them, one level deep, and an entry with neither is a plain row (with full
+ * progress when it has members, all done). A member that is a parent stands for its open children and shows as one row
  * with their count, not as its subtree.
  *
  * **Each item is drawn once, in the highest place it would show**: the Next entries in order, each taking its open
@@ -75,9 +75,9 @@ export interface NextBoard {
 export const MEMBERS_SHOWN = 6;
 
 /** Where an item is drawn, in words, for a lane naming a member that shows higher up: one wording for the pack and
- *  the pane. */
+ *  the pane, saying it is listed rather than missing (Alden's wording, 2026-12-23). */
 export const describePlace = (place: Place & { ref: string }): string =>
-  place.tile === place.ref ? `${place.ref} is its own entry on Next` : `${place.ref} is under ${place.tile}`;
+  place.tile === place.ref ? `${place.ref} already appears above as its own entry` : `${place.ref} already appears above in ${place.tile}`;
 
 const isOpen = (item: BoardItem | null): boolean => item === null || STATUSES[item.status].open;
 
@@ -219,8 +219,8 @@ export function nextBoard({
       }
     }
     // Progress whenever it has members, all done included: a push whose work is all done, or a ticket whose blockers
-    // are, is still to do, and a full bar says it is ready to close or to start, as the item pane's full ring does
-    // (Alden, 2026-12-22). Only an item with no members at all is a plain row.
+    // are, is still to do, and full progress says it is ready to close or to start (Alden, 2026-12-22). The pane draws
+    // it as the full ring a row in a list has, the reply as "(1 of 1 done)". Only an item with no members is plain.
     const done = all.filter((member) => member.item?.status === "done").length;
     const review = all.filter((member) => member.item?.status === "review").length;
     return {
