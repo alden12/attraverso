@@ -847,6 +847,10 @@ test.describe("several projects in one store", () => {
     await above.getByRole("button", { name: "Fold PUSH-3" }).click();
     await expect(above.getByRole("button", { name: "Unfold PUSH-3" })).toHaveText("▸");
     await above.getByRole("button", { name: "Unfold PUSH-3" }).click();
+    // Its refs are links to their items.
+    await above.locator(".next-tile__note-ref", { hasText: "PUSH-1" }).click();
+    await expect(page.locator(".detail .detail__id")).toHaveText("PUSH-1");
+    await page.locator(".detail__back").click();
 
     // A member is a jump to its item, as a tile is.
     await push.locator(".next-tile__member", { hasText: "MCP-1" }).click();

@@ -1217,6 +1217,20 @@ button.item-list__fold:hover {
   font-size: 11px;
 }
 
+/* A ref in the note, a link to its item in the ref's own colour, as a row's ref has. */
+.next-tile__note-ref {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.next-tile__note-ref:hover {
+  text-decoration: underline;
+}
+
 /* React Flow surface tuning */
 .react-flow {
   background: var(--bg);

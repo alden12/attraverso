@@ -19,7 +19,7 @@
  */
 import { useState } from "react";
 import { z } from "zod/mini";
-import { describePlace, MEMBERS_SHOWN, type BoardMember, type BoardTile, type NextBoard } from "../scripts/nextBoard";
+import { describePlaceWith, MEMBERS_SHOWN, type BoardMember, type BoardTile, type NextBoard } from "../scripts/nextBoard";
 import { STATUSES } from "../scripts/tickets";
 import { ExpandableRow, progressTitle, ringStandsIn, StatusSlot, type Rows } from "./ItemList";
 import { readStored } from "./stored";
@@ -160,7 +160,19 @@ export function NextPane({
                 </button>
               </li>
             )}
-            {t.elsewhere.length > 0 && <li className="next-tile__note">{t.elsewhere.map(describePlace).join("; ")}</li>}
+            {t.elsewhere.length > 0 && <li className="next-tile__note">
+                {/* Each ref opens its item, as a row does: the note says where to look, and a click goes there. */}
+                {t.elsewhere.map((place, index) => (
+                  <span key={place.ref}>
+                    {index > 0 && "; "}
+                    {describePlaceWith(place, (ref) => (
+                      <button key={ref} className="next-tile__note-ref" style={{ color: colourOf(ref) }} onClick={() => onPick(ref)}>
+                        {ref}
+                      </button>
+                    ))}
+                  </span>
+                ))}
+              </li>}
           </ul>
         )}
       </li>

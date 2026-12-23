@@ -75,9 +75,15 @@ export interface NextBoard {
 export const MEMBERS_SHOWN = 6;
 
 /** Where an item is drawn, in words, for a lane naming a member that shows higher up: one wording for the pack and
- *  the pane, saying it is listed rather than missing (Alden's wording, 2026-12-23). */
-export const describePlace = (place: Place & { ref: string }): string =>
-  place.tile === place.ref ? `${place.ref} already appears above as its own entry` : `${place.ref} already appears above in ${place.tile}`;
+ *  the pane, saying it is listed rather than missing (Alden's wording, 2026-12-23). In pieces, each ref drawn by
+ *  `refOf`, so the pane can make them links to their items while the reply keeps them as text. */
+export const describePlaceWith = <T>(place: Place & { ref: string }, refOf: (ref: string) => T): (string | T)[] =>
+  place.tile === place.ref
+    ? [refOf(place.ref), " already appears above as its own entry"]
+    : [refOf(place.ref), " already appears above in ", refOf(place.tile)];
+
+/** `describePlaceWith` as one line of text. */
+export const describePlace = (place: Place & { ref: string }): string => describePlaceWith(place, (ref) => ref).join("");
 
 const isOpen = (item: BoardItem | null): boolean => item === null || STATUSES[item.status].open;
 
