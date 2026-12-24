@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareRefs, nextBoard, type BoardItem, type NextBoard } from "./nextBoard";
+import { compareRefs, describeGroup, doneWords, groupPlaces, nextBoard, type BoardItem, type NextBoard } from "./nextBoard";
 import type { Status } from "./tickets";
 
 const item = (id: string, status: Status = "to-do", deps: string[] = []): BoardItem => ({ id, status, title: `${id} title`, deps });
@@ -55,10 +55,17 @@ describe("nextBoard", () => {
     expect(below.next[1]!.elsewhere).toEqual([{ ref: "VIEW-74", tile: "VIEW-74" }]);
   });
 
-  it("gives an entry whose members are all done its full progress, as ready to close or start", () => {
-    const board = nextBoard({ next: ["PROJ-16"], items: [item("PROJ-16", "to-do", ["PROJ-8"]), item("PROJ-8", "done")] });
-    expect(shape(board).next).toEqual([["PROJ-16", []]]);
-    expect(board.next[0]!.progress).toEqual({ done: 1, review: 0, total: 1 });
+  it("draws an entry whose members are all done as a plain row, counting them for its caption", () => {
+    const items = [item("PROJ-16", "to-do", ["PROJ-8", "PROJ-9"]), item("PROJ-8", "done"), item("PROJ-9", "done"), item("PROJ-16.1", "done")];
+    const board = nextBoard({ next: ["PROJ-16"], items });
+    expect(board.next[0]!.progress).toBeNull();
+    expect(board.next[0]!.done.map((member) => member.ref)).toEqual(["PROJ-8", "PROJ-9", "PROJ-16.1"]);
+  });
+
+  it("words done members as items, sub-items and deps alike", () => {
+    expect(doneWords(3)).toBe("+3 items done");
+    expect(doneWords(1)).toBe("+1 item done");
+    expect(doneWords(0)).toBeNull();
   });
 
   it("holds a member in a Next lane only when the lane's entry ranks above it", () => {
@@ -166,6 +173,24 @@ describe("nextBoard", () => {
     expect(shape(board).next).toEqual([["PUSH-1", []]]);
     expect(board.next[0]!.position).toBe(3);
     expect(board.next[0]!.progress).toBeNull();
+  });
+});
+
+describe("groupPlaces", () => {
+  it("puts members of the same tile on one line and each entry of its own on its own, in the order first met", () => {
+    const groups = groupPlaces([
+      { ref: "MCP-3", tile: "PUSH-1" },
+      { ref: "VIEW-5", tile: "VIEW-5" },
+      { ref: "DATA-2", tile: "PUSH-1" },
+      { ref: "PUSH-1", tile: "PUSH-1" },
+      { ref: "CTX-4", tile: "PUSH-3" },
+    ]);
+    expect(groups.map(describeGroup)).toEqual([
+      "MCP-3, DATA-2 already appear above in PUSH-1",
+      "VIEW-5 already appears above as its own entry",
+      "PUSH-1 already appears above as its own entry",
+      "CTX-4 already appears above in PUSH-3",
+    ]);
   });
 });
 

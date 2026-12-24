@@ -5,9 +5,8 @@
  * and the viewer's Next pane (`VIEW-75.1`). Each deciding the groups for itself is how they would come to disagree.
  *
  * **A push is an ordinary item whose deps are its work**, so nothing here marks one: any entry with open deps or
- * open children is drawn as a group of them, one level deep, and an entry with neither is a plain row (with full
- * progress when it has members, all done). A member that is a parent stands for its open children and shows as one row
- * with their count, not as its subtree.
+ * open children is drawn as a group of them, one level deep, and an entry with neither is a plain row. A member that
+ * is a parent stands for its open children and shows as one row with their count, not as its subtree.
  *
  * **Each item is drawn once, in the highest place it would show**: the Next entries in order, each taking its open
  * members not already drawn. An entry already drawn higher up is hidden as an entry but keeps its place, so it comes
@@ -52,6 +51,13 @@ export interface Progress {
   total: number;
 }
 
+/** How many of an item's members are done, in words, for the button that lists them below a tile or an opened row:
+ *  they take one line until asked for (Alden, 2026-12-23). "+" for more than what is shown, and "items" for sub-items
+ *  and deps alike, the product's own word for both, since a row has no room for "2 sub-items, 1 dep" and "parts" or
+ *  "steps" each fit one kind only. Null when none is done. */
+export const doneWords = (count: number): string | null =>
+  count === 0 ? null : `+${count} ${count === 1 ? "item" : "items"} done`;
+
 export interface BoardTile {
   ref: string;
   item: BoardItem;
@@ -62,8 +68,10 @@ export interface BoardTile {
   /** Its open members drawn higher up, and where. */
   elsewhere: (Place & { ref: string })[];
   /** Its members done and in review, of all of them (context ones aside), each counted once however many children it
-   *  has. Null when it has none, so a plain row has no progress to draw. */
+   *  has. Null when none is open, so a plain row has no progress to draw. */
   progress: Progress | null;
+  /** Its members that are done, by ref: never in the lane, listed only when its "+N items done" is opened. */
+  done: BoardMember[];
 }
 
 export interface NextBoard {
@@ -76,16 +84,36 @@ export interface NextBoard {
  *  the viewer's pane draws the same lane, so both stop at the same place. The item itself lists every link. */
 export const MEMBERS_SHOWN = 6;
 
-/** Where an item is drawn, in words, for a lane naming a member that shows higher up: one wording for the pack and
- *  the pane, saying it is listed rather than missing (Alden's wording, 2026-12-23). In pieces, each ref drawn by
- *  `refOf`, so the pane can make them links to their items while the reply keeps them as text. */
-export const describePlaceWith = <T>(place: Place & { ref: string }, refOf: (ref: string) => T): (string | T)[] =>
-  place.tile === place.ref
-    ? [refOf(place.ref), " already appears above as its own entry"]
-    : [refOf(place.ref), " already appears above in ", refOf(place.tile)];
+/** A tile's members drawn higher up, as one note each: those sitting in the same tile together, each entry of its own
+ *  alone, in the order first met (Alden, 2026-12-24, after one run-on line of "; "-joined places read as a wall). */
+export interface PlaceGroup {
+  tile: string;
+  refs: string[];
+}
 
-/** `describePlaceWith` as one line of text. */
-export const describePlace = (place: Place & { ref: string }): string => describePlaceWith(place, (ref) => ref).join("");
+export const groupPlaces = (places: readonly (Place & { ref: string })[]): PlaceGroup[] => {
+  const groups = new Map<string, PlaceGroup>();
+  for (const { ref, tile } of places) {
+    // Keyed apart from the tile's own members, since an entry of its own reads differently from one inside it.
+    const key = tile === ref ? `own:${ref}` : `in:${tile}`;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, { tile, refs: [ref] });
+    else group.refs.push(ref);
+  }
+  return [...groups.values()];
+};
+
+/** A group in words: one wording for the pack and the pane, saying they are listed rather than missing (Alden's
+ *  wording, 2026-12-23). In pieces, each ref drawn by `refOf`, so the pane can make them links to their items while
+ *  the reply keeps them as text. */
+export const describeGroupWith = <T>(group: PlaceGroup, refOf: (ref: string) => T): (string | T)[] => {
+  const refs = group.refs.flatMap((ref, index) => (index === 0 ? [refOf(ref)] : [", ", refOf(ref)]));
+  if (group.refs[0] === group.tile) return [...refs, " already appears above as its own entry"];
+  return [...refs, group.refs.length === 1 ? " already appears above in " : " already appear above in ", refOf(group.tile)];
+};
+
+/** `describeGroupWith` as one line of text. */
+export const describeGroup = (group: PlaceGroup): string => describeGroupWith(group, (ref) => ref).join("");
 
 const isOpen = (item: BoardItem | null): boolean => item === null || STATUSES[item.status].open;
 
@@ -236,18 +264,20 @@ export function nextBoard({
         members.push(member);
       }
     }
-    // Progress whenever it has members, all done included: a push whose work is all done, or a ticket whose blockers
-    // are, is still to do, and full progress says it is ready to close or to start (Alden, 2026-12-22). The pane draws
-    // it as the full ring a row in a list has, the reply as "(1 of 1 done)". Only an item with no members is plain.
-    const done = all.filter((member) => member.item?.status === "done").length;
+    // Nothing open, nothing to show progress on: an item whose members are all done is a plain row, its own icon
+    // saying what it is (Alden, 2026-12-23, after a full bar and then a full ring both read as puzzles).
+    const finished = all.filter((member) => member.item?.status === "done").sort((a, b) => compareRefs(a.ref, b.ref));
+    const done = finished.length;
     const review = all.filter((member) => member.item?.status === "review").length;
+    const anyOpen = members.length + away.length > 0;
     return {
       ref: item.id,
       item,
       position: position.get(item.id)!,
       members,
       elsewhere: away,
-      progress: all.length > 0 ? { done, review, total: all.length } : null,
+      progress: anyOpen ? { done, review, total: all.length } : null,
+      done: finished,
     };
   };
 

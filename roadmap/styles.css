@@ -795,11 +795,20 @@ span.item-list__fold {
 button.item-list__fold:hover {
   color: var(--text);
 }
-/* A row's sub-items' progress, at its end (ProgressRing): done, then in review, over the track. */
+/* An item's members' progress (ProgressRing), in its status icon's slot in place of the icon (ringStandsIn): done,
+   then in review, over the track. A third bigger than the icon, so it reads apart from one and its segments read at all
+   (Alden, 2026-12-22), centred on the icon's 1em by equal negative margins, so the slot keeps its width and refs after
+   it stay lined up. */
 .progress-ring {
-  margin-left: auto;
-  align-self: center;
+  --ring: 1.3em;
   display: inline-flex;
+  align-self: center;
+  margin: 0 calc((1em - var(--ring)) / 2);
+  vertical-align: calc(-0.125em - (var(--ring) - 1em) / 2);
+}
+.progress-ring svg {
+  width: var(--ring);
+  height: var(--ring);
 }
 .progress-ring circle {
   fill: none;
@@ -810,20 +819,8 @@ button.item-list__fold:hover {
   stroke: var(--line);
 }
 
-/* In a status icon's slot, in place of a to-do icon (ringStandsIn): a third bigger than the icon, so it reads apart
-   from one and its segments read at all (Alden, 2026-12-22), centred on the icon's 1em by equal negative margins, so
-   the slot keeps its width and refs after it stay lined up. */
-.progress-ring--icon {
-  --ring: 1.3em;
-  margin: 0 calc((1em - var(--ring)) / 2);
-  vertical-align: calc(-0.125em - (var(--ring) - 1em) / 2);
-}
-.progress-ring--icon svg {
-  width: var(--ring);
-  height: var(--ring);
-}
-/* What a row opens, indented under it with a rule down its left. With both sub-items and deps, each under a small
-   heading, inside the same rule, so the two read as one row's. */
+/* What a row opens, indented under it with a rule down its left: its sub-items and deps, each under a small heading,
+   inside the same rule, so they read as one row's. */
 /* The bottom margin keeps the rule off the end of a Next card, where a last row's members would run it into the edge. */
 .item-list__members {
   margin-left: 16px;
@@ -857,6 +854,44 @@ button.item-list__fold:hover {
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
+}
+/* "+N items done" (DoneToggle), which lists them below it: in an opened row or a Next lane it reads as one of the rows,
+   its icon centred on their status column (measured against a nested row's and a member's, Alden, 2026-12-23). Its
+   22px is a row's fold column (20px) and the row's own 2px; a Next lane's rows sit further in, `--lane-indent`. */
+.done-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 10px 5px 22px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.next-tile__lane .done-toggle {
+  padding-left: var(--lane-indent);
+}
+.done-toggle:hover {
+  background: var(--row-hover);
+  color: var(--text);
+}
+/* Under the head of a Next tile with no lane: indented past the number column as a lane is, smaller, and no row to
+   highlight. */
+.done-toggle--head {
+  padding: 0 10px 8px var(--lane-indent);
+  font-size: 11px;
+}
+.done-toggle--head:hover {
+  background: none;
+}
+.done-toggle__icon {
+  flex: none;
+  width: 12px;
+  font-size: 11px;
+  text-align: center;
 }
 
 /* An item's comments, at the end of the pane (VIEW-5). Each a small card, its metadata a muted line above, and
@@ -1071,6 +1106,9 @@ button.item-list__fold:hover {
   overflow: hidden;
 }
 .next-tile {
+  /* How far in a lane's rows start, past the tile's number column: a member's status centred under the tile's own icon
+     (measured, Alden, 2026-12-23). Every row of a lane and the done caption under a head take it. */
+  --lane-indent: 30px;
   margin-bottom: 6px;
 }
 .next-tile[data-hidden="true"] {
@@ -1194,13 +1232,22 @@ button.item-list__fold:hover {
   color: var(--muted);
   font-weight: 400;
 }
+/* How many of its members are done, after the title: kept whole while the title shortens. */
+.item-row__done {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+.item-row__done-icon {
+  margin-left: 2px;
+}
 /* Indented under its tile's head, past the number column. */
 .next-tile__more {
-  padding-left: 28px;
+  padding-left: var(--lane-indent);
 }
-/* A member's arrow column takes most of that indent, so its status sits where it did. */
+/* A member's fold column (20px) and its row's own 2px take most of the lane's indent, this the rest. */
 .next-tile__lane .item-list__head {
-  padding-left: 6px;
+  padding-left: calc(var(--lane-indent) - 22px);
 }
 .next-tile__more {
   color: var(--muted);
@@ -1217,18 +1264,20 @@ button.item-list__fold:hover {
   font-size: 11px;
 }
 
-/* A ref in the note, a link to its item in the ref's own colour, as a row's ref has. */
+/* A ref in the note, a link to its item: underlined in the note's own colour rather than in its area's, which made it
+   read as a row of its own (Alden, 2026-12-23). */
 .next-tile__note-ref {
   padding: 0;
   border: 0;
   background: none;
+  color: inherit;
   font: inherit;
-  font-weight: 600;
+  text-decoration: underline;
   cursor: pointer;
 }
 
 .next-tile__note-ref:hover {
-  text-decoration: underline;
+  color: var(--text);
 }
 
 /* React Flow surface tuning */

@@ -32,3 +32,13 @@ export function readStoredText<T>(key: string, schema: z.ZodMiniType<T>, fallbac
     return fallback;
   }
 }
+
+/** Keep `value` as plain text under `key`, for `readStoredText` to read back. Storage can be unavailable (a private
+ *  window, a full quota), and nothing kept here is worth an error: the value then holds only until the page reloads. */
+export function writeStoredText(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // unavailable storage: see above
+  }
+}

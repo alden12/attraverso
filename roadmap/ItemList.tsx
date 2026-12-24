@@ -10,25 +10,26 @@
  *
  * **A row with sub-items opens them in place** (Alden, 2026-12-21: a dependency's children, without leaving the item),
  * here and in a Next lane alike (`ExpandableRow`), from an arrow in the space before the row, so clicking the row still
- * opens the item. A to-do row draws its members' progress in place of its icon (`ringStandsIn`), done then in review,
- * the same two colours as a Next tile's bar: enough to tell a push half done from one not started without opening it.
- * A row with any other status keeps its icon and no ring: one at the row's end, out of the icon column every other
- * ring sits in, broke the alignment (Alden, 2026-12-21, VIEW-86). Each opened row can open
- * its own, so a deep tree is a few clicks rather than a cap. Not kept: a row opened to look is not a setting, so the
- * pane keys each list by its item to start them folded.
+ * opens the item. A row draws its members' progress in place of its icon (`ringStandsIn`), done then in review, the
+ * same two colours as a Next tile's bar, its status small inside: enough to tell a push half done from one not started
+ * without opening it. In the icon's slot rather than at the row's end, which broke the alignment (Alden, 2026-12-21,
+ * VIEW-86). Each opened row can open its own, so a deep tree is a few clicks rather than a cap. Not kept: a row opened
+ * to look is not a setting, so the pane keys each list by its item to start them folded.
  *
- * **What a row opens is its members as a Next lane counts them**: its sub-items and what it depends on (Alden,
+ * **What a row opens is its members as a Next lane counts them**: its open sub-items and open deps (Alden,
  * 2026-12-21). A push is an item whose deps are its work, so a row of children alone opened nothing on one, and its
- * ring disagreed with the bar on its Next tile. Every dep is listed, done ones too, as sub-items are: a ring counts
- * them, and a full one with nothing to open left nothing to say what it meant (Alden, 2026-12-22). Each fold is one level and one click, and the deps
- * graph has no cycles, so it cannot run away. Each kind gets a small heading, even alone, as "part of" and "needed
- * by" read differently and a list without one leaves which it is to guess (Alden, 2026-12-22).
+ * ring disagreed with the bar on its Next tile. Open ones first, as a lane lists them, then "+N items done", which
+ * lists the done ones in place when clicked, so a finished sub-item is a click away without a row each until asked
+ * for; a row whose members are all done lists them straight away, and draws its plain icon (Alden, 2026-12-23: a full
+ * green ring read as a puzzle, where a plain to-do says "do this"). Each fold is one level and one click, and the deps
+ * graph has no cycles, so it cannot run away. Each kind gets a small heading, even alone, as "part of" and "needed by"
+ * read differently and a list without one leaves which it is to guess (Alden, 2026-12-22).
  */
 import { createContext, useState, type ReactNode } from "react";
 import { ItemRow } from "./ItemRow";
 import { Section } from "./Section";
-import { ICON_BOX, ICON_CENTRE, StatusIcon } from "./StatusIcon";
-import { compareRefs, type Progress } from "../scripts/nextBoard";
+import { halfDiscPath, ICON_BOX, ICON_CENTRE, PENCIL_PATH, StatusIcon, TICK_PATH } from "./StatusIcon";
+import { compareRefs, doneWords, type Progress } from "../scripts/nextBoard";
 import { splitScope, STATUS_ORDER, STATUS_VALUES, STATUSES, type RoadmapItem, type Status } from "../scripts/tickets";
 import type { Missing } from "./ItemRow";
 
@@ -55,17 +56,27 @@ interface Props extends Rows {
   onToggle: () => void;
 }
 
-/** What a row opens: its sub-items and its deps, done ones included (one also a sub-item listed once, there), with
- *  the progress of every one, as a Next tile's bar counts. An unloaded plan's dep is listed, having a name to show;
- *  a dangling one is not, having nothing to show. */
+/** What a row opens: its open sub-items and open deps (one also a sub-item listed once, there), as a Next lane lists
+ *  them, with the progress of every one, done ones included, as a Next tile's bar counts. An unloaded plan's member is
+ *  listed, since it may well be open; a dangling one is not, having nothing to show. */
 export function membersOf(ref: string, rows: Pick<Rows, "resolve" | "childrenOf" | "depsOf">) {
-  const children = rows.childrenOf(ref);
-  const deps = rows.depsOf(ref).filter((dep) => !children.includes(dep));
-  const listed = deps.filter((dep) => {
-    const item = rows.resolve(dep);
-    return item === "plan-not-loaded" || typeof item !== "string";
-  });
-  return { children, deps: listed, progress: progressOf([...children, ...deps], rows.resolve) };
+  const all = rows.childrenOf(ref);
+  const allDeps = rows.depsOf(ref).filter((dep) => !all.includes(dep));
+  const open = (member: string) => {
+    const item = rows.resolve(member);
+    return item === "plan-not-loaded" || (typeof item !== "string" && STATUSES[item.status].open);
+  };
+  const isDone = (member: string) => {
+    const item = rows.resolve(member);
+    return typeof item !== "string" && item.status === "done";
+  };
+  return {
+    children: all.filter(open),
+    deps: allDeps.filter(open),
+    progress: progressOf([...all, ...allDeps], rows.resolve),
+    // Done ones, listed only when asked for: the row says how many (Alden, 2026-12-23).
+    done: [...all, ...allDeps].filter(isDone),
+  };
 }
 
 /**
@@ -105,14 +116,18 @@ export const progressTitle = ({ done, review, total }: Progress): string =>
   review === 0 ? `${done} of ${total} done` : `${done} of ${total} done, ${review} of ${total} in review`;
 
 /**
- * Whether an item's progress is drawn in place of its status icon (VIEW-86, Alden, 2026-12-21): only a to-do item, and
- * only when something among its members is done or in review: the rule a Next tile's bar follows for its icon, so at
- * 0 of N the icon stays rather than an empty ring (Alden, 2026-12-22).
- * Any other status is one someone set (planning says not ready, which a ring can't, and done is respected with members
- * still open), so it keeps its icon. A ring therefore means the status is de facto derived, an icon that it was set.
+ * Whether an item's progress is drawn in place of its status icon (VIEW-86): any status but context, its own mark
+ * small inside the ring (`InnerMark`, Alden, 2026-12-23), so progress shows at a glance whatever the status, and a
+ * done item with members still open stands out. Only when something among its members is done or in review, so at
+ * 0 of N the icon stays rather than an empty ring (Alden, 2026-12-22), and only while one is still left: with every
+ * member done there is nothing in progress to show, and the plain icon says what it is (a full ring read as a puzzle,
+ * Alden, 2026-12-23). A Next tile keeps its icon always, its bar saying the progress.
  */
 export const ringStandsIn = (status: Status, progress: Progress | null): progress is Progress =>
-  status === "to-do" && progress !== null && progress.done + progress.review > 0;
+  status !== "context" &&
+  progress !== null &&
+  progress.done + progress.review > 0 &&
+  progress.done < progress.total;
 
 /** An item's progress by its ref, for the graph's nodes, which are drawn by React Flow from data built without the
  *  plan's lookups: the viewer provides it around the graph, and a node outside one draws its icon. */
@@ -129,25 +144,53 @@ const STROKE = 2;
 const RADIUS = CENTRE - STROKE;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-/** A small ring: done in done's colour from the top, then review in review's, the rest the track. The colours are
- *  read from `STATUSES` rather than copied into the stylesheet, where a change would miss them. */
-export function ProgressRing({ progress, asIcon = false }: { progress: Progress; /** In a status icon's slot, at its size. */ asIcon?: boolean }) {
-  // Every member done, in an icon's slot: the to-do circle itself in done's colour, its size and stroke exactly, so the
-  // two read as one shape in two colours (Alden, 2026-12-22). A tick inside read as done, and the item is still to do;
-  // the half-drawn rings around it say what a whole one means.
-  if (asIcon && progress.done === progress.total)
-    return (
-      <span className="progress-ring--full" style={{ color: STATUSES.done.colour }} title={progressTitle(progress)}>
-        <StatusIcon status="to-do" />
-      </span>
-    );
+/** The icon's own stroked shapes scaled down about the centre, for the inner mark; the stroke is wider than the icon's,
+ *  as it is scaled down with the shape. */
+const SCALED_MARK = `translate(${CENTRE} ${CENTRE}) scale(0.42) translate(${-CENTRE} ${-CENTRE})`;
+const scaledStroke = (d: string, colour: string, width: number) => (
+  <g
+    transform={SCALED_MARK}
+    fill="none"
+    stroke={colour}
+    strokeWidth={width}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d={d} />
+  </g>
+);
+
+/** The item's own status, small inside its ring, in that status's colour: a dot for review, the half disc for in
+ *  progress, the pencil and the tick scaled down, and nothing for to-do, whose mark is the ring itself. Not the icon
+ *  itself shrunk: its outline circle would sit inside the ring as a second ring, so each takes only the part that says
+ *  which status it is, from `StatusIcon`'s own paths (the pencil's body, without its band, too fine at this size). */
+function InnerMark({ status }: { status: Status }) {
+  const colour = STATUSES[status].colour;
+  if (status === "review") return <circle cx={CENTRE} cy={CENTRE} r={1.9} style={{ fill: colour, stroke: "none" }} />;
+  if (status === "in-progress") return <path d={halfDiscPath(2.3)} style={{ fill: colour, stroke: "none" }} />;
+  if (status === "done") return scaledStroke(TICK_PATH, colour, 3.6);
+  if (status === "planning") return scaledStroke(PENCIL_PATH, colour, 2.6);
+  return null;
+}
+
+/** A small ring: done in done's colour from the top, then review in review's, the rest the track, the item's own
+ *  status small inside. The colours are read from `STATUSES` rather than copied into the stylesheet, where a change
+ *  would miss them. */
+export function ProgressRing({ progress, status }: { progress: Progress; status: Status }) {
   const arc = (count: number) => (CIRCUMFERENCE * count) / progress.total;
   const segment = (count: number, before: number, colour: string) =>
     count > 0 && (
-      <circle r={RADIUS} cx={CENTRE} cy={CENTRE} stroke={colour} strokeDasharray={`${arc(count)} ${CIRCUMFERENCE}`} strokeDashoffset={-arc(before)} />
+      <circle
+        r={RADIUS}
+        cx={CENTRE}
+        cy={CENTRE}
+        stroke={colour}
+        strokeDasharray={`${arc(count)} ${CIRCUMFERENCE}`}
+        strokeDashoffset={-arc(before)}
+      />
     );
   return (
-    <span className={asIcon ? "progress-ring progress-ring--icon" : "progress-ring"} title={progressTitle(progress)}>
+    <span className="progress-ring" title={progressTitle(progress)}>
       <svg viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} aria-hidden="true">
         {/* Turned a quarter, so the segments start at the top. */}
         <g transform={`rotate(-90 ${CENTRE} ${CENTRE})`}>
@@ -155,8 +198,50 @@ export function ProgressRing({ progress, asIcon = false }: { progress: Progress;
           {segment(progress.done, 0, STATUSES.done.colour)}
           {segment(progress.review, progress.done, STATUSES.review.colour)}
         </g>
+        <InnerMark status={status} />
       </svg>
     </span>
+  );
+}
+
+/** What a status icon's slot holds: the item's progress when it stands in for the icon (`ringStandsIn`), the icon
+ *  otherwise. One component for a row, a graph card and a parent box, so a change to how the slot is drawn lands
+ *  once. */
+export function StatusSlot({ status, progress }: { status: Status; progress: Progress | null }) {
+  return ringStandsIn(status, progress) ? (
+    <ProgressRing progress={progress} status={status} />
+  ) : (
+    <StatusIcon status={status} />
+  );
+}
+
+/**
+ * "+N items done", a button listing an item's done members below it when clicked: in an opened row and on a Next tile,
+ * one component so the two cannot drift. `head` is a Next tile's with no lane, under its head rather than as a row.
+ */
+export function DoneToggle({
+  caption,
+  open,
+  onToggle,
+  head = false,
+}: {
+  caption: string;
+  open: boolean;
+  onToggle: () => void;
+  head?: boolean;
+}) {
+  return (
+    <button
+      className={head ? "done-toggle done-toggle--head" : "done-toggle"}
+      aria-expanded={open}
+      onClick={onToggle}
+      title={open ? "Hide the done items" : "List the done items"}
+    >
+      <span className="done-toggle__icon" style={{ color: STATUSES.done.colour }}>
+        <StatusIcon status="done" />
+      </span>
+      {caption}
+    </button>
   );
 }
 
@@ -176,13 +261,12 @@ function List({ refs, label, nested, rows }: { refs: readonly string[]; label: s
 }
 
 /** What a row that can't be found opens: nothing, having no item to read members from. */
-const NOTHING = { children: [], deps: [], progress: { done: 0, review: 0, total: 0 } } as const;
+const NOTHING = { children: [], deps: [], progress: { done: 0, review: 0, total: 0 }, done: [] } as const;
 
 /**
- * One row that opens its members under it (its sub-items and deps, as `membersOf` gives them): the arrow before
- * it (a blank of the same width when it has none, so every row's status lines up), and the row, its ring standing in for
- * a to-do icon.
- * The caller wraps it in its `<li>`.
+ * One row that opens its members under it (its sub-items and deps, as `membersOf` gives them): the arrow before it (a
+ * blank of the same width when it has none, so every row's status lines up), and the row, its ring standing in for its
+ * status icon while some members are done and some left (`ringStandsIn`). The caller wraps it in its `<li>`.
  */
 export function ExpandableRow({
   itemRef,
@@ -200,12 +284,23 @@ export function ExpandableRow({
   extra?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const { children, deps, progress } = typeof item === "string" ? NOTHING : membersOf(itemRef, rows);
-  const what = children.length === 0 ? "dependencies" : deps.length === 0 ? "sub-items" : "sub-items and dependencies";
+  const { children, deps, progress, done } = typeof item === "string" ? NOTHING : membersOf(itemRef, rows);
+  const [doneOpen, setDoneOpen] = useState(false);
+  const doneCaption = doneWords(done.length);
+  // With nothing open, what it opens is its done ones, listed straight away: a second click to reach them would be
+  // the only thing there.
+  const onlyDone = children.length + deps.length === 0;
+  const what = onlyDone
+    ? "done items"
+    : children.length === 0
+      ? "dependencies"
+      : deps.length === 0
+        ? "sub-items"
+        : "sub-items and dependencies";
   return (
     <>
       <div className="item-list__head">
-        {children.length + deps.length > 0 ? (
+        {children.length + deps.length + done.length > 0 ? (
           <button
             className="item-list__fold"
             aria-expanded={open}
@@ -218,7 +313,7 @@ export function ExpandableRow({
           <span className="item-list__fold" aria-hidden="true" />
         )}
         <ItemRow
-          icon={typeof item !== "string" && ringStandsIn(item.status, progress) ? <ProgressRing progress={progress} asIcon /> : undefined}
+          icon={typeof item === "string" ? undefined : <StatusSlot status={item.status} progress={progress} />}
           className={className}
           itemRef={itemRef}
           item={item}
@@ -226,6 +321,22 @@ export function ExpandableRow({
           hidden={rows.hidden.has(itemRef)}
           onPick={rows.pick(itemRef)}
         >
+          {/* Short, since the title gives way to it: the count and done's tick, its words in the hover. "1/3" while some
+              are open, beside the ring it complements, "+3" once all are done and only the plain icon is left (Alden,
+              2026-12-23). */}
+          {doneCaption !== null && (
+            <span
+              className="item-row__done"
+              title={onlyDone ? doneCaption : progressTitle(progress)}
+              aria-label={onlyDone ? doneCaption : progressTitle(progress)}
+            >
+              ({onlyDone ? `+${done.length}` : `${progress.done}/${progress.total}`}
+              <span className="item-row__done-icon" style={{ color: STATUSES.done.colour }}>
+                <StatusIcon status="done" />
+              </span>
+              )
+            </span>
+          )}
           {extra}
         </ItemRow>
       </div>
@@ -235,6 +346,18 @@ export function ExpandableRow({
           {children.length > 0 && <List refs={children} label={`${itemRef}'s sub-items`} nested rows={rows} />}
           {deps.length > 0 && <p className="item-list__subhead">Depends on</p>}
           {deps.length > 0 && <List refs={deps} label={`${itemRef}'s dependencies`} nested rows={rows} />}
+          {/* Last, what is finished: behind "+N items done" so it takes one line until asked for (Alden,
+              2026-12-23). */}
+          {!onlyDone && doneCaption !== null && (
+            <DoneToggle caption={doneCaption} open={doneOpen} onToggle={() => setDoneOpen(!doneOpen)} />
+          )}
+          {onlyDone && done.length > 0 && <List refs={done} label={`${itemRef}'s done items`} nested rows={rows} />}
+          {/* A level deeper than the line that lists them, as a row's own members are. */}
+          {!onlyDone && doneOpen && (
+            <div className="item-list__members">
+              <List refs={done} label={`${itemRef}'s done items`} nested rows={rows} />
+            </div>
+          )}
         </div>
       )}
     </>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod/mini";
-import { readStoredText } from "./stored";
+import { readStoredText, writeStoredText } from "./stored";
 import { UpdateToast } from "./UpdateToast";
 import {
   ReactFlow,
@@ -118,8 +118,10 @@ const MoveIcon = () =>
 // Declared here rather than in `vite-env.d.ts`: the hosted viewer's build compiles this file with its own types.
 declare const __ATTRAVERSO_VERSION__: string | undefined;
 const VIEWER_VERSION: string | null = typeof __ATTRAVERSO_VERSION__ === "string" ? __ATTRAVERSO_VERSION__ : null;
-/** What the pane's list slot can hold: the agreed order, the search, or the view settings. */
-type ListKind = "next" | "search" | "view";
+/** What the pane's list slot can hold: the agreed order, the search, or the view settings. Listed as values so the
+ *  kept pane's read (`LIST_KEY`) checks against the same set, and a kind added here survives a reload. */
+const LIST_KINDS = ["next", "search", "view"] as const;
+type ListKind = (typeof LIST_KINDS)[number];
 
 // Three dots stacked: the usual "more" menu.
 const MoreIcon = () => icon(<><circle cx="12" cy="5" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="12" cy="19" r="1.4" /></>);
@@ -138,11 +140,7 @@ function usePreference<T extends string>(key: string, fallback: T, allowed: read
   const set = useCallback(
     (next: T) => {
       setValue(next);
-      try {
-        localStorage.setItem(key, next);
-      } catch {
-        // unavailable storage: the choice still holds until the next remount
-      }
+      writeStoredText(key, next);
     },
     [key],
   );
@@ -245,21 +243,17 @@ export function App({
   // these. A first visit starts with the graph alone and the pane closed: it started open on a wide screen until
   // 2026-12-01, which cost the map a third of its width on every load for a list that is one click away. After that
   // it opens as it was left in this browser (`LIST_KEY`), so a refresh keeps Next open (Alden, 2026-12-22); the URL
-  // could carry it once the viewer routes (VIEW-83).
+  // could carry it once the viewer routes (VIEW-83). It is the same on every view and over every page: the board kept
+  // Next off it, its first lane being the agreed order too, until the pane's tiles came to show more than that lane
+  // (members, progress, done counts) and closing it is one click (Alden, 2026-12-24).
   const [handover] = useState(readHandover);
   useEffect(() => sessionStorage.removeItem(HANDOVER), []);
   const [listShown, setListShown] = useState<ListKind | null>(() => {
     if (handover?.kind === "next" && handover.at === selection.project?.key) return "next";
-    const kept = readStoredText(LIST_KEY, z.enum(["next", "search", "view", "none"]), "none");
+    const kept = readStoredText(LIST_KEY, z.enum([...LIST_KINDS, "none"]), "none");
     return kept === "none" ? null : kept;
   });
-  useEffect(() => {
-    try {
-      localStorage.setItem(LIST_KEY, listShown ?? "none");
-    } catch {
-      // unavailable storage: the pane opens closed next time
-    }
-  }, [listShown]);
+  useEffect(() => writeStoredText(LIST_KEY, listShown ?? "none"), [listShown]);
   const [searchQuery, setSearchQuery] = useState("");
   // Where an item was opened from, so its pane can offer the way back: the list, the search as it was left, the
   // area, or another project's Next (a lane's `key:REF` row, which switched project to open it). Opening it from the
@@ -323,8 +317,6 @@ export function App({
     setSelectedId(null);
     setAreaShown(null);
     setListShown(kind);
-    setNextHiddenByBoard(false);
-    if (kind === "next" && onBoard) setNextAskedOnBoard(true);
   }
   /** Back from an item to where it was opened from. */
   const goBack = (from: CameFrom) => {
@@ -393,16 +385,6 @@ export function App({
     if (page !== null) lastRoutes.current.set(page.key, page.route);
   }, [page]);
   const hrefOf = useCallback((route: string | null) => pageHash(projectKey, { key: shownPageKey ?? "", route }), [projectKey, shownPageKey]);
-  // A Next list the board was hiding stays hidden over a page rather than carried there: the board leaves `listShown`
-  // at "next" (its wide-screen default) and only suppresses the pane, so a page opened from the board would otherwise
-  // show a Next pane the reader never asked for over it. Suppressed rather than closed, so the page leaves the list as
-  // the board did, and board, page, graph shows Next on the graph exactly as board, graph does. Asking for any list
-  // over the page (`openList`) or leaving it (`setView`) ends the suppression; one opened over the page stays open.
-  const [nextHiddenByBoard, setNextHiddenByBoard] = useState(false);
-  // The board never brings the Next pane in by itself, but its button opens it there (Alden, 2026-12-22): the pane's
-  // tiles, with their lanes and progress, are not what the board's Next lane shows. Asked for on the board, it stays
-  // until the board is left; choosing a view hides it again the next time the board shows.
-  const [nextAskedOnBoard, setNextAskedOnBoard] = useState(false);
   // Writing the hash is the navigation, as for a project: `mount.tsx` reads the page's route from it. The tab of the
   // page already showing goes to that page's start (the reviews list from a review), as a site's home link does: a
   // new history entry, so back returns to where it was; on the start already, it does nothing.
@@ -411,15 +393,12 @@ export function App({
       if (page !== null && page.route !== null) window.location.hash = pageHash(projectKey, { key, route: null });
       return;
     }
-    if (onBoard && !nextAskedOnBoard && listShown === "next") setNextHiddenByBoard(true);
     window.location.hash = pageHash(projectKey, { key, route: lastRoutes.current.get(key) ?? null });
   };
   // Choosing a view, from its button or from an item's "show in", leaves a page for it: a new entry in the history, so
   // the browser's back returns to the page where it was.
   const setView = (target: View) => {
     if (shownPageKey !== null) window.location.hash = encodeURIComponent(projectKey);
-    setNextHiddenByBoard(false);
-    setNextAskedOnBoard(false);
     setViewShown(target);
   };
   // Which dates the calendar places items by, and what the board's lanes are (areas, or when items were filed or
@@ -484,12 +463,6 @@ export function App({
     const elsewhere = new Map(plan.projects.map((p) => [p.key, p.key === project?.key ? items : p.items] as const));
     return nextBoard({ next: project?.next ?? NO_REFS, items, elsewhere });
   }, [plan.projects, project, items]);
-  // The board shows the agreed order as its first lane, so the pane is not carried onto it, only opened there when
-  // asked for (`nextAskedOnBoard`). Over a package's page it opens docked beside the page as any pane does, unless it
-  // is the board's suppressed one (`showPage`).
-  const onBoard = view === "board" && shownPageKey === null;
-  const nextSuppressed = (onBoard && !nextAskedOnBoard) || (shownPageKey !== null && nextHiddenByBoard);
-  const listPane = listShown === "next" && nextSuppressed ? null : listShown;
 
   // The pane's width, dragged by its left edge and remembered in this browser: how much of the graph to give up
   // is a matter of screen and taste, not of the plan, so it is not saved anywhere shared.
@@ -513,11 +486,7 @@ export function App({
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      try {
-        window.localStorage.setItem(PANE_WIDTH_KEY, String(width));
-      } catch {
-        // A browser that will not store it keeps the width for this page only.
-      }
+      writeStoredText(PANE_WIDTH_KEY, String(width));
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -1027,7 +996,7 @@ export function App({
   }, [moving]);
 
   const selected = selectedId ? (items.find((item) => item.id === selectedId) ?? null) : null;
-  const paneOpen = selected !== null || areaShown !== null || listPane !== null;
+  const paneOpen = selected !== null || areaShown !== null || listShown !== null;
   // Whether the pane's content runs on below its bottom edge, for the fade that says so. Watched rather than
   // computed, since the answer changes with scrolling, with an item's details arriving, with a section opening
   // and with a resize; the scroller is looked up each time, because what the pane holds swaps it for another.
@@ -1465,10 +1434,10 @@ export function App({
   const searchButton = (
           <button
             className="toolbtn"
-            data-on={listPane === "search"}
+            data-on={listShown === "search"}
             aria-label="Search"
             title="Search (/ or Cmd+K)"
-            onClick={() => (listPane === "search" ? setListShown(null) : openList("search"))}
+            onClick={() => (listShown === "search" ? setListShown(null) : openList("search"))}
           >
             <span className="toolbtn__main">
               <SearchIcon />
@@ -1630,9 +1599,9 @@ export function App({
             <div className="rail-foot">
               <button
                 className="toolbtn"
-                data-on={listPane === "next"}
+                data-on={listShown === "next"}
                 title="The order agreed with set_next"
-                onClick={() => (listPane === "next" ? setListShown(null) : openList("next"))}
+                onClick={() => (listShown === "next" ? setListShown(null) : openList("next"))}
               >
                 <span className="toolbtn__main">
                   <NextIcon />
@@ -1641,10 +1610,10 @@ export function App({
               </button>
               <button
                 className="toolbtn"
-                data-on={listPane === "view"}
+                data-on={listShown === "view"}
                 aria-label="Settings"
                 title="Settings"
-                onClick={() => (listPane === "view" ? setListShown(null) : openList("view"))}
+                onClick={() => (listShown === "view" ? setListShown(null) : openList("view"))}
               >
                 <span className="toolbtn__main">
                   <GearIcon />
@@ -1754,8 +1723,8 @@ export function App({
           {narrow && (
             <button
               className="next-fab"
-              data-on={listPane === "next"}
-              onClick={() => (listPane === "next" ? setListShown(null) : openList("next"))}
+              data-on={listShown === "next"}
+              onClick={() => (listShown === "next" ? setListShown(null) : openList("next"))}
               title="The order agreed with set_next"
             >
               Next<span className="chip__count">{nextTiles.next.length}</span>
@@ -1807,7 +1776,7 @@ export function App({
               nextList={
                 !narrow
                   ? undefined
-                  : { count: nextTiles.next.length, open: listPane === "next", toggle: () => (listPane === "next" ? setListShown(null) : openList("next")) }
+                  : { count: nextTiles.next.length, open: listShown === "next", toggle: () => (listShown === "next" ? setListShown(null) : openList("next")) }
               }
               selected={project && selectedId ? { project: project.key, ref: selectedId } : null}
               onSelect={selectInProject}
@@ -2110,7 +2079,7 @@ export function App({
             onClose={() => setAreaShown(null)}
           />
         )}
-        {!selected && areaShown === null && listPane === "view" && (
+        {!selected && areaShown === null && listShown === "view" && (
           <aside className="detail" aria-label="Settings">
             <div className="detail__head">
               <span className="detail__id">Settings</span>
@@ -2125,7 +2094,7 @@ export function App({
             </div>
           </aside>
         )}
-        {!selected && areaShown === null && listPane === "next" && project !== null && (
+        {!selected && areaShown === null && listShown === "next" && project !== null && (
           <NextPane
             key={project.key}
             board={nextTiles}
@@ -2138,7 +2107,7 @@ export function App({
             onClose={() => setListShown(null)}
           />
         )}
-        {!selected && areaShown === null && listPane === "search" && project !== null && (
+        {!selected && areaShown === null && listShown === "search" && project !== null && (
           <Search
             projectKey={project.key}
             colours={colours}

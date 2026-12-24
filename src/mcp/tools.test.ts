@@ -679,6 +679,32 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     expect(pack).not.toContain("MCP-8 [to-do]");
   });
 
+  it("draws the members drawn above a line per tile they sit in, to the members' cap (PROJ-16)", async () => {
+    const { db, ownerId } = await freshDb();
+    const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    await seedBoard(db, project.id, MEMBERS_SHOWN + 4);
+    const inPush = ["MCP-1", "MCP-2"];
+    const entries = (count: number) => Array.from({ length: count }, (_, i) => `MCP-${i + 3}`);
+    await createItem(db, { projectId: project.id, area: "PUSH", title: "a release", deps: inPush }, ACTOR);
+    await createItem(db, { projectId: project.id, area: "VIEW", title: "a view", deps: [...inPush, ...entries(MEMBERS_SHOWN + 1)] }, ACTOR);
+    const tools = toolsOf(db, ownerId);
+    const viewOf = async (shown: number) => {
+      await tools.get("set_next")!({ project: "apm", refs: ["PUSH-1", ...entries(shown), "VIEW-1"] });
+      const reply = said(await tools.get("get_next")!({ project: "apm" }));
+      return reply.slice(reply.indexOf("VIEW-1 [to-do]"));
+    };
+
+    // In the lane's order, entries ranked on Next first; the push's pair shares a line.
+    expect(await viewOf(2)).toContain(
+      "\n  - (MCP-3 already appears above as its own entry)\n  - (MCP-4 already appears above as its own entry)\n" +
+        "  - (MCP-1, MCP-2 already appear above in PUSH-1)",
+    );
+    // Six lines, and the refs past them counted.
+    const capped = await viewOf(MEMBERS_SHOWN + 1);
+    expect(capped).toContain("  - (MCP-8 already appears above as its own entry)\n  - (and 3 more drawn above: get_item VIEW-1)");
+    expect(capped).not.toContain("MCP-9 already");
+  });
+
   it("still counts an entry's members once all are done, as the viewer's \"+N items done\" does", async () => {
     const { db, ownerId } = await freshDb();
     const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);

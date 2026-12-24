@@ -110,6 +110,13 @@ export const overviewIdFor = (area: string): string => `${OVERVIEW}${area}`;
 export const isElsewhere = (id: string): boolean => id.startsWith(ELSEWHERE);
 /** The project an `elsewhere:` node is from (`elsewhere:key:...`), or undefined for this plan's own. */
 export const elsewhereProjectOf = (id: string): string | undefined => (isElsewhere(id) ? id.slice(ELSEWHERE.length).split(":")[0] : undefined);
+/** The ref a card's item goes by in the viewer's lookups (`resolveRef`, a row's `itemRef`): bare for this plan's own,
+ *  `key:REF` for a nested plan's, whose node is `elsewhere:key:REF` but whose item still carries its bare id. Reading
+ *  the bare id would find this plan's item of the same ref, which is common, since plans share area prefixes. */
+export const scopedRefOf = (nodeId: string, ref: string): string => {
+  const project = elsewhereProjectOf(nodeId);
+  return project === undefined ? ref : `${project}:${ref}`;
+};
 export type RoadmapNode = AreaNode | TicketNode | ItemNode | GhostNode | OverviewNode | FrameNode;
 
 /** A line's muted resting grey, and the brighter grey it lights to when it has no hue of its own. Named because App

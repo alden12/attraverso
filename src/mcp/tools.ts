@@ -28,7 +28,7 @@ import { itemLinks, LINKS_SHOWN, type ItemLinks, type Link } from "../domain/lin
 import type { Mentions } from "../domain/mentions";
 import { resumeProject, type ContextPack, type PackBoard } from "../domain/memory";
 import { boardOf, setNext } from "../domain/next";
-import { describePlace, MEMBERS_SHOWN, type BoardTile, type NextBoard } from "../../scripts/nextBoard";
+import { describeGroup, groupPlaces, MEMBERS_SHOWN, type BoardTile, type NextBoard } from "../../scripts/nextBoard";
 import { listAreas, MAX_AREA_DESCRIPTION, MAX_AREA_NAME, MAX_SHOW_RECENT, MIN_AREA_BODY, setArea, type AreaSummary } from "../domain/areas";
 import { aggregateSeries, listMetrics, recordMeasurements, type Measurement } from "../domain/measurements";
 import { toRecords } from "../serialise/measurements";
@@ -346,11 +346,17 @@ function fmtBoard(board: PackBoard): string[] {
   return lines.filter((line, index) => !(line === "" && index === lines.length - 1));
 }
 
-/** A group's members drawn higher up, on one line and to the same cap as its members: a push being adopted can have
- *  most of its pieces ranked above it, and a line each would cost the pack what `MEMBERS_SHOWN` saves. */
-const fmtElsewhere = (places: BoardTile["elsewhere"]): string => {
-  const rest = places.length - MEMBERS_SHOWN;
-  return places.slice(0, MEMBERS_SHOWN).map(describePlace).join("; ") + (rest > 0 ? `; and ${rest} more` : "");
+/** A group's members drawn higher up, a line for each tile they sit in, to the same cap as its members: a push being
+ *  adopted can have most of its pieces ranked above it, and a line each would cost the pack what `MEMBERS_SHOWN`
+ *  saves, so the members of one tile share a line and the lines stop at the cap. */
+const fmtElsewhere = (tile: BoardTile): string[] => {
+  const groups = groupPlaces(tile.elsewhere);
+  const shown = groups.slice(0, MEMBERS_SHOWN);
+  const rest = tile.elsewhere.length - shown.reduce((sum, group) => sum + group.refs.length, 0);
+  return [
+    ...shown.map((group) => `  - (${describeGroup(group)})`),
+    ...(rest > 0 ? [`  - (and ${rest} more drawn above: get_item ${tile.ref})`] : []),
+  ];
 };
 
 /**
@@ -374,7 +380,7 @@ function fmtTile(tile: BoardTile, lead: string): string[] {
     `${lead} ${fmtItem({ ref: tile.ref, status: tile.item.status, title: tile.item.title })}${progress}`,
     ...members,
     ...(rest > 0 ? [`  - and ${rest} more: get_item ${tile.ref}`] : []),
-    ...(tile.elsewhere.length > 0 ? [`  - (${fmtElsewhere(tile.elsewhere)})`] : []),
+    ...fmtElsewhere(tile),
   ];
 }
 

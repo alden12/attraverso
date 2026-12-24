@@ -7,7 +7,8 @@
  * The open statuses read as a sequence: an empty circle (to do), half filled (in progress), a bullseye (built, in
  * review), then a tick. Review was the circle filled whole, which read as a large bullet point beside a title rather
  * than a status, so it keeps the outline the others have (Alden, 2026-12-22). Planning is a pencil and context a
- * diamond, apart from the sequence, since neither is a step along it. Sized `1em`, so an icon follows the text it sits in, as the glyphs did.
+ * diamond, apart from the sequence, since neither is a step along it. Sized `1em`, so an icon follows the text it sits
+ * in, as the glyphs did.
  */
 import type { ReactNode } from "react";
 import type { Status } from "../scripts/tickets";
@@ -19,14 +20,21 @@ export const ICON_CENTRE = ICON_BOX / 2;
 const C = ICON_CENTRE;
 const R = 5.25;
 
+/** The shapes a progress ring's inner mark draws again, small (`InnerMark` in `ItemList.tsx`), spelled once here so
+ *  the mark cannot drift from the icon it stands for. */
+export const TICK_PATH = "M2.5 7.4 L5.7 10.5 L11.5 3.8";
+export const PENCIL_PATH = "M2.2 11.8 L2.9 9 L9.6 2.3 L11.7 4.4 L5 11.1 Z";
+/** The left half of a disc of radius `r` on the box's centre: the arc from the top round the left side to the bottom. */
+export const halfDiscPath = (r: number) => `M${C} ${C - r} A${r} ${r} 0 0 0 ${C} ${C + r} Z`;
+
 const SHAPES = {
   "to-do": <circle cx={C} cy={C} r={R} />,
   "in-progress": (
     <>
       <circle cx={C} cy={C} r={R} />
-      {/* The left half, filled: the arc from the top round the left side to the bottom. Unstroked, or its straight
-          edge takes the outline's stroke too, half of it past the centre, and the split reads off to the right. */}
-      <path d={`M${C} ${C - R} A${R} ${R} 0 0 0 ${C} ${C + R} Z`} fill="currentColor" stroke="none" />
+      {/* The left half, filled. Unstroked, or its straight edge takes the outline's stroke too, half of it past the
+          centre, and the split reads off to the right. */}
+      <path d={halfDiscPath(R)} fill="currentColor" stroke="none" />
     </>
   ),
   review: (
@@ -35,11 +43,11 @@ const SHAPES = {
       <circle cx={C} cy={C} r={2.75} fill="currentColor" />
     </>
   ),
-  done: <path d="M2.5 7.4 L5.7 10.5 L11.5 3.8" strokeWidth="2" />,
+  done: <path d={TICK_PATH} strokeWidth="2" />,
   planning: (
     <>
       {/* A pencil from bottom left to top right: its body, its point, and the band at the end. */}
-      <path d="M2.2 11.8 L2.9 9 L9.6 2.3 L11.7 4.4 L5 11.1 Z" />
+      <path d={PENCIL_PATH} />
       <path d="M8.1 3.8 L10.2 5.9" />
     </>
   ),

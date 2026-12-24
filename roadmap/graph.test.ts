@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoadmapItem } from "../scripts/tickets";
-import { areaColours, boundsOf, buildEdges, buildGraph, elsewhereProjectOf, endOnBoxes, filteredOut, memoryOf, nestedEdges, PLAN_FRAME_ID, titleLines, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
+import { areaColours, boundsOf, buildEdges, buildGraph, elsewhereProjectOf, endOnBoxes, scopedRefOf, filteredOut, memoryOf, nestedEdges, PLAN_FRAME_ID, titleLines, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 
 const item = (id: string, deps: string[] = []): RoadmapItem => {
   const parent = id.includes(".") ? id.slice(0, id.lastIndexOf(".")) : null;
@@ -319,6 +319,15 @@ describe("a nested plan as a box holding its own graph (VIEW-63.2)", () => {
       expect(elsewhereProjectOf(id)).toBe("deep");
     }
     expect(elsewhereProjectOf("overview:elsewhere:deep")).toBeUndefined();
+  });
+
+  it("names a card's item as the rows do: bare for this plan's own, by its plan's key for a nested plan's, two deep included", () => {
+    // The cards' progress is looked up by this, and a nested card's item still carries its bare id.
+    expect(scopedRefOf("MCP-1", "MCP-1")).toBe("MCP-1");
+    expect(scopedRefOf("MCP-1.2", "MCP-1.2")).toBe("MCP-1.2");
+    expect(scopedRefOf("elsewhere:sub:MCP-1", "MCP-1")).toBe("sub:MCP-1");
+    expect(scopedRefOf("elsewhere:sub:SUB-2.1", "SUB-2.1")).toBe("sub:SUB-2.1");
+    expect(scopedRefOf("elsewhere:deep:DEEP-1", "DEEP-1")).toBe("deep:DEEP-1");
   });
 
   // The plan's own boxes and the satellites round it, as drawn.

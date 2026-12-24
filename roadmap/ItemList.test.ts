@@ -38,7 +38,7 @@ describe("a row's sub-items' progress (VIEW-85)", () => {
 });
 
 describe("what a row opens (VIEW-85)", () => {
-  const statuses: Record<string, Status> = { "A-1.1": "to-do", "A-2": "done", "A-3": "in-progress", "A-4": "context" };
+  const statuses: Record<string, Status> = { "A-1.1": "to-do", "A-1.2": "done", "A-2": "done", "A-3": "in-progress", "A-4": "context" };
   const rows = (children: string[], deps: string[]) => ({
     resolve: (ref: string): RoadmapItem | Missing =>
       ref.startsWith("gone:") ? "plan-not-loaded" : statuses[ref] === undefined ? "not-in-plan" : item(ref, statuses[ref]),
@@ -46,11 +46,20 @@ describe("what a row opens (VIEW-85)", () => {
     depsOf: () => deps,
   });
 
-  it("lists its sub-items and every dep, done ones too, and counts them in its progress, as a Next bar does", () => {
-    const members = membersOf("A-1", rows(["A-1.1"], ["A-2", "A-3", "A-4"]));
+  it("lists its open sub-items and deps, as a Next lane does, and counts done ones too in its progress", () => {
+    const members = membersOf("A-1", rows(["A-1.1", "A-1.2"], ["A-2", "A-3", "A-4"]));
     expect(members.children).toEqual(["A-1.1"]);
-    expect(members.deps).toEqual(["A-2", "A-3", "A-4"]);
-    expect(members.progress).toEqual({ done: 1, review: 0, total: 3 });
+    expect(members.deps).toEqual(["A-3"]);
+    expect(members.progress).toEqual({ done: 2, review: 0, total: 4 });
+    // The done ones, not listed, counted for the row's caption.
+    expect(members.done).toEqual(["A-1.2", "A-2"]);
+  });
+
+  it("opens only its done ones when every member is done", () => {
+    const members = membersOf("A-1", rows(["A-1.2"], ["A-2"]));
+    expect([...members.children, ...members.deps]).toEqual([]);
+    expect(members.done).toEqual(["A-1.2", "A-2"]);
+    expect(members.progress).toEqual({ done: 2, review: 0, total: 2 });
   });
 
   it("lists a dep that is also a sub-item once, as a sub-item", () => {
@@ -95,9 +104,13 @@ describe("ringStandsIn", () => {
     expect(ringStandsIn("to-do", null)).toBe(false);
   });
 
-  it("leaves every set status its icon, done with members open included", () => {
-    for (const status of ["planning", "in-progress", "review", "done", "context"] as const) {
-      expect(ringStandsIn(status, some)).toBe(false);
-    }
+  it("leaves the icon when every member is done, with nothing left in progress to show", () => {
+    expect(ringStandsIn("to-do", { done: 2, review: 0, total: 2 })).toBe(false);
+    expect(ringStandsIn("to-do", { done: 1, review: 1, total: 2 })).toBe(true);
+  });
+
+  it("stands in for every status's icon but context's, done with members open included", () => {
+    for (const status of ["planning", "in-progress", "review", "done"] as const) expect(ringStandsIn(status, some)).toBe(true);
+    expect(ringStandsIn("context", some)).toBe(false);
   });
 });

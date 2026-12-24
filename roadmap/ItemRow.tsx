@@ -33,8 +33,9 @@ interface Props {
   className?: string;
   /** Shown before the status, such as its place on Next. */
   lead?: ReactNode;
-  /** Drawn in the status's slot in place of its icon: an item's progress, where it stands in for a to-do icon
-   *  (`ringStandsIn`). The slot keeps its width either way, so refs line up. */
+  /** Drawn in the status's slot in place of the plain icon: a row of a list passes `StatusSlot`, which draws the item's
+   *  progress where it stands in for the icon (`ringStandsIn`). The slot keeps its width either way, so refs line
+   *  up. */
   icon?: ReactNode;
   /** Shown at the end of the row, right-aligned. */
   children?: ReactNode;
