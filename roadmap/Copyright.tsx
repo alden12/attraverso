@@ -13,10 +13,16 @@ export function Copyright() {
   const [credit, setCredit] = useState<Element | null>(null);
   useEffect(() => setCredit(domNode?.querySelector(".react-flow__attribution") ?? null), [domNode]);
   if (credit === null) return null;
+  // "Graph by" ahead of React Flow's link, so it reads as the library drawing the graph rather than as a second
+  // copyright holder.
   return createPortal(
-    <a className="graph-copyright" href="https://github.com/alden12" target="_blank" rel="noreferrer">
-      © {new Date().getFullYear()} alden12
-    </a>,
+    <span className="graph-copyright">
+      <a href="https://github.com/alden12" target="_blank" rel="noreferrer">
+        © {new Date().getFullYear()} alden12
+      </a>
+      <span aria-hidden="true">·</span>
+      <span>Graph by</span>
+    </span>,
     credit,
   );
 }

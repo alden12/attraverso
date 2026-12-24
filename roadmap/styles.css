@@ -1298,7 +1298,7 @@ button.item-list__fold:hover {
    corner as a map's are: faint text, the controls and minimap standing on it (`--credit-height`). */
 .react-flow__attribution {
   display: flex;
-  gap: 8px;
+  gap: 0.35em;
   box-sizing: border-box;
   height: var(--credit-height);
   padding: 0 4px 0 6px;
@@ -1317,6 +1317,9 @@ button.item-list__fold:hover {
 /* The viewer's copyright (Copyright.tsx), drawn into the credit, ahead of React Flow's link. */
 .react-flow__attribution .graph-copyright {
   order: -1;
+  display: flex;
+  gap: 0.35em;
+  color: var(--muted);
 }
 .react-flow__controls button {
   background: var(--panel);
