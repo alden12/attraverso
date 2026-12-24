@@ -687,8 +687,10 @@ html:has(.app[data-page]) #root {
     height: 100vh;
   }
 }
+/* Pinned to the window behind the page, so the canvas keeps a size (and its zoom) while hidden. `!important` because
+   React Flow sets `position: relative` on its canvas inline, which left it at 0 height and warning about it. */
 .app[data-page] .graph > :not(.host-page) {
-  position: fixed;
+  position: fixed !important;
   inset: 0;
 }
 /* Every part of it, since the canvas sets its own nodes visible, which a hidden parent alone doesn't override. */
@@ -1290,6 +1292,18 @@ button.item-list__fold:hover {
 }
 .react-flow .react-flow__controls-button {
   width: var(--controls-width);
+}
+/* React Flow's credit (App.tsx says why it shows): faint text on the canvas, not the light box it comes in. */
+.react-flow__attribution {
+  background: transparent;
+  padding: 2px 8px;
+}
+.react-flow__attribution a {
+  color: var(--muted);
+  opacity: 0.6;
+}
+.react-flow__attribution a:hover {
+  opacity: 1;
 }
 .react-flow__controls button {
   background: var(--panel);

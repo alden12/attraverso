@@ -1,6 +1,11 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./console";
+import { answerItemsFromServedStore } from "./stubbedStore";
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
+
+// A test's stubbed plan answers its own items' prose too (`stubbedStore.ts`).
+test.beforeEach(({ page }) => answerItemsFromServedStore(page));
 
 // Assert against the same source the viewer renders, so these numbers never drift from the store. That source
 // is the fixture in e2e/fixture/ (built by its build.ts), not this repo's own plan: the plan is private and lives
@@ -478,10 +483,11 @@ test.describe("the served store", () => {
   });
 
   test("closes whatever the pane holds on a click on the map's empty ground, not only an item", async ({ page }) => {
-    // Bottom left, inside the fit's margin: empty ground, clear of the cards and of the controls at the bottom right.
+    // Bottom left, inside the fit's margin: empty ground, clear of the cards, of the controls at the bottom right, and
+    // just above React Flow's credit in the corner.
     const ground = async () => {
       const canvas = (await page.locator(".react-flow__pane").boundingBox())!;
-      await page.mouse.click(canvas.x + 8, canvas.y + canvas.height - 8);
+      await page.mouse.click(canvas.x + 8, canvas.y + canvas.height - 40);
     };
     const pane = page.locator(".pane");
 
@@ -1526,15 +1532,6 @@ test.describe("the calendar", () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => window.localStorage.clear());
     await page.route("**/api/store", (route) => route.fulfill({ json: DATED }));
-    // An item's prose comes from `/api/item` now (VIEW-29), so the mock answers that from the same fixture.
-    await page.route("**/api/item?*", (route) => {
-      const params = new URL(route.request().url()).searchParams;
-      const project = DATED.store.projects.find((candidate) => candidate.key === params.get("project"));
-      const item = project?.items.find((candidate) => candidate.ref === params.get("ref")) as { ref: string; body?: string } | undefined;
-      return item === undefined
-        ? route.fulfill({ status: 404, json: { error: "no such item" } })
-        : route.fulfill({ json: { ref: item.ref, body: item.body ?? "", comments: [], attachments: [] } });
-    });
     await page.goto("/#apm");
     await page.getByRole("tab", { name: "calendar" }).click();
     // Finished work hidden, as these were written for, which also makes room: three items on one day at this window
@@ -2297,8 +2294,9 @@ test.describe("live refresh (VIEW-7)", () => {
     expect(saves.length).toBe(savedBefore);
   });
 
-  test("asks a host without the stream once, and never again", async ({ page }) => {
+  test("asks a host without the stream once, and never again", async ({ page, allowConsole }) => {
     // An older local server, from before the stream: one failed request, then nothing.
+    allowConsole(/404 \(Not Found\) \(http:\/\/localhost:\d+\/api\/changes\)/);
     let asked = 0;
     await page.route("**/api/changes", (route) => {
       asked++;

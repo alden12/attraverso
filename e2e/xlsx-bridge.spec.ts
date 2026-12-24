@@ -3,7 +3,8 @@
  * followed as the folder changes. The real folder picker cannot be driven, so the page is handed a stand-in folder in
  * the browser's own storage (the origin-private file system), holding workbooks written by the site's own writer.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./console";
 import { SITE_PORT } from "../playwright.config";
 import { writeWorkbook } from "../site/workbook/xlsx";
 import type { ItemRow } from "../site/workbook/model";

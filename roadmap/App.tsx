@@ -1827,7 +1827,9 @@ export function App({
                 // floor that stops short of the whole of it hides exactly the overview it exists for.
                 minZoom={0.05}
                 maxZoom={1.75}
-                proOptions={{ hideAttribution: true }}
+                // React Flow's credit, shown as its MIT licence asks of anyone not on Pro; bottom left, since the
+                // controls and their popovers take the bottom right.
+                attributionPosition="bottom-left"
               >
                 <Background gap={GRID} color="#232a33" />
                 <ZoomFade onFar={setFar} />
