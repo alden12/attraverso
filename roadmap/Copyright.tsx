@@ -17,7 +17,7 @@ export function Copyright() {
   // copyright holder.
   return createPortal(
     <span className="graph-copyright">
-      <a href="https://github.com/alden12" target="_blank" rel="noreferrer">
+      <a href="https://github.com/alden12/attraverso" target="_blank" rel="noreferrer">
         © {new Date().getFullYear()} alden12
       </a>
       <span aria-hidden="true">·</span>
