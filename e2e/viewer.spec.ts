@@ -2037,16 +2037,19 @@ test.describe("moving cards (VIEW-41, VIEW-54)", () => {
 
   test("keeps the controls 4px into the bottom right corner, over React Flow's credit, with the minimap 4px to their left", async ({ page }) => {
     const box = (selector: string) => page.locator(selector).evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
-    const [canvas, controls, minimap, credit] = await Promise.all(
-      [".react-flow", ".react-flow__controls", ".react-flow__minimap", ".react-flow__attribution"].map(box),
-    );
+    const [canvas, controls, minimap, credit] = await Promise.all([
+      box(".react-flow"),
+      box(".react-flow__controls"),
+      box(".react-flow__minimap"),
+      box(".react-flow__attribution"),
+    ]);
     // The credit in the very corner, the controls and minimap standing 4px above it.
-    expect(canvas.right - credit!.right).toBeCloseTo(0, 0);
-    expect(canvas.bottom - credit!.bottom).toBeCloseTo(0, 0);
-    expect(canvas.right - controls!.right).toBeCloseTo(4, 0);
-    expect(credit!.top - controls!.bottom).toBeCloseTo(4, 0);
-    expect(controls!.left - minimap!.right).toBeCloseTo(4, 0);
-    expect(credit!.top - minimap!.bottom).toBeCloseTo(4, 0);
+    expect(canvas.right - credit.right).toBeCloseTo(0, 0);
+    expect(canvas.bottom - credit.bottom).toBeCloseTo(0, 0);
+    expect(canvas.right - controls.right).toBeCloseTo(4, 0);
+    expect(credit.top - controls.bottom).toBeCloseTo(4, 0);
+    expect(controls.left - minimap.right).toBeCloseTo(4, 0);
+    expect(credit.top - minimap.bottom).toBeCloseTo(4, 0);
   });
 
   test("hides and shows the minimap on request, and remembers it", async ({ page }) => {

@@ -18,6 +18,7 @@ import {
   type Edge,
   type ReactFlowInstance,
 } from "@xyflow/react";
+import { Copyright } from "./Copyright";
 import { Attachments } from "./Attachments";
 import { Metrics } from "./Metrics";
 // The plan is fetched at runtime and handed in by `main.tsx` (VIEW-11), so this component renders whichever
@@ -1834,6 +1835,7 @@ export function App({
                 <Background gap={GRID} color="#232a33" />
                 <ZoomFade onFar={setFar} />
                 <PanFromEdges />
+                <Copyright />
                 {minimap === "shown" && (
                 <MiniMap
                   pannable

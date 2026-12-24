@@ -1294,22 +1294,29 @@ button.item-list__fold:hover {
 .react-flow .react-flow__controls-button {
   width: var(--controls-width);
 }
-/* React Flow's credit (App.tsx says why it shows), tucked into the canvas's bottom right corner as a map's is: a small
-   panel with its outer corner rounded, the controls and minimap standing on it (`--credit-height`). */
+/* React Flow's credit (App.tsx says why it shows) and the viewer's copyright, tucked into the canvas's bottom right
+   corner as a map's are: faint text, the controls and minimap standing on it (`--credit-height`). */
 .react-flow__attribution {
+  display: flex;
+  gap: 8px;
   box-sizing: border-box;
   height: var(--credit-height);
-  padding: 0 6px;
-  background: color-mix(in srgb, var(--panel) 55%, transparent);
-  border-top-left-radius: 6px;
+  padding: 0 4px 0 6px;
+  background-color: unset;
   font-size: 10px;
   line-height: var(--credit-height);
+  user-select: none;
+  opacity: 0.4;
+}
+.react-flow__attribution:hover {
+  opacity: 1;
 }
 .react-flow__attribution a {
   color: var(--muted);
 }
-.react-flow__attribution a:hover {
-  color: var(--text);
+/* The viewer's copyright (Copyright.tsx), drawn into the credit, ahead of React Flow's link. */
+.react-flow__attribution .graph-copyright {
+  order: -1;
 }
 .react-flow__controls button {
   background: var(--panel);
