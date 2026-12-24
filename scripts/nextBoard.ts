@@ -35,8 +35,10 @@ export interface BoardMember {
   ref: string;
   /** Null when its plan is not loaded: drawn as such, and counted as open, since nothing says it is done. */
   item: BoardItem | null;
-  /** For a member that is a parent, its children: open, of all of them. */
-  children: { open: number; total: number } | null;
+  /** Its own members, the children and deps it would lane as an entry, context ones aside: done, of all of them, as
+   *  the viewer's row counts them. Null when it has none. One of another plan counts in that plan, and one whose plan
+   *  is not loaded counts as not done. */
+  members: { done: number; total: number } | null;
   /** Its own place on Next when it is an entry there too, so the number is drawn where the item is (it is hidden as
    *  an entry, being drawn here); null when it is not on Next. */
   position: number | null;
@@ -185,11 +187,21 @@ export function nextBoard({
       // A known project that lacks the ref is a dangling dep, which `apm:check` reports; only an unloaded plan's
       // members are drawn without their item.
       if (item === null && plan !== null) return;
-      const kids = (plan?.children.get(bare) ?? []).filter((child) => child.status !== "context");
+      // Its own children and deps, each once, read in its own plan (a bare dep of another plan's item is that plan's),
+      // skipping a dangling one as a tile does.
+      const own = new Map<string, BoardItem | null>();
+      for (const child of plan?.children.get(bare) ?? []) own.set(child.id, child);
+      for (const dep of item?.deps ?? []) {
+        if (own.has(dep)) continue;
+        const found = splitScope(dep) === null ? { plan, item: plan?.byRef.get(dep) ?? null } : lookup(dep);
+        if (found.item !== null || found.plan === null) own.set(dep, found.item);
+      }
+      const counted = [...own.values()].filter((member) => member?.status !== "context");
+      const memberDone = counted.filter((member) => member?.status === "done").length;
       members.push({
         ref: memberRef,
         item,
-        children: kids.length === 0 ? null : { open: kids.filter(isOpen).length, total: kids.length },
+        members: counted.length === 0 ? null : { done: memberDone, total: counted.length },
         position: position.get(memberRef) ?? null,
       });
     };

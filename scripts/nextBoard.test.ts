@@ -25,9 +25,10 @@ describe("nextBoard", () => {
     const board = nextBoard({ next: ["PUSH-1", "MCP-3"], items });
     expect(shape(board)).toEqual({ next: [["PUSH-1", ["DIST-17", "DIST-8", "VIEW-79"]], ["MCP-3", []]], hidden: [] });
     const [push, plain] = board.next;
-    // A parent member counts once, and shows its children's count.
+    // A parent member counts once, and shows its own members' done count.
     expect(push!.progress).toEqual({ done: 1, review: 0, total: 4 });
-    expect(push!.members.find((m) => m.ref === "VIEW-79")!.children).toEqual({ open: 1, total: 2 });
+    expect(push!.members.find((m) => m.ref === "VIEW-79")!.members).toEqual({ done: 1, total: 2 });
+    expect(push!.members.find((m) => m.ref === "DIST-8")!.members).toBeNull();
     expect(plain!.progress).toBeNull();
     expect(push!.position).toBe(1);
   });
@@ -133,12 +134,30 @@ describe("nextBoard", () => {
     const items = [item("PUSH-2", "to-do", ["reviewer:ARCH-1", "reviewer:ARCH-2", "gone:OPS-1", "reviewer:ARCH-99"])];
     const elsewhere = new Map([["reviewer", [item("ARCH-1", "done"), item("ARCH-2", "in-progress"), item("ARCH-2.1")]]]);
     const [push] = nextBoard({ next: ["PUSH-2"], items, elsewhere }).next;
-    expect(push!.members.map((m) => [m.ref, m.item?.status ?? null, m.children])).toEqual([
-      ["reviewer:ARCH-2", "in-progress", { open: 1, total: 1 }],
+    expect(push!.members.map((m) => [m.ref, m.item?.status ?? null, m.members])).toEqual([
+      ["reviewer:ARCH-2", "in-progress", { done: 0, total: 1 }],
       ["gone:OPS-1", null, null],
     ]);
     // A dangling ref into a loaded plan is not counted; an unloaded one is, as open.
     expect(push!.progress).toEqual({ done: 1, review: 0, total: 3 });
+  });
+
+  it("counts a member's deps with its children, read in its own plan, context and dangling ones aside", () => {
+    const items = [
+      item("PUSH-1", "to-do", ["MCP-1", "reviewer:ARCH-1"]),
+      item("MCP-1", "to-do", ["DATA-1", "DATA-2", "CTX-1", "NOPE-1", "gone:OPS-1"]),
+      item("MCP-1.1", "done"),
+      item("DATA-1", "done"),
+      item("DATA-2"),
+      item("CTX-1", "context"),
+    ];
+    // ARCH-1's bare dep is its own plan's ARCH-2, not this plan's.
+    const elsewhere = new Map([["reviewer", [item("ARCH-1", "to-do", ["ARCH-2"]), item("ARCH-2", "done")]]]);
+    const [push] = nextBoard({ next: ["PUSH-1"], items, elsewhere }).next;
+    expect(push!.members.map((m) => [m.ref, m.members])).toEqual([
+      ["MCP-1", { done: 2, total: 4 }],
+      ["reviewer:ARCH-1", { done: 1, total: 1 }],
+    ]);
   });
 
   it("skips closed and unknown entries, and context members", () => {

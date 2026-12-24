@@ -354,15 +354,18 @@ const fmtElsewhere = (places: BoardTile["elsewhere"]): string => {
 };
 
 /**
- * One group: its line with its progress, then its open members indented under it, the first `MEMBERS_SHOWN` of
- * them (in progress first), then the count of the rest, then the members drawn higher up and where, since the
- * progress still counts them.
+ * One group: its line with its progress (done of all its members, also once all are done), then its open members
+ * indented under it, each with its own members' done count, the first `MEMBERS_SHOWN` of them (in progress first),
+ * then the count of the rest, then the members drawn higher up and where, since the progress still counts them.
  */
 function fmtTile(tile: BoardTile, lead: string): string[] {
-  const progress = tile.progress === null ? "" : ` (${tile.progress.done} of ${tile.progress.total} done)`;
+  // Counted as the viewer counts them, so the reply and the pane agree: an item whose members are all done says so
+  // here, where the pane shows "+N items done", rather than going quiet.
+  const counts = tile.progress ?? (tile.done.length === 0 ? null : { done: tile.done.length, total: tile.done.length });
+  const progress = counts === null ? "" : ` (${counts.done} of ${counts.total} done)`;
   const members = tile.members.slice(0, MEMBERS_SHOWN).map((m) => {
     if (m.item === null) return `  - ${m.ref} (its plan is not loaded)`;
-    const children = m.children === null ? "" : ` (${m.children.open} of ${m.children.total} open)`;
+    const children = m.members === null ? "" : ` (${m.members.done} of ${m.members.total} done)`;
     const place = m.position === null ? "" : ` (${m.position} on Next)`;
     return `  - ${fmtItem({ ref: m.ref, status: m.item.status, title: m.item.title })}${children}${place}`;
   });

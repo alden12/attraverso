@@ -679,7 +679,20 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     expect(pack).not.toContain("MCP-8 [to-do]");
   });
 
-  it("draws a parent member with its children's count, and an unloaded plan's member as such (PROJ-16)", async () => {
+  it("still counts an entry's members once all are done, as the viewer's \"+N items done\" does", async () => {
+    const { db, ownerId } = await freshDb();
+    const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
+    await createItem(db, { projectId: project.id, area: "DATA", title: "schema", status: "done" }, ACTOR);
+    await createItem(db, { projectId: project.id, area: "MCP", title: "server", deps: ["DATA-1"] }, ACTOR);
+    const tools = toolsOf(db, ownerId);
+    await tools.get("set_next")!({ project: "apm", refs: ["MCP-1"] });
+
+    const reply = said(await tools.get("get_next")!({ project: "apm" }));
+    expect(reply).toContain("1. MCP-1 [to-do] server (1 of 1 done)");
+    expect(reply).not.toContain("  - DATA-1");
+  });
+
+  it("draws a parent member with its own members' done count, and an unloaded plan's member as such (PROJ-16)", async () => {
     const { db, ownerId } = await freshDb();
     const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
     await seedBoard(db, project.id, FULL_BOARD_LIMIT + 1);
@@ -690,7 +703,7 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     await tools.get("set_next")!({ project: "apm", refs: ["PUSH-1"] });
 
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
-    expect(pack).toContain("1. PUSH-1 [to-do] a release (0 of 2 done)\n  - MCP-1 [to-do] title 0 (1 of 2 open)\n  - gone:OPS-1 (its plan is not loaded)");
+    expect(pack).toContain("1. PUSH-1 [to-do] a release (0 of 2 done)\n  - MCP-1 [to-do] title 0 (1 of 2 done)\n  - gone:OPS-1 (its plan is not loaded)");
   });
 
   it("reads the board back with get_next, word for word what set_next replied, and changes nothing", async () => {
