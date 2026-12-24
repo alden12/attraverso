@@ -1289,21 +1289,27 @@ button.item-list__fold:hover {
      minimap's margin reads the width the buttons have rather than a copy of React Flow's own. */
   --corner-gap: 4px;
   --controls-width: 26px;
+  --credit-height: 16px;
 }
 .react-flow .react-flow__controls-button {
   width: var(--controls-width);
 }
-/* React Flow's credit (App.tsx says why it shows): faint text on the canvas, not the light box it comes in. */
+/* React Flow's credit (App.tsx says why it shows), tucked into the canvas's bottom right corner as a map's is: a small
+   panel with its outer corner rounded, the controls and minimap standing on it (`--credit-height`). */
 .react-flow__attribution {
-  background: transparent;
-  padding: 2px 8px;
+  box-sizing: border-box;
+  height: var(--credit-height);
+  padding: 0 6px;
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+  border-top-left-radius: 6px;
+  font-size: 10px;
+  line-height: var(--credit-height);
 }
 .react-flow__attribution a {
   color: var(--muted);
-  opacity: 0.6;
 }
 .react-flow__attribution a:hover {
-  opacity: 1;
+  color: var(--text);
 }
 .react-flow__controls button {
   background: var(--panel);
@@ -1317,12 +1323,14 @@ button.item-list__fold:hover {
   fill: none;
 }
 /* The map's controls, tucked into the canvas's bottom right corner (React Flow's panels stand 15px off it), and the
-   minimap beside them, the same gap off the corner and the same gap clear of the controls' buttons. */
+   minimap beside them, the same gap off the corner and the same gap clear of the controls' buttons. Both stand on the
+   credit below them. */
 .react-flow__controls {
-  margin: var(--corner-gap);
+  margin: var(--corner-gap) var(--corner-gap) calc(var(--corner-gap) + var(--credit-height));
 }
 .react-flow__minimap {
-  margin: var(--corner-gap) calc(var(--corner-gap) * 2 + var(--controls-width)) var(--corner-gap) var(--corner-gap);
+  margin: var(--corner-gap) calc(var(--corner-gap) * 2 + var(--controls-width)) calc(var(--corner-gap) + var(--credit-height))
+    var(--corner-gap);
 }
 /* The reset button's confirmation, a popover to its left (the controls sit at the canvas's right), level with it. */
 .reset-control {

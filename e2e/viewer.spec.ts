@@ -483,11 +483,10 @@ test.describe("the served store", () => {
   });
 
   test("closes whatever the pane holds on a click on the map's empty ground, not only an item", async ({ page }) => {
-    // Bottom left, inside the fit's margin: empty ground, clear of the cards, of the controls at the bottom right, and
-    // just above React Flow's credit in the corner.
+    // Bottom left, inside the fit's margin: empty ground, clear of the cards and of the controls at the bottom right.
     const ground = async () => {
       const canvas = (await page.locator(".react-flow__pane").boundingBox())!;
-      await page.mouse.click(canvas.x + 8, canvas.y + canvas.height - 40);
+      await page.mouse.click(canvas.x + 8, canvas.y + canvas.height - 8);
     };
     const pane = page.locator(".pane");
 
@@ -2036,13 +2035,18 @@ test.describe("moving cards (VIEW-41, VIEW-54)", () => {
     expect(after.after).toBe(after.before);
   });
 
-  test("keeps the controls 4px into the bottom right corner, with the minimap 4px to their left", async ({ page }) => {
+  test("keeps the controls 4px into the bottom right corner, over React Flow's credit, with the minimap 4px to their left", async ({ page }) => {
     const box = (selector: string) => page.locator(selector).evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
-    const [canvas, controls, minimap] = await Promise.all([box(".react-flow"), box(".react-flow__controls"), box(".react-flow__minimap")]);
-    expect(canvas.right - controls.right).toBeCloseTo(4, 0);
-    expect(canvas.bottom - controls.bottom).toBeCloseTo(4, 0);
-    expect(controls.left - minimap.right).toBeCloseTo(4, 0);
-    expect(canvas.bottom - minimap.bottom).toBeCloseTo(4, 0);
+    const [canvas, controls, minimap, credit] = await Promise.all(
+      [".react-flow", ".react-flow__controls", ".react-flow__minimap", ".react-flow__attribution"].map(box),
+    );
+    // The credit in the very corner, the controls and minimap standing 4px above it.
+    expect(canvas.right - credit!.right).toBeCloseTo(0, 0);
+    expect(canvas.bottom - credit!.bottom).toBeCloseTo(0, 0);
+    expect(canvas.right - controls!.right).toBeCloseTo(4, 0);
+    expect(credit!.top - controls!.bottom).toBeCloseTo(4, 0);
+    expect(controls!.left - minimap!.right).toBeCloseTo(4, 0);
+    expect(credit!.top - minimap!.bottom).toBeCloseTo(4, 0);
   });
 
   test("hides and shows the minimap on request, and remembers it", async ({ page }) => {
