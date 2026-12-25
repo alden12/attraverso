@@ -10,10 +10,13 @@ import type { Page } from "@playwright/test";
  * have their prose and nothing is logged. An item neither has still gets the server's 404.
  */
 export async function answerItemsFromServedStore(page: Page): Promise<void> {
-  let served: { store?: { projects?: { key: string; items?: { ref: string; body?: string }[] }[] } } | null = null;
+  // The last store the page was served, as a promise: the item request can come while its body is still being read
+  // here (the viewer opens an item straight from the hash), and reading `served` before then found nothing, so the
+  // server's 404 went through and was logged. That raced, and failed a CI run now and then (#244).
+  let served: Promise<{ store?: { projects?: { key: string; items?: { ref: string; body?: string }[] }[] } } | null> = Promise.resolve(null);
   page.on("response", (response) => {
     if (new URL(response.url()).pathname !== "/api/store" || !response.ok()) return;
-    response.json().then((json) => (served = json), () => {});
+    served = response.json().catch(() => null);
   });
   await page.route("**/api/item?*", async (route) => {
     // A test can end with this still in flight and its page closed under it, so a failure here has no one to tell.
@@ -23,7 +26,7 @@ export async function answerItemsFromServedStore(page: Page): Promise<void> {
       const item =
         real.status() !== 404
           ? undefined
-          : served?.store?.projects
+          : (await served)?.store?.projects
               ?.find((project) => project.key === params.get("project"))
               ?.items?.find((candidate) => candidate.ref === params.get("ref"));
       await (item === undefined
