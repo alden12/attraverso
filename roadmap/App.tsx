@@ -401,8 +401,8 @@ export function App({
   // last changed): both remembered in this browser, like the view itself.
   const [calendarDates, setCalendarDates] = usePreference<CalendarDates>("attraverso.calendar.dates", "planned", ["planned", "created", "updated"]);
   const [boardGroup, setBoardGroup] = usePreference<BoardGroup>("attraverso.board.group", "area", ["area", "created", "updated"]);
-  // Below `NARROW_PX` (`pageWidth.ts`) the viewer lays out for a phone: the pane starts closed, a tab opens as a page
-  // of its own and the minimap starts hidden. The stylesheet's `data-upto-700` rules draw the same line. Watched
+  // At or under `NARROW_PX` (`pageWidth.ts`) the viewer lays out for a phone: the pane starts closed, a tab opens as a page
+  // of its own and the minimap starts hidden. The stylesheet's `data-upto-640` rules draw the same line. Watched
   // rather than read once, since the toolbar's place follows it (a sidebar on a wide screen, VIEW-73), and a window
   // resized past the line should move it there and back.
   const narrow = useNarrow();

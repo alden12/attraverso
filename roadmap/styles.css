@@ -678,7 +678,7 @@ html:has(.app[data-page]) #root {
 }
 /* Wide only. The narrow lines are attributes on `<html>` set from the page's width (`pageWidth.ts`), not media queries,
    which can only read the window; `:where` keeps each rule's specificity what it was under the query. */
-:where(:root:not([data-upto-700])) .app[data-page] .body > .pane {
+:where(:root:not([data-upto-640])) .app[data-page] .body > .pane {
   position: sticky;
   top: 0;
   align-self: flex-start;
@@ -2219,17 +2219,17 @@ button.item-list__fold:hover {
 }
 
 /* With the pane open on a narrow screen the graph is a sliver beside it, and the floating buttons spilled over the
-   pane's header. Hidden until the pane closes; VIEW-38.3's bottom sheet is what gives them room back. 700px is
-   `NARROW_SCREEN_PX` in App.tsx: a media query can't read it, so move the two together. */
-:where(:root[data-upto-700]) .body[data-pane="open"] .fabs {
+   pane's header. Hidden until the pane closes; VIEW-38.3's bottom sheet is what gives them room back. The line is
+   `NARROW_PX` in pageWidth.ts. */
+:where(:root[data-upto-640]) .body[data-pane="open"] .fabs {
   display: none;
 }
 /* A phone has no room to share: the pane takes the width, and there is nothing to drag. */
-:where(:root[data-upto-700]) .pane {
+:where(:root[data-upto-640]) .pane {
   width: auto !important;
   left: 12px;
 }
-:where(:root[data-upto-700]) .pane__resize {
+:where(:root[data-upto-640]) .pane__resize {
   display: none;
 }
 
@@ -2552,7 +2552,7 @@ button.item-list__fold:hover {
 /* On a wide screen the pane docks to the right (VIEW-46, VIEW-76) rather than floating, in every view: a pane over
    the board hid whatever scrolled underneath, and over the graph it hid part of the canvas the camera then had to
    allow for. Docked, the view narrows beside it. A phone keeps the floating pane, which has no room to share. */
-:where(:root:not([data-upto-700])) .body .pane {
+:where(:root:not([data-upto-640])) .body .pane {
   position: relative;
   top: auto;
   right: auto;

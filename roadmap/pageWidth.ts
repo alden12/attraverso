@@ -16,14 +16,19 @@ import { useSyncExternalStore } from "react";
  * window with panes fixed to it.
  */
 
-/** Below this the toolbar moves from the sidebar to the top, and the pane floats over the canvas. */
-export const NARROW_PX = 700;
+/**
+ * The phone layout's line: at or under it the toolbar moves from the sidebar to the top and the view tabs to the
+ * bottom, and the pane floats over the canvas. One line for all of it: there used to be a second, at 700px, which
+ * gave a window between the two the top toolbar without the rest of the phone layout, a view nobody wanted (Alden,
+ * 2026-12-25), so anything wider than a phone has the sidebar.
+ */
+export const NARROW_PX = 640;
 
 /**
  * Each line the stylesheet has a rule for, as the attribute set on `<html>` at or under it: `:root[data-upto-640]`
- * stands where `@media (max-width: 640px)` did, and `:root:not([data-upto-700])` where `(min-width: 701px)` did.
+ * stands where `@media (max-width: 640px)` did, and `:root:not([data-upto-640])` for wider than that.
  */
-const LINES = [600, 640, 700] as const;
+const LINES = [600, NARROW_PX] as const;
 export const uptoAttribute = (line: (typeof LINES)[number]): string => `data-upto-${line}`;
 
 export const pageWidth = (): number => Math.max(window.innerWidth, document.documentElement.getBoundingClientRect().width);
@@ -60,5 +65,5 @@ const subscribe = (listener: () => void) => {
 
 /** Whether the viewer is laid out narrow, kept current, for the components that change with it. */
 export function useNarrow(): boolean {
-  return useSyncExternalStore(subscribe, () => (width === 0 ? pageWidth() : width) < NARROW_PX);
+  return useSyncExternalStore(subscribe, () => (width === 0 ? pageWidth() : width) <= NARROW_PX);
 }

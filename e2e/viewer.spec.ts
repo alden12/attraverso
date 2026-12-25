@@ -1997,6 +1997,19 @@ test.describe("on a phone (VIEW-58)", () => {
   });
 });
 
+test("has the sidebar anywhere wider than a phone, and the phone layout from 640px down, with nothing between", async ({ page }) => {
+  // There was a third layout, the toolbar across the top without the rest of the phone's, for windows of 641 to 700px.
+  await page.setViewportSize({ width: 680, height: 800 });
+  await page.goto("/#demo");
+  await expect(page.locator(".app")).toHaveAttribute("data-sidebar", "true");
+  const tabs = page.getByRole("tablist", { name: "View" });
+  expect((await tabs.boundingBox())!.y).toBeLessThan(400); // in the sidebar, not along the foot
+
+  await page.setViewportSize({ width: 640, height: 800 });
+  await expect(page.locator(".app")).toHaveAttribute("data-sidebar", "false");
+  await expect.poll(async () => (await tabs.boundingBox())!.y).toBeGreaterThan(700);
+});
+
 test.describe("moving cards (VIEW-41, VIEW-54)", () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => window.localStorage.clear());
