@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "@xyflow/react/dist/style.css";
 import "./styles.css";
 import { App } from "./App";
+import { watchPageWidth } from "./pageWidth";
 import { fetchPlan, CHANGES_ENDPOINT, pageRouteOf, parseHash, selectProject, STORE_ENDPOINT, type Plan } from "./store";
 import { startSession, type Session } from "./session";
 import { ExtensionsContext, type ViewerExtensions } from "./extensions";
@@ -188,6 +189,8 @@ function useHashProject(): ReturnType<typeof parseHash> {
  * or an importer passes them here (`extensions.ts`), from an entry of its own.
  */
 export function mountViewer(extensions: ViewerExtensions = {}): void {
+  // Before the first render, so the narrow layout's attributes are on `<html>` from the first frame.
+  watchPageWidth();
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <Root extensions={extensions} />

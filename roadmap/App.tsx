@@ -55,6 +55,7 @@ import { Board } from "./Board";
 import { NextPane } from "./NextPane";
 import { nextBoard } from "../scripts/nextBoard";
 import { StatusIcon } from "./StatusIcon";
+import { useNarrow } from "./pageWidth";
 
 const nodeTypes = { item: ItemNodeView, area: AreaGroupNode, ticket: TicketGroupNode, ghost: GhostNodeView, overview: AreaOverviewNode, frame: PlanFrameView };
 const STATUS_KEYS = Object.keys(STATUSES) as Status[];
@@ -87,12 +88,6 @@ const CalendarIcon = () => icon(<><rect x="3" y="5" width="18" height="16" rx="2
 const BoardIcon = () => icon(<><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="10" rx="1.5" /><rect x="17" y="4" width="4" height="13" rx="1.5" /></>);
 const VIEW_ICONS: Record<View, () => React.JSX.Element> = { graph: () => <GraphIcon />, calendar: () => <CalendarIcon />, board: () => <BoardIcon /> };
 const GraphIcon = () => icon(<><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="8" r="2.5" /><circle cx="9" cy="18" r="2.5" /><path d="M8.3 7.2l7.4 0.6M7 8.4l1.6 7.2" /></>);
-/**
- * The width below which the viewer lays out for a phone: the pane starts closed, a tab opens as a page of its own
- * and the minimap starts hidden. `styles.css`'s `max-width: 700px` query draws the same line, so the two move together.
- */
-const NARROW_SCREEN_PX = 700;
-const isNarrowScreen = (): boolean => typeof window !== "undefined" && window.innerWidth < NARROW_SCREEN_PX;
 /** No built-in pages, from a host that adds none: one array, so a hook's dependency on it holds still. */
 const NO_PAGES: readonly ViewerPage[] = [];
 // Two branches meeting: the usual sign for a pull request.
@@ -406,17 +401,14 @@ export function App({
   // last changed): both remembered in this browser, like the view itself.
   const [calendarDates, setCalendarDates] = usePreference<CalendarDates>("attraverso.calendar.dates", "planned", ["planned", "created", "updated"]);
   const [boardGroup, setBoardGroup] = usePreference<BoardGroup>("attraverso.board.group", "area", ["area", "created", "updated"]);
+  // Below `NARROW_PX` (`pageWidth.ts`) the viewer lays out for a phone: the pane starts closed, a tab opens as a page
+  // of its own and the minimap starts hidden. The stylesheet's `data-upto-700` rules draw the same line. Watched
+  // rather than read once, since the toolbar's place follows it (a sidebar on a wide screen, VIEW-73), and a window
+  // resized past the line should move it there and back.
+  const narrow = useNarrow();
   // The minimap is a help on a big screen and a quarter of a small one, so it starts hidden on a narrow one, and
   // the choice is remembered - **separately for each**. One shared choice meant hiding it on a phone-sized
   // window hid it on the desktop too, since every tab of the viewer shares one browser's storage.
-  // Watched rather than read once, since the toolbar's place follows it (a sidebar on a wide screen, VIEW-73), and a
-  // window resized past the line should move it there and back.
-  const [narrow, setNarrow] = useState(isNarrowScreen);
-  useEffect(() => {
-    const onResize = () => setNarrow(isNarrowScreen());
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
   const [minimap, setMinimap] = usePreference<"shown" | "hidden">(
     narrow ? "attraverso.minimap.narrow" : "attraverso.minimap.wide",
     narrow ? "hidden" : "shown",
