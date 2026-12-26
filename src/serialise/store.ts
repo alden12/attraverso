@@ -127,8 +127,8 @@ function pinsOfRequired(paths: string[]): string[] {
   for (const path of paths) {
     const verdict = checkPin(path, { describe: fromHere });
     if (verdict === null) continue;
-    if ("refused" in verdict) throw new PinError(`${fromHere(path)} can't be opened: ${verdict.refused}`);
-    warnings.push(verdict.warning);
+    if (verdict.kind === "refused") throw new PinError(`${fromHere(path)} can't be opened: ${verdict.reason}`);
+    warnings.push(verdict.reason);
   }
   return warnings;
 }
@@ -230,11 +230,11 @@ function keepDistinct(kept: string[], found: string[], warnings: string[]): { ex
     // Before its projects are read, so a plan pinned elsewhere never takes a key from one that could load. Its folder
     // is not skipped with it, unlike a clash's: a repo nested inside pins its own version, and is judged by that.
     const pinned = checkPin(path, { describe: fromHere });
-    if (pinned !== null && "refused" in pinned) {
-      skipped.push({ path, kind: "pin", reason: pinned.refused });
+    if (pinned?.kind === "refused") {
+      skipped.push({ path, kind: "pin", reason: pinned.reason });
       continue;
     }
-    if (pinned !== null) warnings.push(pinned.warning);
+    if (pinned?.kind === "warning") warnings.push(pinned.reason);
     let handles: ProjectHandle[];
     try {
       handles = handlesOf(path);

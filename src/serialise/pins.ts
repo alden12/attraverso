@@ -60,7 +60,8 @@ export function pinFor(planPath: string): Pin | undefined {
   const ceiling = repoRoot(from) ?? from;
   for (let dir = from; ; dir = dirname(dir)) {
     const pin = pinIn(dir);
-    if (pin !== undefined || dir === ceiling || dirname(dir) === dir) return pin;
+    if (pin !== undefined) return pin;
+    if (dir === ceiling || dirname(dir) === dir) return undefined;
   }
 }
 
@@ -73,7 +74,7 @@ function repoRoot(dir: string): string | undefined {
 }
 
 /** What the pin check says about one plan: nothing, a refusal, or a warning that its pin couldn't be judged. */
-export type PinVerdict = { refused: string } | { warning: string } | null;
+export type PinVerdict = { kind: "refused"; reason: string } | { kind: "warning"; reason: string } | null;
 
 /**
  * Whether `version` may open the plan at `planPath`. `describe` names a file as a person reads it (the startup
@@ -82,9 +83,10 @@ export type PinVerdict = { refused: string } | { warning: string } | null;
 export function checkPin(planPath: string, { version = RUNNING_VERSION, describe = (path: string) => path } = {}): PinVerdict {
   const pin = pinFor(planPath);
   if (pin === undefined || pin.kind === "self") return null;
-  if (validRange(pin.spec) === null) return { warning: `${describe(pin.file)} pins attraverso as "${pin.spec}", which isn't a version range, so this attraverso (${version}) didn't check it` };
+  if (validRange(pin.spec) === null) return { kind: "warning", reason: `${describe(pin.file)} pins attraverso as "${pin.spec}", which isn't a version range, so this attraverso (${version}) didn't check it` };
   if (satisfies(version, pin.spec, { includePrerelease: true })) return null;
   return {
-    refused: `its repo pins attraverso ${pin.spec} (${describe(pin.file)}) and this is ${version}, so it is left for the version it pins: run that one, or move the pin`,
+    kind: "refused",
+    reason: `its repo pins attraverso ${pin.spec} (${describe(pin.file)}) and this is ${version}, so it is left for the version it pins: run that one, or move the pin`,
   };
 }

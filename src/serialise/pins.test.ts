@@ -93,13 +93,13 @@ describe("checkPin", () => {
   it("opens a plan whose pin the version is inside, and refuses one it is outside, either way", () => {
     expect(checkPin(pinned("^1.1.0"), { version: "1.4.2" })).toBeNull();
     // Newer than the pin: the case that would stamp the plan with a format its own copy can't read.
-    expect(checkPin(pinned("^1.1.0"), { version: "2.0.0" })).toMatchObject({ refused: expect.stringContaining("pins attraverso ^1.1.0") });
+    expect(checkPin(pinned("^1.1.0"), { version: "2.0.0" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("pins attraverso ^1.1.0") });
     // Older than the pin: the case that would write the plan without fields it doesn't know (IMP-22).
-    expect(checkPin(pinned("^1.3.0"), { version: "1.1.1" })).toMatchObject({ refused: expect.stringContaining("this is 1.1.1") });
+    expect(checkPin(pinned("^1.3.0"), { version: "1.1.1" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("this is 1.1.1") });
   });
 
   it("opens a plan whose pin isn't a version range, with a warning that it wasn't checked", () => {
-    expect(checkPin(pinned("file:../attraverso"), { version: "1.1.1" })).toMatchObject({ warning: expect.stringContaining('"file:../attraverso"') });
+    expect(checkPin(pinned("file:../attraverso"), { version: "1.1.1" })).toMatchObject({ kind: "warning", reason: expect.stringContaining('"file:../attraverso"') });
   });
 
   it("checks against the version running by default", () => {
