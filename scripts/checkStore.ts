@@ -45,10 +45,18 @@ import { refreshMentions } from "../src/domain/mentions";
 import type { OwnedProjectId } from "../src/domain/owned";
 
 async function main(): Promise<void> {
-  const { paths, capped, unlisted, skipped } = resolveStores(storePathsIn(process.argv));
+  const { paths, capped, unlisted, skipped, warnings } = resolveStores(storePathsIn(process.argv));
   for (const { path, reason } of skipped.filter(({ kind }) => kind === "clash")) console.error(`store: skipped ${shown(path)}: ${reason}, as the server does`);
   if (capped) console.error("store: stopped looking for plans at a bound, so some may be unchecked: name them with --store");
   for (const repo of unlisted) console.error(`store: git could not list ${shown(repo)}, so plans there are unchecked`);
+  for (const warning of warnings) console.error(`store: ${warning}`);
+  // A plan pinned to a range this version is outside is skipped by the server too (`IMP-28`), but unlike a clash it
+  // is nobody's duplicate: it is a plan going unchecked, so it fails, naming the version to run it with.
+  const pinned = skipped.filter(({ kind }) => kind === "pin");
+  if (pinned.length > 0) {
+    console.error(`store: FAILED, a plan found below is pinned to another attraverso, so the server skips it\n${pinned.map(({ path, reason }) => `  - ${shown(path)}: ${reason}`).join("\n")}`);
+    process.exit(1);
+  }
   const unparsed = skipped.filter(({ kind }) => kind === "parse");
   if (unparsed.length > 0) {
     // Parsed again for the error itself, which the server's skip only summarises.

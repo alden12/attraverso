@@ -63,7 +63,9 @@ export async function fileBacked(resolved: ResolvedStores = resolveStores(storeA
         .slice(0, 3)
         .map(({ path, reason }) => `; skipped ${fromHere(path)}: ${reason}`)
         .join("") +
-      (skipped.length > 3 ? `; and ${skipped.length - 3} more skipped` : ""),
+      (skipped.length > 3 ? `; and ${skipped.length - 3} more skipped` : "") +
+      // A pin that isn't a version range opens unchecked (`IMP-28`), and says so.
+      resolved.warnings.map((warning) => `; ${warning}`).join(""),
   };
 }
 

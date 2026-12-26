@@ -187,6 +187,9 @@ export type Settings = z.infer<typeof settingsSchema>;
  * moves only when the shape does. Every save writes it, and it stands for the plan's `.attraverso/` side files too.
  * A file without one is refused (`formatProblem`), even one in today's shape: only 0.x and hand-written files lack it,
  * and `npx attraverso upgrade` adds the line to a file that needs nothing else.
+ *
+ * **Raise it only in a major release.** A plan opens only inside the version range its repo pins (`pins.ts`,
+ * `IMP-28`), which keeps a pinned repo's plan safe only if no version inside `^1.x` writes a format 1.x can't read.
  */
 export const PLAN_FORMAT = 1;
 

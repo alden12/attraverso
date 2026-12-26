@@ -20,6 +20,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { dataDirFor, isLegacyStore, isStoreFile, layoutPathFor, LEGACY_STORE_SUFFIX, referencesPathFor, STORE_FILE } from "./paths";
 import { findStoresDown, walkRootFor, type Discovery } from "./discover";
+import { checkPin } from "./pins";
 import type { Database } from "../db/client";
 import { ensureUser, LOCAL_IDENTITY } from "../domain/users";
 import { appendMeasurements, loadMeasurements, measurementsDirFor, readMeasurements, type MeasurementRecord } from "./measurements";
@@ -105,11 +106,31 @@ export function resolveStorePaths(explicit?: string[]): [string, ...string[]] {
  */
 export function resolveStores(explicit?: string[]): ResolvedStores {
   const listed = pathList(explicit) ?? pathList([process.env.APM_STORE_PATH]);
-  if (listed !== undefined) return { paths: listed, found: [], capped: false, unlisted: [], skipped: [] };
+  if (listed !== undefined) return { paths: listed, found: [], capped: false, unlisted: [], skipped: [], warnings: pinsOfRequired(listed) };
   const { kept, down } = storesHere();
-  const { extra, skipped } = keepDistinct(kept, down.paths.filter((path) => !kept.includes(path)));
+  const warnings = pinsOfRequired(kept);
+  const { extra, skipped } = keepDistinct(kept, down.paths.filter((path) => !kept.includes(path)), warnings);
   const [first, ...rest] = [...kept, ...extra] as [string, ...string[]];
-  return { paths: [first, ...rest], found: extra, capped: down.capped, unlisted: down.unlisted, skipped };
+  return { paths: [first, ...rest], found: extra, capped: down.capped, unlisted: down.unlisted, skipped, warnings };
+}
+
+/** Thrown when a plan that must load (named, or the nearest up) is pinned to a range this version is outside. */
+export class PinError extends Error {}
+
+/**
+ * The pin check (`IMP-28`, `pins.ts`) over the plans that always load: one refused stops the server with the reason,
+ * as any required plan that can't load does, since quietly serving without the plan asked for would be worse. The
+ * warnings (a pin that isn't a range) come back for the startup line.
+ */
+function pinsOfRequired(paths: string[]): string[] {
+  const warnings: string[] = [];
+  for (const path of paths) {
+    const verdict = checkPin(path, { describe: fromHere });
+    if (verdict === null) continue;
+    if ("refused" in verdict) throw new PinError(`${fromHere(path)} can't be opened: ${verdict.refused}`);
+    warnings.push(verdict.warning);
+  }
+  return warnings;
 }
 
 /**
@@ -140,10 +161,13 @@ export function storePathsOnDisk(): string[] {
   return [...new Set([...kept, ...down.paths])].filter((path) => existsSync(path));
 }
 
-/** A found plan left out, and why: `parse` for a file that does not parse, `clash` for one holding a project already loaded. */
+/**
+ * A found plan left out, and why: `parse` for a file that does not parse, `clash` for one holding a project already
+ * loaded, `pin` for one whose repo pins a version range this one is outside (`IMP-28`).
+ */
 export interface SkippedStore {
   path: string;
-  kind: "parse" | "clash";
+  kind: "parse" | "clash" | "pin";
   reason: string;
 }
 
@@ -157,6 +181,8 @@ export interface ResolvedStores {
   /** Repos below that git could not list, so any plans in them are missing. */
   unlisted: string[];
   skipped: SkippedStore[];
+  /** Pins that couldn't be judged (`pins.ts`): a spec that isn't a version range, for the startup line. */
+  warnings: string[];
 }
 
 /**
@@ -166,7 +192,7 @@ export interface ResolvedStores {
  * so each is skipped with its reason, for the startup line, where a named file that clashes still fails loudly in
  * `open`. First found wins, after the plans up from the working directory, which always load.
  */
-function keepDistinct(kept: string[], found: string[]): { extra: string[]; skipped: SkippedStore[] } {
+function keepDistinct(kept: string[], found: string[], warnings: string[]): { extra: string[]; skipped: SkippedStore[] } {
   const owner = new Map<string, string>();
   const handlesOf = (path: string): ProjectHandle[] => (existsSync(path) ? projectHandles(readPlanFile(readFileSync(path, "utf8"), path).store) : []);
   for (const path of kept) {
@@ -201,6 +227,14 @@ function keepDistinct(kept: string[], found: string[]): { extra: string[]; skipp
       skipped.push(skipFolder({ path, kind: "clash", reason: `it is inside ${fromHere(inside)}, which was skipped` }));
       continue;
     }
+    // Before its projects are read, so a plan pinned elsewhere never takes a key from one that could load. Its folder
+    // is not skipped with it, unlike a clash's: a repo nested inside pins its own version, and is judged by that.
+    const pinned = checkPin(path, { describe: fromHere });
+    if (pinned !== null && "refused" in pinned) {
+      skipped.push({ path, kind: "pin", reason: pinned.refused });
+      continue;
+    }
+    if (pinned !== null) warnings.push(pinned.warning);
     let handles: ProjectHandle[];
     try {
       handles = handlesOf(path);
