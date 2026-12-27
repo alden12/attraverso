@@ -53,7 +53,10 @@ export function planRows(projects: readonly TreeProject[], { hidden, isOpen }: O
     const shownRefs = new Set(shown.map((item) => item.id));
     /** The items directly in an area or an item, by its row's id. */
     const under = new Map<string, RoadmapItem[]>();
+    // Counted here, in the one pass, rather than by filtering every item again for each area.
+    const openIn = new Map<string, number>();
     for (const item of shown) {
+      if (STATUSES[item.status].open) openIn.set(item.area, (openIn.get(item.area) ?? 0) + 1);
       let holder = item.parent;
       while (holder !== null && !shownRefs.has(holder)) holder = parentRef(holder);
       const key = holder === null ? areaRowId(project.key, item.area) : itemRowId(project.key, holder);
@@ -73,8 +76,11 @@ export function planRows(projects: readonly TreeProject[], { hidden, isOpen }: O
         rows.push({ id: rowId, depth: level, parent: above, open: unfolded, kind: "item", project: project.key, item });
         if (unfolded === true) addItems(members, level + 1, rowId);
       };
-      const done = items.filter(finished);
-      for (const item of items) if (!finished(item)) addItem(item, at, holder);
+      const done: RoadmapItem[] = [];
+      for (const item of items) {
+        if (finished(item)) done.push(item);
+        else addItem(item, at, holder);
+      }
       if (done.length === 0) return;
       const doneId = `done:${holder}`;
       const unfolded = isOpen(doneId, false);
@@ -94,7 +100,7 @@ export function planRows(projects: readonly TreeProject[], { hidden, isOpen }: O
         project: project.key,
         area,
         name: project.areaInfo[area]?.name ?? area,
-        openItems: shown.filter((item) => item.area === area && STATUSES[item.status].open).length,
+        openItems: openIn.get(area) ?? 0,
       });
       if (unfolded) addItems(under.get(areaId) ?? [], depth + 2, areaId);
     }
@@ -109,7 +115,14 @@ export function planRows(projects: readonly TreeProject[], { hidden, isOpen }: O
  *  again when they already are, so doing it twice is harmless; unchanged when the tree does not have the row. */
 export function unfoldedTo(id: string, turned: ReadonlySet<string>, projects: readonly TreeProject[], hidden: ReadonlySet<Status>): Set<string> {
   const starts = new Map<string, boolean>();
-  const all = planRows(projects, { hidden, isOpen: (row, start) => (starts.set(row, start), true) });
+  // Everything unfolded, so every row is listed, noting how each one starts on the way.
+  const all = planRows(projects, {
+    hidden,
+    isOpen: (row, start) => {
+      starts.set(row, start);
+      return true;
+    },
+  });
   const parents = new Map(all.map((row) => [row.id, row.parent]));
   const after = new Set(turned);
   for (let at = parents.get(id) ?? null; at !== null; at = parents.get(at) ?? null) {

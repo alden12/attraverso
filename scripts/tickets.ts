@@ -145,7 +145,5 @@ export function isCalendarDate(value: string): boolean {
 
 /** The distinct areas present, in first-seen order (areas are open, so this is derived, not configured). */
 export function areasOf(items: RoadmapItem[]): string[] {
-  const seen: string[] = [];
-  for (const item of items) if (!seen.includes(item.area)) seen.push(item.area);
-  return seen;
+  return [...new Set(items.map((item) => item.area))];
 }
