@@ -2587,6 +2587,15 @@ button.item-list__fold:hover {
 .plan-tree__name--project {
   font-weight: 600;
 }
+/* The key an area goes by on refs, as its pane's title has it. */
+.plan-tree__key {
+  flex: none;
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
 .plan-tree__note {
   flex: none;
   margin-left: 8px;

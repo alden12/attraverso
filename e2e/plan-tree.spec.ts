@@ -12,7 +12,7 @@ const PLANS = {
       {
         key: "apm",
         name: "AI PM",
-        areas: [{ key: "MCP", name: "Server" }],
+        areas: [{ key: "MCP", name: "Server, its tools and what each one tells an agent" }],
         items: [item("MCP-1"), item("MCP-1.1"), item("MCP-1.2", "done"), item("MCP-2", "done"), ...Array.from({ length: 60 }, (_, at) => item(`VIEW-${at + 1}`))],
       },
       { key: "sub", name: "The sub plan", items: [item("SUB-1"), item("SUB-2", "done")] },
@@ -30,6 +30,8 @@ test.beforeEach(async ({ page }) => {
 
 test("unfolds to an item, opens it in the pane, and keeps what was unfolded over a reload", async ({ page }) => {
   await expect(page.getByRole("treeitem")).toHaveCount(4); // the project, the nested plan and two areas
+  await expect(row(page, /agent MCP 2 open/)).toBeVisible(); // a named area's key, for matching to refs
+  await expect(row(page, /^VIEW 60 open/)).toBeVisible(); // once, where it is the name
   await row(page, /Server/).click();
   await expect(row(page, /MCP-1 /)).toBeVisible();
   await expect(row(page, /\+1 item done/)).toBeVisible();
@@ -128,6 +130,20 @@ test("follows the status filters, and offers no area filters, which are one proj
   await expect(page.locator(".settings__note")).toHaveText("3 hidden by these filters"); // both plans' finished items
 });
 
+test("dims nothing in the pane for the graph's area filters, and leaves them as they are", async ({ page }) => {
+  await page.getByRole("tab", { name: "graph" }).click();
+  await page.locator('.toolbtn[aria-label="Settings"]').click();
+  await page.getByRole("button", { name: "Hide all" }).click();
+  await page.getByRole("tab", { name: "plan" }).click();
+  await page.getByRole("button", { name: "About Server" }).click();
+  const inPane = page.getByRole("complementary", { name: "Area MCP" }).getByRole("button", { name: /MCP-1 / });
+  await expect(inPane).toHaveAttribute("data-hidden", "false");
+  await inPane.click();
+  await expect(row(page, /MCP-1 /)).toBeInViewport();
+  await page.getByRole("tab", { name: "graph" }).click();
+  await expect(page.getByText("items are hidden by the view")).toBeVisible();
+});
+
 test("fits a phone, and is a tab in its bottom bar", async ({ page }) => {
   await page.getByRole("tab", { name: "graph" }).click();
   await page.setViewportSize({ width: 320, height: 700 });
@@ -138,4 +154,11 @@ test("fits a phone, and is a tab in its bottom bar", async ({ page }) => {
   await row(page, /Server/).click();
   await expect(row(page, /MCP-1 /)).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  // The long name gives way to what follows it, and the button shows with no pointer on the row.
+  await page.mouse.move(0, 0);
+  const about = page.getByRole("button", { name: "About Server" });
+  await expect(about).toHaveCSS("opacity", "1");
+  for (const part of [row(page, /Server/).getByText("MCP", { exact: true }), row(page, /Server/).getByText("2 open"), about]) await expect(part).toBeInViewport({ ratio: 1 });
+  await about.click();
+  await expect(page.getByRole("complementary", { name: "Area MCP" })).toBeVisible();
 });

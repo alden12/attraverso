@@ -154,6 +154,7 @@ function RowBody({ row, colours, progress, onPick }: { row: TreeRow } & Pick<Pro
         <>
           <span className="plan-tree__area" style={{ borderColor: colours.get(row.project)?.[row.area] }} />
           <span className="plan-tree__name">{row.name}</span>
+          {row.name !== row.area && <span className="plan-tree__key">{row.area}</span>}
           <span className="plan-tree__note">{row.openItems} open</span>
         </>
       );

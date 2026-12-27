@@ -427,7 +427,8 @@ export function App({
   const [span, setSpan] = usePreference<"project" | "all">("attraverso.calendar.span", "all", ["project", "all"]);
   const allProjects = span === "all" && plan.projects.length > 1;
   // The area filters are the open project's, so a view of every project neither offers nor applies them.
-  const acrossProjects = view === "plan" || (view === "calendar" && allProjects);
+  const isAcross = (each: View) => each === "plan" || (each === "calendar" && allProjects);
+  const acrossProjects = isAcross(view);
   const [hoveredId, setHoveredId] = useState<string | null>(null); // a ticket with a dependency path, hovered
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null); // a dependency edge, hovered directly
   // A line clicked, kept lit until the canvas or another line is clicked, so where it goes can be followed without
@@ -509,6 +510,11 @@ export function App({
   );
 
   const hiddenIds = useMemo(() => filteredOut(items, hiddenAreas, hiddenStatuses), [items, hiddenAreas, hiddenStatuses]);
+  // What the view showing hides, for the pane beside it. Not `hiddenIds` itself, which the graph is laid out from.
+  const hiddenHere = useMemo(
+    () => (acrossProjects ? new Set(items.filter((item) => hiddenStatuses.has(item.status)).map((item) => item.id)) : hiddenIds),
+    [acrossProjects, items, hiddenStatuses, hiddenIds],
+  );
 
   // The plans nested below this one (`VIEW-63.2`), each drawn as a box holding its own graph, laid out from its own
   // plan's layout memory, when ticked in the project menu. The status filter reaches into them, so done work stays
@@ -1096,7 +1102,7 @@ export function App({
     childrenOf,
     depsOf,
     colourOf: nextColourOf,
-    hidden: hiddenIds,
+    hidden: hiddenHere,
     pick: (ref: string) => {
       const scope = splitScope(ref);
       if (scope === null) return () => setSelectedId(ref);
@@ -1143,14 +1149,18 @@ export function App({
     goToItem(item);
     setCameFrom("search");
   };
+  /** Undo the filters that hide an item in a view: its status, and its area where the area filters apply. */
+  const bringBack = (item: RoadmapItem, target: View) => {
+    const across = isAcross(target);
+    if (across ? !hiddenStatuses.has(item.status) : !hiddenIds.has(item.id)) return;
+    setHiddenStatuses((set) => (set.has(item.status) ? toggle(set, item.status) : set));
+    if (!across) setHiddenAreas((set) => (set.has(item.area) ? toggle(set, item.area) : set));
+  };
   /** Show an item in a given view, from its pane's menu: panned to on the graph, its month on the calendar, its
    *  card on the board. Brought back first if the filters hide it, as a search hit is. */
   const showIn = (item: RoadmapItem, target: View) => {
     setItemMenu(false);
-    if (hiddenIds.has(item.id)) {
-      setHiddenStatuses((set) => (set.has(item.status) ? toggle(set, item.status) : set));
-      setHiddenAreas((set) => (set.has(item.area) ? toggle(set, item.area) : set));
-    }
+    bringBack(item, target);
     setView(target);
     if (target === "graph") setPanTo(item.id);
     if (target === "board" || target === "plan") setReveal({ ref: item.id, nonce: Date.now() });
@@ -1158,10 +1168,7 @@ export function App({
     if (target === "calendar" && span !== null) setCalendarFocus({ date: span.start, nonce: Date.now() });
   };
   const goToItem = (item: RoadmapItem) => {
-    if (hiddenIds.has(item.id)) {
-      setHiddenStatuses((set) => (set.has(item.status) ? toggle(set, item.status) : set));
-      setHiddenAreas((set) => (set.has(item.area) ? toggle(set, item.area) : set));
-    }
+    bringBack(item, view);
     // Found without losing your place: on the graph it is brought to the middle at the zoom you were at, rather than
     // zoomed to, and a page (a review) isn't left for it, since the pane beside the page shows the item. "Show in the
     // graph" in its menu still zooms to it. The board and the plan scroll to it. The calendar stays the calendar
@@ -2098,7 +2105,7 @@ export function App({
             colour={colours[areaShown]}
             items={items.filter((item) => item.area === areaShown)}
             next={next.flatMap((item, index) => (item.area === areaShown ? [{ item, position: index + 1 }] : []))}
-            hidden={hiddenIds}
+            hidden={hiddenHere}
             onPick={(item) => {
               goToItem(item);
               setCameFrom({ area: areaShown });
@@ -2139,7 +2146,7 @@ export function App({
           <Search
             projectKey={project.key}
             colours={colours}
-            hidden={hiddenIds}
+            hidden={hiddenHere}
             titleOf={(ref) => items.find((item) => item.id === ref)?.title}
             query={searchQuery}
             onQuery={setSearchQuery}
