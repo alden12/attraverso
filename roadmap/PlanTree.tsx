@@ -1,10 +1,10 @@
 /**
  * The Plan tab (`DIST-28.1`): the whole plan as a folding tree (`planOutline.ts` decides its rows). A click on an item
  * opens it in the pane, as on the other tabs; a click on anything else folds or unfolds it, as does the arrow before
- * an item.
+ * an item. An area's pane opens from a button on its row.
  *
  * One stop for the Tab key, the arrow keys moving within it: a tree of hundreds of rows, each a stop, would be a wall
- * to anyone getting past it with a keyboard.
+ * to anyone getting past it with a keyboard. An area's button is a stop only while its row is the one.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { z } from "zod/mini";
@@ -35,11 +35,12 @@ interface Props {
   reveal: { ref: string; nonce: number } | null;
   onRevealed: () => void;
   onPick: (project: string, ref: string) => void;
+  onOpenArea: (project: string, area: string) => void;
   /** Shown above the tree: the project switcher. */
   corner?: ReactNode;
 }
 
-export function PlanTree({ projects, colours, progress, hiddenStatuses, selected, reveal, onRevealed, onPick, corner }: Props) {
+export function PlanTree({ projects, colours, progress, hiddenStatuses, selected, reveal, onRevealed, onPick, onOpenArea, corner }: Props) {
   const [turned, setTurned] = useState<ReadonlySet<string>>(() => new Set(readStored(TURNED_KEY, z.array(z.string()), [])));
   useEffect(() => writeStoredText(TURNED_KEY, JSON.stringify([...turned])), [turned]);
   const rows = useMemo(
@@ -120,6 +121,23 @@ export function PlanTree({ projects, colours, progress, hiddenStatuses, selected
               {row.open === null ? "" : row.open ? "▾" : "▸"}
             </span>
             <RowBody row={row} colours={colours} progress={progress} onPick={onPick} />
+            {row.kind === "area" && (
+              <button
+                className="plan-tree__about"
+                aria-label={`About ${row.name}`}
+                title="About this area"
+                tabIndex={row.id === tabStop ? 0 : -1}
+                onClick={(event) => {
+                  event.stopPropagation(); // the row's own click folds it
+                  onOpenArea(row.project, row.area);
+                }}
+              >
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.25" />
+                  <path d="M8 7.5v3.5M8 5v.01" />
+                </svg>
+              </button>
+            )}
           </div>
         ))}
       </div>

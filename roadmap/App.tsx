@@ -164,12 +164,13 @@ const cameFromLabel = (from: CameFrom) =>
  * What crosses a project switch, which remounts the viewer with nothing of the last one's state (`mount.tsx`): an item
  * opened from a Next lane's row in another project, so its pane offers the way back to that project's Next (Alden,
  * 2026-12-22: it had none, and the Next button there opens that project's own list), and, going back, that project's
- * Next to open on arriving. This tab's only, and read once, so a reload or a later switch finds nothing.
+ * Next to open on arriving; or another project's area, opened from the Plan tab. This tab's only, and read once, so a reload or a later switch finds nothing.
  */
 const HANDOVER = "attraverso.handover";
 const HandoverSchema = z.union([
   z.object({ kind: z.literal("opened"), at: z.string(), from: z.string() }),
   z.object({ kind: z.literal("next"), at: z.string() }),
+  z.object({ kind: z.literal("area"), at: z.string(), area: z.string() }),
 ]);
 type Handover = z.infer<typeof HandoverSchema>;
 /** The hand-over left for this mount, if any. Parsed, since storage is outside the process. Read without clearing it,
@@ -306,7 +307,9 @@ export function App({
   // project, which remounts this, so the item has to arrive with the new mount.
   const [selectedId, setSelectedId] = useState<string | null>(focus);
   // An area in the pane (VIEW-49), by key: the second thing it can hold, under the same one-at-a-time rule.
-  const [areaShown, setAreaShown] = useState<string | null>(null);
+  const [areaShown, setAreaShown] = useState<string | null>(
+    handover?.kind === "area" && handover.at === selection.project?.key ? handover.area : null,
+  );
   const openArea = useCallback((area: string) => {
     setSelectedId(null);
     setListShown(null);
@@ -718,6 +721,7 @@ export function App({
   // the canvas there; a wide one keeps it open, so you can hop from area to area.
   const zoomToArea = (area: string) => {
     setHiddenAreas((set) => (set.has(area) ? toggle(set, area) : set));
+    setView("graph"); // the area's pane opens from the Plan tab too
     setPanTo(areaIdFor(area));
     if (narrow) setMenu(null);
   };
@@ -1060,6 +1064,11 @@ export function App({
   const selectInProject = (key: string, ref: string) => {
     if (key === project?.key) setSelectedId(ref);
     else window.location.hash = `${encodeURIComponent(key)}/${encodeURIComponent(ref)}`;
+  };
+  const openAreaInProject = (key: string, area: string) => {
+    if (key === project?.key) return openArea(area);
+    sessionStorage.setItem(HANDOVER, JSON.stringify({ kind: "area", at: key, area } satisfies Handover));
+    window.location.hash = encodeURIComponent(key);
   };
   /** Open an item of this project from the Next pane, which its pane then offers the way back to. */
   const pickFromNext = (ref: string) => {
@@ -1768,6 +1777,7 @@ export function App({
                 selectInProject(key, ref);
                 setCameFrom(null);
               }}
+              onOpenArea={openAreaInProject}
             />
           ) : view === "calendar" ? (
             <Calendar

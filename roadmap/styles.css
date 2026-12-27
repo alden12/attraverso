@@ -2564,9 +2564,10 @@ button.item-list__fold:hover {
   align-self: stretch;
   display: grid;
   place-items: center;
-  font-size: 14px;
+  font-size: 18px;
   line-height: 1; /* so the arrow never makes its row taller */
   cursor: pointer;
+  -webkit-user-select: none;
   user-select: none;
 }
 .plan-tree__area {
@@ -2594,6 +2595,32 @@ button.item-list__fold:hover {
 }
 .plan-tree__fold + .plan-tree__note {
   margin-left: 2px;
+}
+/* An area's button: on hover where there is a pointer to hover with and room, always on a phone. Not while its row has
+   focus, which a click to fold leaves there after the pointer has gone; the button's own keyboard focus shows it. */
+.plan-tree__about {
+  display: grid;
+  place-items: center;
+  margin-left: 4px;
+  padding: 5px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.plan-tree__about:hover {
+  color: var(--text);
+}
+/* At the row's end there, or it sits mid-row where a tap to fold the area lands. */
+:root[data-upto-640] .plan-tree__about {
+  margin-left: auto;
+  margin-right: 6px;
+}
+@media (hover: hover) {
+  :root:not([data-upto-640]) .plan-tree__row:not(:hover) .plan-tree__about:not(:focus-visible) {
+    opacity: 0;
+  }
 }
 /* The view tabs (VIEW-57): the view buttons joined into one group, the showing one lit. */
 .view-tabs {

@@ -97,6 +97,28 @@ test("shows the open item again when asked, its area folded or its status hidden
   await showInPlan();
 });
 
+test("opens an area from its row's button, another plan's too, and its pane goes on to the graph", async ({ page }) => {
+  const about = (name: string) => page.getByRole("button", { name: `About ${name}` });
+  await expect(about("Server")).toHaveCSS("opacity", "0");
+  await row(page, /Server/).hover();
+  await expect(about("Server")).toHaveCSS("opacity", "1");
+  await row(page, /Server/).click(); // unfolds it, and leaves the focus on the row
+  await page.mouse.move(0, 0);
+  await expect(about("Server")).toHaveCSS("opacity", "0");
+  await about("Server").click();
+  await expect(page.getByRole("complementary", { name: "Area MCP" })).toBeVisible();
+  await expect(row(page, /Server/)).toHaveAttribute("aria-expanded", "true"); // the row's click is still the fold's
+  await row(page, "The sub plan").click();
+  await row(page, /SUB/).focus();
+  await page.keyboard.press("Tab");
+  await expect(about("SUB")).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#sub$/);
+  await expect(page.getByRole("complementary", { name: "Area SUB" })).toBeVisible();
+  await page.getByRole("button", { name: "Fit to view" }).click();
+  await expect(page.getByRole("tab", { name: "graph" })).toHaveAttribute("aria-selected", "true");
+});
+
 test("follows the status filters, and offers no area filters, which are one project's", async ({ page }) => {
   await row(page, /Server/).click();
   await page.locator('.toolbtn[aria-label="Settings"]').click();
