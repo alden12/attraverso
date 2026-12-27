@@ -86,7 +86,7 @@ const icon = (paths: React.ReactNode) => (
 );
 const CalendarIcon = () => icon(<><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>);
 // Three columns of cards, the shape of the board.
-const BoardIcon = () => icon(<><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="10" rx="1.5" /><rect x="17" y="4" width="4" height="13" rx="1.5" /></>);
+const BoardIcon = () => icon(<><rect x="2.5" y="4" width="5" height="16" rx="1.5" /><rect x="9.5" y="4" width="5" height="10" rx="1.5" /><rect x="16.5" y="4" width="5" height="13" rx="1.5" /></>);
 // A box with two branching off it: a tree.
 const PlanIcon = () => icon(<><rect x="2" y="2" width="10" height="4.5" rx="1.5" /><rect x="12" y="9.75" width="10" height="4.5" rx="1.5" /><rect x="12" y="17.5" width="10" height="4.5" rx="1.5" /><path d="M6 6.5v13.25h6M6 12h6" /></>);
 const VIEW_ICONS: Record<View, () => React.JSX.Element> = { graph: () => <GraphIcon />, calendar: () => <CalendarIcon />, board: () => <BoardIcon />, plan: () => <PlanIcon /> };
