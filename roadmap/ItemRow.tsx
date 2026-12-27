@@ -37,11 +37,13 @@ interface Props {
    *  progress where it stands in for the icon (`ringStandsIn`). The slot keeps its width either way, so refs line
    *  up. */
   icon?: ReactNode;
+  /** -1 where the listing moves between its rows with the arrow keys, so Tab does not stop at each (`PlanTree`). */
+  tabIndex?: number;
   /** Shown at the end of the row, right-aligned. */
   children?: ReactNode;
 }
 
-export function ItemRow({ itemRef, item, colour, hidden = false, onPick, className, lead, icon, children }: Props) {
+export function ItemRow({ itemRef, item, colour, hidden = false, onPick, className, lead, icon, tabIndex, children }: Props) {
   const scope = splitScope(itemRef);
   const found = typeof item === "string" ? null : item;
   const status = found === null ? null : STATUSES[found.status];
@@ -52,6 +54,7 @@ export function ItemRow({ itemRef, item, colour, hidden = false, onPick, classNa
       data-hidden={hidden}
       disabled={found === null || onPick === undefined}
       onClick={onPick}
+      tabIndex={tabIndex}
       // The title is cut with an ellipsis in a narrow pane, so the whole of it is a hover away, as in the area pane.
       // Anywhere on the row: the status icon had a hover of its own, so the title showed only past it (Alden,
       // 2026-12-21, "not consistently"). The status is still named to a screen reader, and only a ring in the

@@ -53,6 +53,7 @@ import { PanFromEdges } from "./PanFromEdges";
 import { picturesOf, sizeOf } from "./picture";
 import { Board } from "./Board";
 import { NextPane } from "./NextPane";
+import { PlanTree } from "./PlanTree";
 import { nextBoard } from "../scripts/nextBoard";
 import { StatusIcon } from "./StatusIcon";
 import { useNarrow } from "./pageWidth";
@@ -74,8 +75,8 @@ const NO_REFS: string[] = [];
 /** A label in sentence case: buttons say "Expand all", where a value they are built from is lower case. */
 const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-type View = "graph" | "calendar" | "board";
-const VIEWS: View[] = ["graph", "calendar", "board"];
+type View = "graph" | "calendar" | "board" | "plan";
+const VIEWS: View[] = ["graph", "calendar", "board", "plan"];
 
 /** Toolbar icons, drawn inline in `currentColor` so they follow the theme and need no asset or icon library. */
 const icon = (paths: React.ReactNode) => (
@@ -86,7 +87,9 @@ const icon = (paths: React.ReactNode) => (
 const CalendarIcon = () => icon(<><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>);
 // Three columns of cards, the shape of the board.
 const BoardIcon = () => icon(<><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="10" rx="1.5" /><rect x="17" y="4" width="4" height="13" rx="1.5" /></>);
-const VIEW_ICONS: Record<View, () => React.JSX.Element> = { graph: () => <GraphIcon />, calendar: () => <CalendarIcon />, board: () => <BoardIcon /> };
+// A box with two branching off it: a tree.
+const PlanIcon = () => icon(<><rect x="2" y="2" width="10" height="4.5" rx="1.5" /><rect x="12" y="9.75" width="10" height="4.5" rx="1.5" /><rect x="12" y="17.5" width="10" height="4.5" rx="1.5" /><path d="M6 6.5v13.25h6M6 12h6" /></>);
+const VIEW_ICONS: Record<View, () => React.JSX.Element> = { graph: () => <GraphIcon />, calendar: () => <CalendarIcon />, board: () => <BoardIcon />, plan: () => <PlanIcon /> };
 const GraphIcon = () => icon(<><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="8" r="2.5" /><circle cx="9" cy="18" r="2.5" /><path d="M8.3 7.2l7.4 0.6M7 8.4l1.6 7.2" /></>);
 /** No built-in pages, from a host that adds none: one array, so a hook's dependency on it holds still. */
 const NO_PAGES: readonly ViewerPage[] = [];
@@ -420,6 +423,8 @@ export function App({
   // confined to one plan. One project is a click away and remembered.
   const [span, setSpan] = usePreference<"project" | "all">("attraverso.calendar.span", "all", ["project", "all"]);
   const allProjects = span === "all" && plan.projects.length > 1;
+  // The area filters are the open project's, so a view of every project neither offers nor applies them.
+  const acrossProjects = view === "plan" || (view === "calendar" && allProjects);
   const [hoveredId, setHoveredId] = useState<string | null>(null); // a ticket with a dependency path, hovered
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null); // a dependency edge, hovered directly
   // A line clicked, kept lit until the canvas or another line is clicked, so where it goes can be followed without
@@ -1221,8 +1226,8 @@ export function App({
   // Why the view is blank, when the plan is empty or its filters hid everything (VIEW-71). Not across projects: that
   // calendar's filters are per project, and it says its own when nothing has a date.
   const viewNotice = useMemo(
-    () => (project === null || (view === "calendar" && allProjects) ? null : emptyViewNotice(items, hiddenStatuses, hiddenAreas)),
-    [project, view, allProjects, items, hiddenStatuses, hiddenAreas],
+    () => (project === null || acrossProjects ? null : emptyViewNotice(items, hiddenStatuses, hiddenAreas)),
+    [project, acrossProjects, items, hiddenStatuses, hiddenAreas],
   );
 
   // The project switcher on a wide screen (VIEW-73), floating with the other controls at the canvas's top left and in
@@ -1243,8 +1248,8 @@ export function App({
               </div>
               {/* How much the filters below hide, where the sidebar's gear carries no count (VIEW-73). */}
               <div className="settings__note">{hiddenCount > 0 ? `${hiddenCount} hidden by these filters` : "Everything shown"}</div>
-              {!(view === "calendar" && allProjects) && <div className="settings__label">Areas</div>}
-              {!(view === "calendar" && allProjects) && (
+              {!acrossProjects && <div className="settings__label">Areas</div>}
+              {!acrossProjects && (
                 <div className="filters__group">
                   {areas.map((area) =>
                     view === "graph" ? (
@@ -1293,7 +1298,7 @@ export function App({
               )}
               {/* Both, as with expand and collapse: with some hidden, which way one toggle goes is a guess. "Hide all"
                   then one name is the quick way to look at a single area. */}
-              {!(view === "calendar" && allProjects) && (
+              {!acrossProjects && (
                 <div className="settings__row">
                   <button className="chip" disabled={hiddenAreas.size === 0} onClick={() => setHiddenAreas(new Set())}>
                     Show all
@@ -1528,7 +1533,7 @@ export function App({
         <div className="filters">
           {/* Toolbar buttons carry their detail underneath rather than inline (a caption below the icon), which
               is what lets the toolbar fit a phone's width in one row. */}
-          {/* The three views as tabs (VIEW-57), always all there, with the one showing highlighted: a switch that
+          {/* The views as tabs (VIEW-57), always all there, with the one showing highlighted: a switch that
               only offers the others leaves you working out where you are from what is missing. */}
           {/* On a wide screen search leads the sidebar, above the views (VIEW-73). */}
           {!narrow && searchButton}
@@ -1747,6 +1752,19 @@ export function App({
                 setCameFrom(null);
               }}
             />
+          ) : view === "plan" && project !== null ? (
+            <PlanTree
+              corner={projectFab}
+              projects={plan.projects}
+              colours={coloursByProject}
+              progress={progressByRef}
+              hiddenStatuses={hiddenStatuses}
+              selected={selectedId === null ? null : { project: project.key, ref: selectedId }}
+              onPick={(key, ref) => {
+                selectInProject(key, ref);
+                setCameFrom(null);
+              }}
+            />
           ) : view === "calendar" ? (
             <Calendar
               entries={calendarEntries}
@@ -1929,7 +1947,7 @@ export function App({
                   aria-label="Show this item in"
                   aria-haspopup="menu"
                   aria-expanded={itemMenu}
-                  title="Show it in the graph, calendar or board"
+                  title="Show it in the graph, calendar, board or plan"
                   onClick={() => setItemMenu((open) => !open)}
                 >
                   <MoreIcon />
@@ -1976,7 +1994,7 @@ export function App({
                             onClick={() => showIn(selected, target)}
                           >
                             {VIEW_ICONS[target]()}
-                            {target === "graph" ? "Show in the graph" : `Show on the ${target}`}
+                            {`Show ${target === "graph" || target === "plan" ? "in" : "on"} the ${target}`}
                           </button>
                         );
                       })}

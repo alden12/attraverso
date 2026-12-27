@@ -1,0 +1,160 @@
+/**
+ * The Plan tab (`DIST-28.1`): the whole plan as a folding tree (`planOutline.ts` decides its rows). A click on an item
+ * opens it in the pane, as on the other tabs; a click on anything else folds or unfolds it, as does the arrow before
+ * an item.
+ *
+ * One stop for the Tab key, the arrow keys moving within it: a tree of hundreds of rows, each a stop, would be a wall
+ * to anyone getting past it with a keyboard.
+ */
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { z } from "zod/mini";
+import { doneWords, type Progress } from "../scripts/nextBoard";
+import { STATUSES, type Status } from "../scripts/tickets";
+import { StatusSlot } from "./ItemList";
+import { ItemRow } from "./ItemRow";
+import { itemRowId, planRows, rowsAbove, treeKey, type TreeProject, type TreeRow } from "./planOutline";
+import { StatusIcon } from "./StatusIcon";
+import { readStored, writeStoredText } from "./stored";
+
+/** The rows folded or unfolded by hand, kept because opening another project's item remounts the viewer. */
+const TURNED_KEY = "attraverso.plan.turned";
+
+interface Props {
+  projects: readonly TreeProject[];
+  /** Each project's area colours, by its key. */
+  colours: ReadonlyMap<string, Record<string, string>>;
+  /** An item's members' progress, by its ref scoped to its project (`key:REF`). */
+  progress: (ref: string) => Progress | null;
+  hiddenStatuses: ReadonlySet<Status>;
+  selected: { project: string; ref: string } | null;
+  onPick: (project: string, ref: string) => void;
+  /** Shown above the tree: the project switcher. */
+  corner?: ReactNode;
+}
+
+export function PlanTree({ projects, colours, progress, hiddenStatuses, selected, onPick, corner }: Props) {
+  const [turned, setTurned] = useState<ReadonlySet<string>>(() => new Set(readStored(TURNED_KEY, z.array(z.string()), [])));
+  useEffect(() => writeStoredText(TURNED_KEY, JSON.stringify([...turned])), [turned]);
+  const rows = useMemo(
+    () => planRows(projects, { hidden: hiddenStatuses, isOpen: (id, start) => turned.has(id) !== start }),
+    [projects, hiddenStatuses, turned],
+  );
+  const turn = (id: string) =>
+    setTurned((before) => {
+      const after = new Set(before);
+      if (!after.delete(id)) after.add(id);
+      return after;
+    });
+
+  const tree = useRef<HTMLDivElement>(null);
+  const element = (id: string) => tree.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`);
+
+  // An item opened from anywhere (a search hit, Next, a link) is shown where it sits: what holds it unfolds, and once
+  // those rows are drawn it is scrolled to. Only when the selection changes, so a parent can be folded again after.
+  const selectedId = selected === null ? null : itemRowId(selected.project, selected.ref);
+  const [scrollTo, setScrollTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (selectedId === null) return;
+    const drawn = new Map(rows.map((row) => [row.id, row]));
+    const folded = rowsAbove(projects, hiddenStatuses, selectedId).filter((id) => {
+      const row = drawn.get(id);
+      // One not drawn is inside a folded one, and starts folded itself unless it was turned.
+      return row === undefined ? !turned.has(id) : row.open === false;
+    });
+    if (folded.length > 0) setTurned((before) => new Set([...before].filter((id) => !folded.includes(id)).concat(folded.filter((id) => !before.has(id)))));
+    setScrollTo(selectedId);
+  }, [selectedId]);
+  useEffect(() => {
+    if (scrollTo === null) return;
+    element(scrollTo)?.scrollIntoView({ block: "nearest" });
+    setScrollTo(null);
+  }, [scrollTo, rows]);
+
+  const [active, setActive] = useState<string | null>(null);
+  const has = (id: string | null) => rows.some((row) => row.id === id);
+  const tabStop = has(active) ? active : has(selectedId) ? selectedId : rows[0]?.id;
+
+  const activate = (row: TreeRow) => (row.kind === "item" ? onPick(row.project, row.item.id) : row.open !== null && turn(row.id));
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const at = (event.target as HTMLElement).closest<HTMLElement>("[data-row]");
+    const row = rows.find((each) => each.id === at?.dataset.row);
+    if (row === undefined) return;
+    if (event.key === "Enter" || event.key === " ") {
+      // On the row's own button the browser clicks it already.
+      if (event.target !== at) return;
+      event.preventDefault();
+      return activate(row);
+    }
+    const does = treeKey(rows, row.id, event.key);
+    if (does === null) return;
+    event.preventDefault();
+    if ("toggle" in does) return turn(does.toggle);
+    setActive(does.focus);
+    element(does.focus)?.focus();
+  };
+
+  return (
+    <div className="plan-tree">
+      {corner && <div className="plan-tree__corner">{corner}</div>}
+      <div ref={tree} role="tree" aria-label="Plan" onKeyDown={onKeyDown}>
+        {rows.map((row) => (
+          <div
+            key={row.id}
+            data-row={row.id}
+            className="plan-tree__row"
+            role="treeitem"
+            aria-level={row.depth + 1}
+            aria-expanded={row.open ?? undefined}
+            aria-selected={row.id === selectedId}
+            tabIndex={row.id === tabStop ? 0 : -1}
+            onFocus={() => setActive(row.id)}
+            style={{ paddingLeft: 6 + row.depth * 14 }}
+            onClick={row.kind === "item" ? undefined : () => activate(row)}
+          >
+            {/* Not a button of its own to a screen reader: the row says whether it is unfolded, and the arrow keys do it. */}
+            <span className="item-list__fold plan-tree__fold" aria-hidden="true" onClick={row.kind === "item" && row.open !== null ? () => turn(row.id) : undefined}>
+              {row.open === null ? "" : row.open ? "▾" : "▸"}
+            </span>
+            <RowBody row={row} colours={colours} progress={progress} onPick={onPick} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function RowBody({ row, colours, progress, onPick }: { row: TreeRow } & Pick<Props, "colours" | "progress" | "onPick">) {
+  switch (row.kind) {
+    case "project":
+      return <span className="plan-tree__name plan-tree__name--project">{row.name}</span>;
+    case "area":
+      return (
+        <>
+          <span className="plan-tree__area" style={{ borderColor: colours.get(row.project)?.[row.area] }} />
+          <span className="plan-tree__name">{row.name}</span>
+          <span className="plan-tree__note">{row.openItems} open</span>
+        </>
+      );
+    case "done":
+      return (
+        <span className="plan-tree__note">
+          <span style={{ color: STATUSES.done.colour }}>
+            <StatusIcon status="done" />
+          </span>{" "}
+          {doneWords(row.count)}
+        </span>
+      );
+    case "item":
+      return (
+        <ItemRow
+          itemRef={row.item.id}
+          item={row.item}
+          colour={colours.get(row.project)?.[row.item.area]}
+          icon={<StatusSlot status={row.item.status} progress={progress(`${row.project}:${row.item.id}`)} />}
+          onPick={() => onPick(row.project, row.item.id)}
+          tabIndex={-1}
+        />
+      );
+  }
+}

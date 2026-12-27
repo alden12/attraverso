@@ -2525,7 +2525,74 @@ button.item-list__fold:hover {
 :where(:root[data-upto-640]) .board__lane-name {
   font-size: 12px;
 }
-/* The view tabs (VIEW-57): the three view buttons joined into one group, the showing one lit. */
+/* The Plan tab (PlanTree): the whole plan as a folding tree, its item rows the ones every list uses (ItemRow). */
+.plan-tree {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 8px 6px 24px;
+}
+.plan-tree__corner {
+  display: flex;
+  padding: 0 4px 8px;
+}
+.plan-tree__row {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.plan-tree__row:hover,
+.plan-tree__row[aria-selected="true"] {
+  background: var(--row-hover);
+}
+.plan-tree__row:focus-visible {
+  outline: 2px solid var(--accent, #4f9dff);
+  outline-offset: -2px;
+}
+.plan-tree__row .item-row {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 10px 4px 2px;
+}
+.plan-tree__row .item-row:hover:not(:disabled) {
+  background: none; /* the whole row is lit already */
+}
+.plan-tree__fold.item-list__fold {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.plan-tree__area {
+  flex: none;
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  margin: 0 7px 0 2px;
+  border: 2px solid var(--muted);
+  border-radius: 3px;
+}
+.plan-tree__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-tree__name--project {
+  font-weight: 600;
+}
+.plan-tree__note {
+  flex: none;
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.plan-tree__fold + .plan-tree__note {
+  margin-left: 2px;
+}
+/* The view tabs (VIEW-57): the view buttons joined into one group, the showing one lit. */
 .view-tabs {
   display: inline-flex;
 }
