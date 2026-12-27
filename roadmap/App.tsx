@@ -1144,7 +1144,7 @@ export function App({
     }
     setView(target);
     if (target === "graph") setPanTo(item.id);
-    if (target === "board") setReveal({ ref: item.id, nonce: Date.now() });
+    if (target === "board" || target === "plan") setReveal({ ref: item.id, nonce: Date.now() });
     const span = spanBy(item, calendarDates);
     if (target === "calendar" && span !== null) setCalendarFocus({ date: span.start, nonce: Date.now() });
   };
@@ -1155,11 +1155,11 @@ export function App({
     }
     // Found without losing your place: on the graph it is brought to the middle at the zoom you were at, rather than
     // zoomed to, and a page (a review) isn't left for it, since the pane beside the page shows the item. "Show in the
-    // graph" in its menu still zooms to it. The board scrolls its card into view. The calendar stays the calendar
+    // graph" in its menu still zooms to it. The board and the plan scroll to it. The calendar stays the calendar
     // (Alden, #208's review): the pane is what a pick is for, so a dated item's month is shown and an undated one moves
     // nothing; switching views is the item menu's "Show in", a choice of its own.
     if (shownPageKey === null && view === "graph") setCentreOn(item.id);
-    if (shownPageKey === null && view === "board") setReveal({ ref: item.id, nonce: Date.now() });
+    if (shownPageKey === null && (view === "board" || view === "plan")) setReveal({ ref: item.id, nonce: Date.now() });
     const span = spanBy(item, calendarDates);
     if (shownPageKey === null && view === "calendar" && span !== null) setCalendarFocus({ date: span.start, nonce: Date.now() });
     setSelectedId(item.id);
@@ -1213,16 +1213,18 @@ export function App({
   const onEdgeMouseEnter: EdgeMouseHandler = (_event, edge) => setHoveredEdgeId(edge.id);
   const onEdgeMouseLeave: EdgeMouseHandler = () => setHoveredEdgeId(null);
 
+  // What the filters in the settings apply to: every project's items in a view of them all, where only the statuses do.
+  const filterable = useMemo(() => (acrossProjects ? plan.projects.flatMap((p) => p.items) : items), [acrossProjects, plan.projects, items]);
   const counts = useMemo(() => {
     const byArea = new Map<string, number>();
     const byStatus = new Map<Status, number>();
-    for (const item of items) {
+    for (const item of filterable) {
       byArea.set(item.area, (byArea.get(item.area) ?? 0) + 1);
       byStatus.set(item.status, (byStatus.get(item.status) ?? 0) + 1);
     }
     return { byArea, byStatus };
-  }, [items]);
-  const hiddenCount = items.length - visibleItems.length;
+  }, [filterable]);
+  const hiddenCount = acrossProjects ? filterable.filter((item) => hiddenStatuses.has(item.status)).length : items.length - visibleItems.length;
   // Why the view is blank, when the plan is empty or its filters hid everything (VIEW-71). Not across projects: that
   // calendar's filters are per project, and it says its own when nothing has a date.
   const viewNotice = useMemo(
@@ -1760,6 +1762,8 @@ export function App({
               progress={progressByRef}
               hiddenStatuses={hiddenStatuses}
               selected={selectedId === null ? null : { project: project.key, ref: selectedId }}
+              reveal={reveal}
+              onRevealed={() => setReveal(null)}
               onPick={(key, ref) => {
                 selectInProject(key, ref);
                 setCameFrom(null);

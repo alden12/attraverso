@@ -15,7 +15,7 @@ const PLANS = {
         areas: [{ key: "MCP", name: "Server" }],
         items: [item("MCP-1"), item("MCP-1.1"), item("MCP-1.2", "done"), item("MCP-2", "done"), ...Array.from({ length: 60 }, (_, at) => item(`VIEW-${at + 1}`))],
       },
-      { key: "sub", name: "The sub plan", items: [item("SUB-1")] },
+      { key: "sub", name: "The sub plan", items: [item("SUB-1"), item("SUB-2", "done")] },
     ],
   },
 };
@@ -72,16 +72,47 @@ test("shows an item opened from search where it sits, however deep or far down",
   await expect(row(page, /VIEW-55/)).toBeInViewport();
 });
 
+test("unfolds to an item's link on a fresh load, with nothing unfolded before", async ({ page }) => {
+  await page.goto("about:blank"); // or only the hash changes, on the page already there
+  await page.goto("/#apm/MCP-1.1");
+  await expect(row(page, /MCP-1\.1/)).toBeInViewport();
+});
+
+test("shows the open item again when asked, its area folded or its status hidden since", async ({ page }) => {
+  await page.goto("/#apm/MCP-1.2");
+  await row(page, /Server/).click();
+  await expect(row(page, /MCP-1\.2/)).toHaveCount(0);
+  const showInPlan = async () => {
+    await page.getByRole("button", { name: "Show this item in" }).click();
+    await page.getByRole("menuitem", { name: "Show in the plan" }).click();
+    await expect(row(page, /MCP-1\.2/)).toBeInViewport();
+  };
+  await showInPlan();
+  await row(page, /Server/).click(); // folds again after, rather than being held open
+  await expect(row(page, /MCP-1\.2/)).toHaveCount(0);
+  await page.locator('.toolbtn[aria-label="Settings"]').click();
+  await page.locator(".settings .chip", { hasText: "Done" }).first().click();
+  await page.goto("/#apm/MCP-1");
+  await page.goto("/#apm/MCP-1.2");
+  await showInPlan();
+});
+
 test("follows the status filters, and offers no area filters, which are one project's", async ({ page }) => {
   await row(page, /Server/).click();
   await page.locator('.toolbtn[aria-label="Settings"]').click();
   await expect(page.locator(".settings__label", { hasText: "Areas" })).toHaveCount(0);
   await page.locator(".settings .chip", { hasText: "Done" }).first().click();
   await expect(row(page, /\+1 item done/)).toHaveCount(0);
+  await expect(page.locator(".settings__note")).toHaveText("3 hidden by these filters"); // both plans' finished items
 });
 
 test("fits a phone, and is a tab in its bottom bar", async ({ page }) => {
+  await page.getByRole("tab", { name: "graph" }).click();
   await page.setViewportSize({ width: 320, height: 700 });
+  const tab = page.getByRole("tab", { name: "plan" });
+  await expect(tab).toBeInViewport({ ratio: 1 });
+  expect((await tab.boundingBox())!.y).toBeGreaterThan(600);
+  await tab.click();
   await row(page, /Server/).click();
   await expect(row(page, /MCP-1 /)).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);

@@ -2564,7 +2564,10 @@ button.item-list__fold:hover {
   align-self: stretch;
   display: grid;
   place-items: center;
+  font-size: 14px;
+  line-height: 1; /* so the arrow never makes its row taller */
   cursor: pointer;
+  user-select: none;
 }
 .plan-tree__area {
   flex: none;

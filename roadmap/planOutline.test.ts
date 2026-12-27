@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RoadmapItem, Status } from "../scripts/tickets";
 import { parentRef } from "../scripts/tickets";
-import { planRows, rowsAbove, treeKey, type TreeProject, type TreeRow } from "./planOutline";
+import { planRows, treeKey, unfoldedTo, type TreeProject, type TreeRow } from "./planOutline";
 
 const item = (id: string, status: Status = "to-do"): RoadmapItem => ({ id, area: id.split("-")[0]!, status, title: `title of ${id}`, deps: [], parent: parentRef(id) });
 const project = (key: string, items: RoadmapItem[], nestedIn: string | null = null): TreeProject => ({ key, name: `${key} plan`, items, areaInfo: { DIST: { name: "Distribution" } }, nestedIn });
@@ -54,10 +54,20 @@ describe("planRows", () => {
   });
 });
 
-describe("rowsAbove", () => {
-  it("names all that must unfold for an item to show, the done line included", () => {
-    expect(rowsAbove(PLANS, NONE, "item:root/DIST-1.2")).toEqual(["done:item:root/DIST-1", "item:root/DIST-1", "area:root/DIST", "project:root"]);
-    expect(rowsAbove(PLANS, NONE, "item:root/GONE-1")).toEqual([]);
+describe("unfoldedTo", () => {
+  const to = (id: string, turned: string[]) => [...unfoldedTo(id, new Set(turned), PLANS, NONE)];
+  const above = ["done:item:root/DIST-1", "item:root/DIST-1", "area:root/DIST"];
+
+  it("unfolds all an item sits in, the done line and a project folded by hand included", () => {
+    expect(to("item:root/DIST-1.2", [])).toEqual(above);
+    expect(to("item:root/DIST-1.2", ["project:root"])).toEqual(above);
+    expect(to("item:web/OPS-1", [])).toEqual(["area:web/OPS", "project:web"]);
+  });
+
+  it("changes nothing the second time, or for a row the tree doesn't have, and leaves other rows alone", () => {
+    expect(to("item:root/DIST-1.2", above)).toEqual(above);
+    expect(to("item:root/GONE-1", ["project:root"])).toEqual(["project:root"]);
+    expect(to("item:web/OPS-1", ["area:root/VIEW"])).toContain("area:root/VIEW");
   });
 });
 

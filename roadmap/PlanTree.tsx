@@ -12,12 +12,16 @@ import { doneWords, type Progress } from "../scripts/nextBoard";
 import { STATUSES, type Status } from "../scripts/tickets";
 import { StatusSlot } from "./ItemList";
 import { ItemRow } from "./ItemRow";
-import { itemRowId, planRows, rowsAbove, treeKey, type TreeProject, type TreeRow } from "./planOutline";
+import { itemRowId, planRows, treeKey, unfoldedTo, type TreeProject, type TreeRow } from "./planOutline";
 import { StatusIcon } from "./StatusIcon";
 import { readStored, writeStoredText } from "./stored";
 
 /** The rows folded or unfolded by hand, kept because opening another project's item remounts the viewer. */
 const TURNED_KEY = "attraverso.plan.turned";
+
+/** A row's space before its fold arrow at the top level, and what each level under it adds, in pixels. */
+const ROW_INSET = 6;
+const INDENT = 14;
 
 interface Props {
   projects: readonly TreeProject[];
@@ -27,12 +31,15 @@ interface Props {
   progress: (ref: string) => Progress | null;
   hiddenStatuses: ReadonlySet<Status>;
   selected: { project: string; ref: string } | null;
+  /** Set to show the selected item again though the selection hasn't changed, as `Board` takes it; cleared once taken. */
+  reveal: { ref: string; nonce: number } | null;
+  onRevealed: () => void;
   onPick: (project: string, ref: string) => void;
   /** Shown above the tree: the project switcher. */
   corner?: ReactNode;
 }
 
-export function PlanTree({ projects, colours, progress, hiddenStatuses, selected, onPick, corner }: Props) {
+export function PlanTree({ projects, colours, progress, hiddenStatuses, selected, reveal, onRevealed, onPick, corner }: Props) {
   const [turned, setTurned] = useState<ReadonlySet<string>>(() => new Set(readStored(TURNED_KEY, z.array(z.string()), [])));
   useEffect(() => writeStoredText(TURNED_KEY, JSON.stringify([...turned])), [turned]);
   const rows = useMemo(
@@ -50,20 +57,16 @@ export function PlanTree({ projects, colours, progress, hiddenStatuses, selected
   const element = (id: string) => tree.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`);
 
   // An item opened from anywhere (a search hit, Next, a link) is shown where it sits: what holds it unfolds, and once
-  // those rows are drawn it is scrolled to. Only when the selection changes, so a parent can be folded again after.
+  // those rows are drawn it is scrolled to. Only when the selection changes or a reveal asks again for the item already
+  // open, so a parent can be folded again after.
   const selectedId = selected === null ? null : itemRowId(selected.project, selected.ref);
   const [scrollTo, setScrollTo] = useState<string | null>(null);
   useEffect(() => {
+    if (reveal !== null) onRevealed();
     if (selectedId === null) return;
-    const drawn = new Map(rows.map((row) => [row.id, row]));
-    const folded = rowsAbove(projects, hiddenStatuses, selectedId).filter((id) => {
-      const row = drawn.get(id);
-      // One not drawn is inside a folded one, and starts folded itself unless it was turned.
-      return row === undefined ? !turned.has(id) : row.open === false;
-    });
-    if (folded.length > 0) setTurned((before) => new Set([...before].filter((id) => !folded.includes(id)).concat(folded.filter((id) => !before.has(id)))));
+    setTurned((before) => unfoldedTo(selectedId, before, projects, hiddenStatuses));
     setScrollTo(selectedId);
-  }, [selectedId]);
+  }, [selectedId, reveal]);
   useEffect(() => {
     if (scrollTo === null) return;
     element(scrollTo)?.scrollIntoView({ block: "nearest" });
@@ -109,7 +112,7 @@ export function PlanTree({ projects, colours, progress, hiddenStatuses, selected
             aria-selected={row.id === selectedId}
             tabIndex={row.id === tabStop ? 0 : -1}
             onFocus={() => setActive(row.id)}
-            style={{ paddingLeft: 6 + row.depth * 14 }}
+            style={{ paddingLeft: ROW_INSET + row.depth * INDENT }}
             onClick={row.kind === "item" ? undefined : () => activate(row)}
           >
             {/* Not a button of its own to a screen reader: the row says whether it is unfolded, and the arrow keys do it. */}

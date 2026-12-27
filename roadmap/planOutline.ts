@@ -6,7 +6,7 @@
  * A flat list of the rows on screen, each with its depth, rather than nested nodes: the arrow keys move by what is
  * drawn next, whatever it sits under, and a folded row's insides are simply not in it.
  */
-import { parentRef, STATUSES, type RoadmapItem, type Status } from "../scripts/tickets";
+import { areasOf, parentRef, STATUSES, type RoadmapItem, type Status } from "../scripts/tickets";
 import type { ProjectPlan } from "./store";
 
 export type TreeProject = Pick<ProjectPlan, "key" | "name" | "items" | "areaInfo" | "nestedIn">;
@@ -27,6 +27,7 @@ export type TreeRow = {
 );
 
 export const itemRowId = (project: string, ref: string) => `item:${project}/${ref}`;
+const areaRowId = (project: string, area: string) => `area:${project}/${area}`;
 
 interface Options {
   /** Statuses the settings hide. A hidden item's shown sub-items move up to its nearest shown parent, or its area. */
@@ -50,23 +51,24 @@ export function planRows(projects: readonly TreeProject[], { hidden, isOpen }: O
     for (const each of nested) addProject(each, depth + 1, id);
 
     const shownRefs = new Set(shown.map((item) => item.id));
+    /** The items directly in an area or an item, by its row's id. */
     const under = new Map<string, RoadmapItem[]>();
     for (const item of shown) {
       let holder = item.parent;
       while (holder !== null && !shownRefs.has(holder)) holder = parentRef(holder);
-      const key = holder ?? `area:${item.area}`;
+      const key = holder === null ? areaRowId(project.key, item.area) : itemRowId(project.key, holder);
       const siblings = under.get(key);
       if (siblings === undefined) under.set(key, [item]);
       else siblings.push(item);
     }
     // Done with nothing left under it. A done item with open sub-items stays among the open ones, or they would be
     // out of sight behind "+N items done".
-    const finished = (item: RoadmapItem): boolean => item.status === "done" && (under.get(item.id) ?? []).every(finished);
+    const finished = (item: RoadmapItem): boolean => item.status === "done" && (under.get(itemRowId(project.key, item.id)) ?? []).every(finished);
 
     const addItems = (items: readonly RoadmapItem[], at: number, holder: string) => {
       const addItem = (item: RoadmapItem, level: number, above: string) => {
         const rowId = itemRowId(project.key, item.id);
-        const members = under.get(item.id) ?? [];
+        const members = under.get(rowId) ?? [];
         const unfolded = members.length === 0 ? null : isOpen(rowId, false);
         rows.push({ id: rowId, depth: level, parent: above, open: unfolded, kind: "item", project: project.key, item });
         if (unfolded === true) addItems(members, level + 1, rowId);
@@ -80,8 +82,8 @@ export function planRows(projects: readonly TreeProject[], { hidden, isOpen }: O
       if (unfolded) for (const item of done) addItem(item, at + 1, doneId);
     };
 
-    for (const area of new Set(shown.map((item) => item.area))) {
-      const areaId = `area:${project.key}/${area}`;
+    for (const area of areasOf(shown)) {
+      const areaId = areaRowId(project.key, area);
       const unfolded = isOpen(areaId, false);
       rows.push({
         id: areaId,
@@ -94,7 +96,7 @@ export function planRows(projects: readonly TreeProject[], { hidden, isOpen }: O
         name: project.areaInfo[area]?.name ?? area,
         openItems: shown.filter((item) => item.area === area && STATUSES[item.status].open).length,
       });
-      if (unfolded) addItems(under.get(`area:${area}`) ?? [], depth + 2, areaId);
+      if (unfolded) addItems(under.get(areaId) ?? [], depth + 2, areaId);
     }
   };
 
@@ -103,12 +105,18 @@ export function planRows(projects: readonly TreeProject[], { hidden, isOpen }: O
   return rows;
 }
 
-/** The rows a row sits inside, which must be unfolded for it to show; none when the tree does not have it. */
-export function rowsAbove(projects: readonly TreeProject[], hidden: ReadonlySet<Status>, id: string): string[] {
-  const all = new Map(planRows(projects, { hidden, isOpen: () => true }).map((row) => [row.id, row]));
-  const above: string[] = [];
-  for (let at = all.get(id)?.parent ?? null; at !== null; at = all.get(at)?.parent ?? null) above.push(at);
-  return above;
+/** `turned` (the rows that are not as they start) with everything a row sits inside unfolded, so that it shows. The same
+ *  again when they already are, so doing it twice is harmless; unchanged when the tree does not have the row. */
+export function unfoldedTo(id: string, turned: ReadonlySet<string>, projects: readonly TreeProject[], hidden: ReadonlySet<Status>): Set<string> {
+  const starts = new Map<string, boolean>();
+  const all = planRows(projects, { hidden, isOpen: (row, start) => (starts.set(row, start), true) });
+  const parents = new Map(all.map((row) => [row.id, row.parent]));
+  const after = new Set(turned);
+  for (let at = parents.get(id) ?? null; at !== null; at = parents.get(at) ?? null) {
+    if (starts.get(at)) after.delete(at);
+    else after.add(at);
+  }
+  return after;
 }
 
 /** What a key does on a row, as in any tree (the ARIA tree pattern): moves to another, or folds or unfolds this one.
