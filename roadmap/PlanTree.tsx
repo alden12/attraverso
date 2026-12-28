@@ -16,6 +16,14 @@ import { itemRowId, planRows, treeKey, unfoldedTo, type TreeProject, type TreeRo
 import { StatusIcon } from "./StatusIcon";
 import { readStored, writeStoredText } from "./stored";
 
+/** An "i" in a circle, on an area's button: about this area. */
+const InfoIcon = () => (
+  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+    <circle cx="8" cy="8" r="6.25" />
+    <path d="M8 7.5v3.5M8 5v.01" />
+  </svg>
+);
+
 /** The rows folded or unfolded by hand, kept because opening another project's item remounts the viewer. */
 const TURNED_KEY = "attraverso.plan.turned";
 
@@ -132,10 +140,7 @@ export function PlanTree({ projects, colours, progress, hiddenStatuses, selected
                   onOpenArea(row.project, row.area);
                 }}
               >
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-                  <circle cx="8" cy="8" r="6.25" />
-                  <path d="M8 7.5v3.5M8 5v.01" />
-                </svg>
+                <InfoIcon />
               </button>
             )}
           </div>
