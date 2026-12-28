@@ -122,12 +122,21 @@ export function App({
 
   // After a reveal has opened what hid its target, bring the target into view and flash it. Each
   // reveal makes a new scrollTo object, so this runs once per reveal, even to the same target.
+  //
+  // Instant, a frame after the reveal, rather than the smooth scroll the stylesheet gives every jump: in the reviewer as
+  // a claude.ai artifact on a phone, a jump from the file tree only sometimes arrived (Alden, 2026-12-05). Mobile WebKit
+  // in a frame cuts a long smooth scroll short while the tap that started it settles, and the frame's wait lets the tap
+  // and the tree closing over the page finish first. The flash says where it landed, as the reload's jump already does.
   useEffect(() => {
     if (!state.scrollTo) return;
-    const element = document.getElementById(state.scrollTo.id);
-    element?.scrollIntoView({ block: state.scrollTo.centre ? "center" : "start" });
-    element?.classList.add("flash");
-    setTimeout(() => element?.classList.remove("flash"), 1400);
+    const { id, centre } = state.scrollTo;
+    const frame = requestAnimationFrame(() => {
+      const element = document.getElementById(id);
+      element?.scrollIntoView({ block: centre ? "center" : "start", behavior: "instant" });
+      element?.classList.add("flash");
+      setTimeout(() => element?.classList.remove("flash"), 1400);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [state.scrollTo]);
 
   useEffect(() => {
