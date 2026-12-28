@@ -37,13 +37,15 @@ interface Props {
    *  progress where it stands in for the icon (`ringStandsIn`). The slot keeps its width either way, so refs line
    *  up. */
   icon?: ReactNode;
+  /** What a ring in `icon` says, for a screen reader, which reads the slot's label and never the ring's own hover. */
+  progress?: string;
   /** -1 where the listing moves between its rows with the arrow keys, so Tab does not stop at each (`PlanTree`). */
   tabIndex?: number;
   /** Shown at the end of the row, right-aligned. */
   children?: ReactNode;
 }
 
-export function ItemRow({ itemRef, item, colour, hidden = false, onPick, className, lead, icon, tabIndex, children }: Props) {
+export function ItemRow({ itemRef, item, colour, hidden = false, onPick, className, lead, icon, progress, tabIndex, children }: Props) {
   const scope = splitScope(itemRef);
   const found = typeof item === "string" ? null : item;
   const status = found === null ? null : STATUSES[found.status];
@@ -62,7 +64,7 @@ export function ItemRow({ itemRef, item, colour, hidden = false, onPick, classNa
       title={text}
     >
       {lead !== undefined && <span className="item-row__lead">{lead}</span>}
-      <span className="item-row__status" style={{ color: status?.colour }} aria-label={status?.label ?? text}>
+      <span className="item-row__status" style={{ color: status?.colour }} aria-label={[status?.label ?? text, progress].filter(Boolean).join(", ")}>
         {found === null ? "?" : (icon ?? <StatusIcon status={found.status} />)}
       </span>
       {/* Struck through when done, as on the cards, so a finished dependency reads as finished at a glance. */}

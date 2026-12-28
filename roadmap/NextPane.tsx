@@ -14,7 +14,7 @@
  *   reachable only through that item's links. Not kept: a long lane read once is not a setting.
  * - **Filtered out of the graph is dimmed, never dropped**, as before: the agreed order is the agreed order.
  * - **A member opens its sub-items in place**, as a row in the item pane does (`ExpandableRow`, VIEW-85), and draws
- *   its members' progress ring in place of its icon while some are done and some left (`ringStandsIn`); the tile's bar
+ *   its members' progress ring in place of its icon once some are done or in review (`ringStandsIn`); the tile's bar
  *   counts done and in review in the same two colours, so the two read alike.
  */
 import { useLayoutEffect, useRef, useState } from "react";

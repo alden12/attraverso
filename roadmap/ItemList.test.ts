@@ -104,9 +104,8 @@ describe("ringStandsIn", () => {
     expect(ringStandsIn("to-do", null)).toBe(false);
   });
 
-  it("leaves the icon when every member is done, with nothing left in progress to show", () => {
-    expect(ringStandsIn("to-do", { done: 2, review: 0, total: 2 })).toBe(false);
-    expect(ringStandsIn("to-do", { done: 1, review: 1, total: 2 })).toBe(true);
+  it("stays once every member is done", () => {
+    expect(ringStandsIn("to-do", { done: 2, review: 0, total: 2 })).toBe(true);
   });
 
   it("stands in for every status's icon but context's, done with members open included", () => {

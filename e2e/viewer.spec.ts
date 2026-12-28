@@ -293,10 +293,10 @@ test.describe("the served store", () => {
     const fold = mcp2.getByRole("button", { name: "Unfold MCP-2's sub-items" });
     await expect(fold).toHaveText("▸");
     await expect(mcp2.locator(".item-row__status .progress-ring")).toHaveAttribute("title", "1 of 2 done, 1 of 2 in review");
-    await expect(mcp2.locator(".item-row__status .progress-ring path")).toHaveCount(1);
-    // What it holds that is done is counted after its title, and listed only when asked for.
-    await expect(mcp2.locator(".item-row__done")).toHaveText("(1/2)");
-    await expect(mcp2.locator(".item-row__done")).toHaveAttribute("title", "1 of 2 done, 1 of 2 in review");
+    await expect(mcp2.locator(".progress-ring path:not(.progress-ring__piece)")).toHaveCount(1);
+    // A piece for each of the two, and the count in the slot's label.
+    await expect(mcp2.locator(".progress-ring__piece")).toHaveCount(2);
+    await expect(mcp2.locator(".item-row__status")).toHaveAttribute("aria-label", /, 1 of 2 done, 1 of 2 in review$/);
     // The whole row's hover is the item's full title, its status icon included.
     await expect(mcp2.locator(".item-row")).toHaveAttribute("title", "title of MCP-2");
     await expect(mcp2.locator(".item-row__status")).not.toHaveAttribute("title");
@@ -318,7 +318,6 @@ test.describe("the served store", () => {
     // stands in its status icon's slot (VIEW-86).
     const oth1 = deps.locator(".item-list__head", { has: page.locator(".next__id", { hasText: /^other:OTH-1$/ }) });
     await expect(oth1.locator(".item-row__status .progress-ring")).toHaveAttribute("title", "1 of 3 done, 1 of 3 in review");
-    await expect(oth1.locator(".item-row__done")).toHaveText("(1/3)");
     await deps.getByRole("button", { name: "Unfold other:OTH-1's sub-items and dependencies" }).click();
     await expect(deps.locator(".item-list__subhead")).toHaveText(["Sub-items", "Depends on"]);
     await expect(page.getByRole("list", { name: "other:OTH-1's sub-items" }).locator(".item-row")).toContainText("other:OTH-1.1");
@@ -400,7 +399,7 @@ test.describe("the served store", () => {
     // Anchored: a ref is a prefix of its siblings' (DATA-1 of DATA-14), so a substring match is a trap here.
     const row = page.getByRole("list", { name: "Depends on" }).locator(".item-row").filter({ has: page.locator(".next__id", { hasText: /^DATA-1$/ }) });
     await expect(row.locator(".next__title")).toHaveText(dependency.title);
-    await expect(row.locator(".item-row__status")).toHaveAttribute("aria-label", dependency.status);
+    await expect(row.locator(".item-row__status")).toHaveAttribute("aria-label", new RegExp(`^${dependency.status}(,|$)`)); // its ring's count may follow
     // A done one's ref is struck through, as on its card.
     await expect(row.locator(".next__id")).toHaveAttribute("data-strike", String(dependency.status === "done"));
 
@@ -1247,13 +1246,12 @@ test.describe("a nested plan on its parent's graph", () => {
     await expect(node("PAR-1").locator(".ticket-box__status .progress-ring")).toHaveAttribute("title", "1 of 2 done");
     await expect(node("OPS-1").locator(".ticket-box__status .progress-ring")).toHaveCount(0);
     await expect(node("OPS-1").locator(".ticket-box__status .status-icon")).toBeVisible();
-    // Every member done: nothing left to show progress on, so the plain to-do icon, on a card.
-    await expect(node("ALL-1").locator(".item-node__status .progress-ring")).toHaveCount(0);
-    await expect(node("ALL-1").locator(".item-node__status .status-icon")).toBeVisible();
+    // Every member done: a full ring, on a card.
+    await expect(node("ALL-1").locator(".item-node__status .progress-ring")).toHaveAttribute("title", /^(\d+) of \1 done$/);
 
     // The nested plan's cards count their own plan's members, whether or not the root has an item of that ref.
     await expect(node("elsewhere:sub:OPS-1").locator(".ticket-box__status .progress-ring")).toHaveAttribute("title", "1 of 2 done");
-    await expect(node("elsewhere:sub:SUB-1").locator(".item-node__status .status-icon")).toBeVisible();
+    await expect(node("elsewhere:sub:SUB-1").locator(".item-node__status .progress-ring")).toHaveAttribute("title", "1 of 1 done");
 
     // A Next tile keeps its own icon always, its bar saying the progress a row's ring would.
     await page.locator(".topbar .toolbtn", { hasText: "next" }).click();

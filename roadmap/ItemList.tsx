@@ -20,8 +20,7 @@
  * 2026-12-21). A push is an item whose deps are its work, so a row of children alone opened nothing on one, and its
  * ring disagreed with the bar on its Next tile. Open ones first, as a lane lists them, then "+N items done", which
  * lists the done ones in place when clicked, so a finished sub-item is a click away without a row each until asked
- * for; a row whose members are all done lists them straight away, and draws its plain icon (Alden, 2026-12-23: a full
- * green ring read as a puzzle, where a plain to-do says "do this"). Each fold is one level and one click, and the deps
+ * for; a row whose members are all done lists them straight away. Each fold is one level and one click, and the deps
  * graph has no cycles, so it cannot run away. Each kind gets a small heading, even alone, as "part of" and "needed by"
  * read differently and a list without one leaves which it is to guess (Alden, 2026-12-22).
  */
@@ -119,15 +118,15 @@ export const progressTitle = ({ done, review, total }: Progress): string =>
  * Whether an item's progress is drawn in place of its status icon (VIEW-86): any status but context, its own mark
  * small inside the ring (`InnerMark`, Alden, 2026-12-23), so progress shows at a glance whatever the status, and a
  * done item with members still open stands out. Only when something among its members is done or in review, so at
- * 0 of N the icon stays rather than an empty ring (Alden, 2026-12-22), and only while one is still left: with every
- * member done there is nothing in progress to show, and the plain icon says what it is (a full ring read as a puzzle,
- * Alden, 2026-12-23). A Next tile keeps its icon always, its bar saying the progress.
+ * 0 of N the icon stays rather than an empty ring (Alden, 2026-12-22). With every member done the ring stays, a full
+ * one: it was the plain icon while a full ring was one closed circle, which read as a puzzle, and split into its
+ * members it says what it is (VIEW-91, Alden, 2026-12-28). A Next tile keeps its icon always, its bar saying the
+ * progress.
  */
 export const ringStandsIn = (status: Status, progress: Progress | null): progress is Progress =>
   status !== "context" &&
   progress !== null &&
-  progress.done + progress.review > 0 &&
-  progress.done < progress.total;
+  progress.done + progress.review > 0;
 
 /** An item's progress by its ref, for the graph's nodes, which are drawn by React Flow from data built without the
  *  plan's lookups: the viewer provides it around the graph, and a node outside one draws its icon. */
@@ -137,15 +136,21 @@ export const ProgressByRef = createContext<(ref: string) => Progress | null>(() 
  *  the icon's slot). */
 const SIZE = ICON_BOX;
 const CENTRE = ICON_CENTRE;
-/** The stroke's width, which `.progress-ring circle` in the stylesheet sets and must match: the radius leaves a stroke's
+/** The stroke's width, which `.progress-ring__piece` in the stylesheet sets and must match: the radius leaves a stroke's
  *  width inside the box on every side (half for the stroke's outer half, half a margin), so a wider stroke set there
  *  alone would be clipped. */
 const STROKE = 2;
 const RADIUS = CENTRE - STROKE;
-const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
-/** How much of the circle a full ring fills: all but a pixel, left just before the top, or one with every member in
- *  review reads as a large review icon (Alden, 2026-12-28). Every ring is measured on it, so none needs a case. */
-const FULL = CIRCUMFERENCE - 1;
+/** The gap between a ring's pieces, as a share of the circle: a pixel where the ring is drawn at the box's size, as on a
+ *  row. */
+const GAP = 1 / (2 * Math.PI * RADIUS);
+/** The point a share of the way round the ring, clockwise from the top. */
+const onRing = (share: number) => {
+  const angle = 2 * Math.PI * share;
+  return `${CENTRE + RADIUS * Math.sin(angle)} ${CENTRE - RADIUS * Math.cos(angle)}`;
+};
+/** The most members a ring is split into. Past it the pieces are too small to count (Alden, 2026-12-28). */
+const MAX_PIECES = 8;
 
 /** The icon's own stroked shapes scaled down about the centre, for the inner mark; the stroke is wider than the icon's,
  *  as it is scaled down with the shape. */
@@ -176,31 +181,39 @@ function InnerMark({ status }: { status: Status }) {
   return null;
 }
 
-/** A small ring: done in done's colour from the top, then review in review's, the rest the track, the item's own
- *  status small inside. The colours are read from `STATUSES` rather than copied into the stylesheet, where a change
- *  would miss them. */
+/** A small ring, clockwise from the top: done in done's colour, then review in review's, the rest the track, the item's
+ *  own status small inside. A piece for each member, so it says how many there are; past `MAX_PIECES`, one unbroken arc
+ *  a status. Every gap is centred on its division, so the first points straight up, and even an unbroken ring has that
+ *  one, or a full one in review reads as a large review icon (Alden, 2026-12-28). The colours are read from `STATUSES`
+ *  rather than copied into the stylesheet, where a change would miss them. */
 export function ProgressRing({ progress, status }: { progress: Progress; status: Status }) {
-  const arc = (count: number) => (FULL * count) / progress.total;
-  const segment = (count: number, before: number, colour: string) =>
-    count > 0 && (
-      <circle
-        r={RADIUS}
-        cx={CENTRE}
-        cy={CENTRE}
+  const { done, review, total } = progress;
+  const split = total <= MAX_PIECES;
+  /** `count` members' worth of the ring from the `from`th, as a path: a dashed circle's gaps landed a little off. */
+  const arc = (from: number, count: number, colour: string) => {
+    const share = split ? 1 / total : (1 - GAP) / total;
+    const start = share * from + GAP / 2;
+    const end = start + share * count - (split ? GAP : 0);
+    return (
+      <path
+        key={from}
+        className="progress-ring__piece"
+        d={`M${onRing(start)} A${RADIUS} ${RADIUS} 0 ${end - start > 0.5 ? 1 : 0} 1 ${onRing(end)}`}
         stroke={colour}
-        strokeDasharray={`${arc(count)} ${CIRCUMFERENCE}`}
-        strokeDashoffset={-arc(before)}
       />
     );
+  };
+  const parts = [
+    { from: 0, count: done, colour: STATUSES.done.colour },
+    { from: done, count: review, colour: STATUSES.review.colour },
+    { from: done + review, count: total - done - review, colour: "var(--line)" },
+  ].filter(({ count }) => count > 0);
   return (
     <span className="progress-ring" title={progressTitle(progress)}>
       <svg viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} aria-hidden="true">
-        {/* Turned a quarter, so the segments start at the top. */}
-        <g transform={`rotate(-90 ${CENTRE} ${CENTRE})`}>
-          <circle r={RADIUS} cx={CENTRE} cy={CENTRE} className="progress-ring__track" />
-          {segment(progress.done, 0, STATUSES.done.colour)}
-          {segment(progress.review, progress.done, STATUSES.review.colour)}
-        </g>
+        {parts.flatMap(({ from, count, colour }) =>
+          split ? Array.from({ length: count }, (_, i) => arc(from + i, 1, colour)) : [arc(from, count, colour)],
+        )}
         <InnerMark status={status} />
       </svg>
     </span>
@@ -269,7 +282,7 @@ const NOTHING = { children: [], deps: [], progress: { done: 0, review: 0, total:
 /**
  * One row that opens its members under it (its sub-items and deps, as `membersOf` gives them): the arrow before it (a
  * blank of the same width when it has none, so every row's status lines up), and the row, its ring standing in for its
- * status icon while some members are done and some left (`ringStandsIn`). The caller wraps it in its `<li>`.
+ * status icon once some are done or in review (`ringStandsIn`). The caller wraps it in its `<li>`.
  */
 export function ExpandableRow({
   itemRef,
@@ -317,6 +330,7 @@ export function ExpandableRow({
         )}
         <ItemRow
           icon={typeof item === "string" ? undefined : <StatusSlot status={item.status} progress={progress} />}
+          progress={typeof item !== "string" && ringStandsIn(item.status, progress) ? progressTitle(progress) : undefined}
           className={className}
           itemRef={itemRef}
           item={item}
@@ -324,22 +338,6 @@ export function ExpandableRow({
           hidden={rows.hidden.has(itemRef)}
           onPick={rows.pick(itemRef)}
         >
-          {/* Short, since the title gives way to it: the count and done's tick, its words in the hover. "1/3" while some
-              are open, beside the ring it complements, "+3" once all are done and only the plain icon is left (Alden,
-              2026-12-23). */}
-          {doneCaption !== null && (
-            <span
-              className="item-row__done"
-              title={onlyDone ? doneCaption : progressTitle(progress)}
-              aria-label={onlyDone ? doneCaption : progressTitle(progress)}
-            >
-              ({onlyDone ? `+${done.length}` : `${progress.done}/${progress.total}`}
-              <span className="item-row__done-icon" style={{ color: STATUSES.done.colour }}>
-                <StatusIcon status="done" />
-              </span>
-              )
-            </span>
-          )}
           {extra}
         </ItemRow>
       </div>

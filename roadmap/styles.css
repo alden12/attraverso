@@ -797,25 +797,23 @@ button.item-list__fold:hover {
 /* An item's members' progress (ProgressRing), in its status icon's slot in place of the icon (ringStandsIn): done,
    then in review, over the track. A third bigger than the icon, so it reads apart from one and its segments read at all
    (Alden, 2026-12-22), centred on the icon's 1em by equal negative margins, so the slot keeps its width and refs after
-   it stay lined up. */
+   it stay lined up. The size is a whole, even number of pixels and its place a whole one, so the gaps between its pieces
+   fall on pixels rather than across them, where they looked turned to one side (Alden, 2026-12-28). */
 .progress-ring {
-  --ring: 1.3em;
+  --ring: round(1.3em, 2px);
   display: inline-flex;
   align-self: center;
   margin: 0 calc((1em - var(--ring)) / 2);
-  vertical-align: calc(-0.125em - (var(--ring) - 1em) / 2);
+  vertical-align: round(-0.125em - (var(--ring) - 1em) / 2, 1px);
 }
 .progress-ring svg {
   width: var(--ring);
   height: var(--ring);
 }
-.progress-ring circle {
+.progress-ring__piece {
   fill: none;
   /* STROKE in ItemList.tsx, which sizes the ring's box to leave room for it. */
   stroke-width: 2;
-}
-.progress-ring__track {
-  stroke: var(--line);
 }
 
 /* What a row opens, indented under it with a rule down its left: its sub-items and deps, each under a small heading,
@@ -1230,15 +1228,6 @@ button.item-list__fold:hover {
 .item-row__key {
   color: var(--muted);
   font-weight: 400;
-}
-/* How many of its members are done, after the title: kept whole while the title shortens. */
-.item-row__done {
-  flex: none;
-  color: var(--muted);
-  font-size: 11px;
-}
-.item-row__done-icon {
-  margin-left: 2px;
 }
 /* Indented under its tile's head, past the number column. */
 .next-tile__more {
