@@ -143,6 +143,9 @@ const CENTRE = ICON_CENTRE;
 const STROKE = 2;
 const RADIUS = CENTRE - STROKE;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+/** How much of the circle a full ring fills: all but a pixel, left just before the top, or one with every member in
+ *  review reads as a large review icon (Alden, 2026-12-28). Every ring is measured on it, so none needs a case. */
+const FULL = CIRCUMFERENCE - 1;
 
 /** The icon's own stroked shapes scaled down about the centre, for the inner mark; the stroke is wider than the icon's,
  *  as it is scaled down with the shape. */
@@ -177,7 +180,7 @@ function InnerMark({ status }: { status: Status }) {
  *  status small inside. The colours are read from `STATUSES` rather than copied into the stylesheet, where a change
  *  would miss them. */
 export function ProgressRing({ progress, status }: { progress: Progress; status: Status }) {
-  const arc = (count: number) => (CIRCUMFERENCE * count) / progress.total;
+  const arc = (count: number) => (FULL * count) / progress.total;
   const segment = (count: number, before: number, colour: string) =>
     count > 0 && (
       <circle
