@@ -19,8 +19,6 @@ import {
   type ReactFlowInstance,
 } from "@xyflow/react";
 import { Copyright } from "./Copyright";
-import { Attachments } from "./Attachments";
-import { Metrics } from "./Metrics";
 // The plan is fetched at runtime and handed in by `main.tsx` (VIEW-11), so this component renders whichever
 // store was served to it rather than one baked into the bundle, and whichever project of it the URL asked
 // for (VIEW-4).
@@ -34,19 +32,17 @@ import { TicketGroupNode } from "./TicketGroupNode";
 import { GhostNodeView } from "./GhostNode";
 import { PlanFrameView } from "./PlanFrame";
 import { loadMemory, saveMemory, loadSizes, saveSizes, clearLayout, type BoxSize } from "./positions";
-import { StatusPicker } from "./StatusPicker";
+import { ItemPane, useSections } from "./ItemPane";
 import type { RoadmapItem } from "../scripts/tickets";
 import { Calendar, type CalendarEntry } from "./Calendar";
 import { spanBy, type CalendarDates } from "./calendarDates";
 import type { BoardGroup } from "./Board";
 import { Logo } from "./Logo";
 import { Search } from "./Search";
-import { depsNamedFrom, ItemList, membersOf, ProgressByRef } from "./ItemList";
+import { depsNamedFrom, membersOf, ProgressByRef } from "./ItemList";
 import type { Missing } from "./ItemRow";
 import { ProjectMenu, useShownNested } from "./ProjectMenu";
-import { fetchHostTabs, fetchItem, pageHash, writeToken, type HostTab, type ItemDetail, type PageRoute, type SearchHit } from "./store";
-import { ReferencedBody } from "./References";
-import { Comments } from "./Comments";
+import { fetchHostTabs, pageHash, writeToken, type HostTab, type PageRoute, type SearchHit } from "./store";
 import { AreaPane } from "./AreaPane";
 import { ZoomFade } from "./ZoomFade";
 import { PanFromEdges } from "./PanFromEdges";
@@ -63,10 +59,6 @@ const nodeTypes = { item: ItemNodeView, area: AreaGroupNode, ticket: TicketGroup
 const STATUS_KEYS = Object.keys(STATUSES) as Status[];
 const COLOUR_MODES: ColourMode[] = ["status", "area"];
 const GRID = 20; // drag/resize snap grid, aligned to the background dots
-/** Shared so `Attachments` sees the same reference between renders: a fresh `[]` each time would retrigger
- *  the effect that resets the panel, clearing an upload the instant it succeeded. */
-const EMPTY: never[] = [];
-
 /** With no project selected the toolbar still renders (that is where the switcher lives) over an empty graph.
  *  A module-level constant, so the memos below see a stable reference rather than a new array each render. */
 const NO_ITEMS: RoadmapItem[] = [];
@@ -146,15 +138,6 @@ function usePreference<T extends string>(key: string, fallback: T, allowed: read
   );
   return [value, set];
 }
-
-/** A planned date (`CAL-1`) as a reader says it, "Mon 2 Nov 2026". Formatted in UTC because the date is a day,
- *  not an instant: in local time, midnight UTC is still the previous evening for anyone west of Greenwich. */
-const fmtDay = (day: string): string =>
-  new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-
-/** When something happened, "2 Dec 2026, 14:05", in the reader's own time zone, as it is an instant rather than a day. */
-const fmtInstant = (at: string): string =>
-  new Date(at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** Where an item was opened from, for its pane's back arrow (`cameFrom`). */
 type CameFrom = "next" | "search" | { area: string } | { nextOf: string };
@@ -439,15 +422,8 @@ export function App({
   // Line ids repeat across plans (`A->B`), so a line clicked on one plan would light its namesake on the next.
   useEffect(() => setSelectedEdgeId(null), [project?.key]);
   const [layoutNonce, setLayoutNonce] = useState(0); // bump to force a fresh auto-layout (e.g. after reset)
-  // Which detail-pane sections are collapsed. Held here rather than in each section, so the choice survives
-  // the pane unmounting - which happens on every item click. Images and comments start folded: they sit below
-  // the prose, which is what an item is opened to read, and their counts still show on the closed heading, so a
-  // folded one says whether it holds anything. Metrics stay open, being one line each.
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(["images", "comments"]));
-  const sectionProps = (name: string) => ({
-    open: !collapsed.has(name),
-    onToggle: () => setCollapsed((set) => toggle(set, name)),
-  });
+  // Held here rather than in the pane, which unmounts whenever nothing is selected.
+  const sectionProps = useSections();
 
   /**
    * The agreed order (`PROJ-8`), resolved to items so the panel can show a title and an area colour.
@@ -1121,28 +1097,6 @@ export function App({
       return loadedKeys.has(scope.project) ? () => selectInProject(scope.project, scope.ref) : undefined;
     },
   };
-  /**
-   * The open item's body, comments and images, fetched when the pane opens it (VIEW-29) rather than carried for
-   * every item in the bulk feed. Fetched again whenever the plan reloads (`plan` is a new object then), so an
-   * upload, a status change or an edit made elsewhere shows up in the pane too. A slow answer for the previous
-   * item is aborted rather than allowed to land on the next one.
-   */
-  const [detail, setDetail] = useState<{ ref: string; state: "loading" | "missing" | "failed" } | ItemDetail | null>(null);
-  const selectedRef = selected?.id ?? null;
-  useEffect(() => {
-    if (selectedRef === null || project === null) return setDetail(null);
-    const abort = new AbortController();
-    // Keep showing what is already there for this item while it refreshes, so a reload does not flash "loading".
-    setDetail((current) => (current !== null && current.ref === selectedRef ? current : { ref: selectedRef, state: "loading" }));
-    fetchItem(project.key, selectedRef, abort.signal)
-      .then((found) => setDetail(found ?? { ref: selectedRef, state: "missing" }))
-      .catch((error: unknown) => {
-        if ((error as Error).name !== "AbortError") setDetail({ ref: selectedRef, state: "failed" });
-      });
-    return () => abort.abort();
-  }, [selectedRef, project, plan]);
-  const loaded = detail !== null && "body" in detail && detail.ref === selectedRef ? detail : null;
-
   const toggle = <T,>(set: Set<T>, value: T): Set<T> => {
     const next = new Set(set);
     if (next.has(value)) next.delete(value);
@@ -1953,26 +1907,28 @@ export function App({
         {paneOpen && (
           <div className="pane" ref={paneRef} style={{ width: paneWidth }}>
             <div className="pane__resize" onPointerDown={startResize} title="Drag to resize" aria-hidden="true" />
-        {selected && (
-          <aside className="detail">
-            <div className="detail__head">
-              <div>
-                {cameFrom !== null && (
-                  <button
-                    className="detail__close detail__back"
-                    onClick={() => goBack(cameFrom)}
-                    aria-label={`Back to ${cameFromLabel(cameFrom)}`}
-                    title={`Back to ${cameFromLabel(cameFrom)}`}
-                  >
-                    ‹
-                  </button>
-                )}
-                <span className="detail__id" style={{ color: colours[selected.area] }}>
-                  {selected.id}
-                </span>
-                {project && <StatusPicker projectKey={project.key} ref_={selected.id} status={selected.status} reload={reload} />}
-              </div>
-              <div className="detail__tools">
+        {selected && project !== null && (
+          <ItemPane
+            item={selected}
+            project={project}
+            plan={plan}
+            rows={itemListRows}
+            sectionProps={sectionProps}
+            reload={reload}
+            before={
+              cameFrom !== null && (
+                <button
+                  className="detail__close detail__back"
+                  onClick={() => goBack(cameFrom)}
+                  aria-label={`Back to ${cameFromLabel(cameFrom)}`}
+                  title={`Back to ${cameFromLabel(cameFrom)}`}
+                >
+                  ‹
+                </button>
+              )
+            }
+            tools={
+              <>
                 <button
                   className="detail__icon"
                   aria-label="Show this item in"
@@ -1992,7 +1948,7 @@ export function App({
                     <div className="item-menu" role="menu" aria-label="Show this item in">
                       {/* Into the agreed order or out of it (VIEW-46): only where the page can write, and not for a
                           finished or `context` item (not open work), which the list drops on read anyway. */}
-                      {project !== null && canWrite() && STATUSES[selected.status].open && (
+                      {canWrite() && STATUSES[selected.status].open && (
                         <button
                           role="menuitem"
                           className="item-menu__row"
@@ -2032,80 +1988,9 @@ export function App({
                     </div>
                   </>
                 )}
-              </div>
-            </div>
-            {/* The title in full (VIEW-44): the card on the graph clamps it, and on a narrow screen the pane covers
-                the card, so without it nothing here said which item you were reading. */}
-            <h2 className="detail__title">{selected.title}</h2>
-            {/* When it was filed and last touched (`VIEW-79.4`), as a caption: here rather than on the card, where a
-                taller card would move every map. */}
-            {(selected.created !== undefined || selected.updated !== undefined) && (
-              <div className="detail__dates">
-                {[selected.created && `Created ${fmtInstant(selected.created)}`, selected.updated && selected.updated !== selected.created && `modified ${fmtInstant(selected.updated)}`]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </div>
-            )}
-            {(selected.start !== undefined || selected.due !== undefined) && (
-              <div className="detail__planned">
-                {[selected.start && `starts ${fmtDay(selected.start)}`, selected.due && `due ${fmtDay(selected.due)}`].filter(Boolean).join(", ")}
-              </div>
-            )}
-            <div className="detail__doc">
-              {loaded !== null ? (
-                <ReferencedBody body={loaded.body} references={loaded.references} />
-              ) : (
-                <p className="detail__pending">
-                  {detail !== null && "state" in detail && detail.state === "missing"
-                    ? "This item is no longer in the plan."
-                    : detail !== null && "state" in detail && detail.state === "failed"
-                      ? "Could not load this item. Try reopening it."
-                      : "Loading…"}
-                </p>
-              )}
-            </div>
-            {/* First below the prose: what has to be done before it, each with its status and title. A dependency
-                naming another project opens it on the item, as a calendar entry from another project does (a push's
-                work often lives in a nested plan, PROJ-16). */}
-            {/* Keyed by the item, so a row unfolded in one item's list is not still open in the next one's (the pane
-                is reused across items). The section's own fold comes from `sectionProps` and is kept on purpose. The
-                two lists are siblings, so each key also names its list: sharing one, React lost track of which was
-                which, and moving between items left stale "Depends on" sections stacked in the pane. */}
-            {selected.deps.length > 0 && (
-              <ItemList
-                key={`deps:${scope}:${selected.id}`}
-                title="Depends on"
-                refs={selected.deps}
-                {...itemListRows}
-                {...sectionProps("dependencies")}
-              />
-            )}
-            {/* Then what it is made of (VIEW-85), which otherwise shows only as the box framing them on the graph. */}
-            {childrenOf(selected.id).length > 0 && (
-              <ItemList
-                key={`sub-items:${scope}:${selected.id}`}
-                title="Sub-items"
-                refs={childrenOf(selected.id)}
-                {...itemListRows}
-                {...sectionProps("sub-items")}
-              />
-            )}
-            {/* Below the prose and above the attachments: the body is the item's settled reasoning, and its
-                measurements are evidence about it, which is the slot attachments already established. */}
-            {project && <Metrics metrics={project.metrics.get(selected.id) ?? EMPTY} {...sectionProps("metrics")} />}
-            {project && (
-              <Attachments
-                {...sectionProps("images")}
-                projectKey={project.key}
-                ref_={selected.id}
-                images={loaded?.attachments ?? EMPTY}
-                uploadsDisabled={plan.uploadsDisabled}
-                reload={reload}
-              />
-            )}
-            {/* Last: the running record of why the item moved, below what is settled about it (VIEW-5). */}
-            {loaded !== null && <Comments comments={loaded.comments} {...sectionProps("comments")} />}
-          </aside>
+              </>
+            }
+          />
         )}
         {!selected && areaShown !== null && project !== null && (
           <AreaPane
