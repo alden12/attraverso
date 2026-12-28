@@ -51,6 +51,49 @@ test("opens a nested plan's item by switching to its project, with the tree as i
   await expect(row(page, /SUB-1/)).toHaveAttribute("aria-selected", "true");
 });
 
+/** Everything unfolded that makes the tree longer than the page, with the nested plan (which comes first) below its top. */
+async function longTree(page: Page) {
+  await page.setViewportSize({ width: 1200, height: 400 });
+  await row(page, /^VIEW 60 open/).click();
+  await row(page, "The sub plan").click();
+  await row(page, /SUB 1 open/).click();
+  await page.locator(".plan-tree").evaluate((tree) => tree.scrollTo({ top: 40 }));
+}
+const scrolled = (page: Page) => page.locator(".plan-tree").evaluate((tree) => tree.scrollTop);
+
+test("keeps its scroll, its hidden statuses and the keyboard's place when another plan's item switches project", async ({ page }) => {
+  await longTree(page);
+  await page.locator('.toolbtn[aria-label="Settings"]').click();
+  await page.locator(".settings .chip", { hasText: "Done" }).first().click();
+  await expect(row(page, /SUB-1/)).toBeVisible();
+  await expect(row(page, /\+1 item done/)).toHaveCount(0);
+  const before = await scrolled(page);
+  expect(before).toBeGreaterThan(0);
+  await row(page, /SUB-1/).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#sub\/SUB-1$/);
+  await expect(page.locator(".detail__title")).toHaveText("the SUB-1 work");
+  await expect(row(page, /SUB-1/)).toBeFocused();
+  expect(await scrolled(page)).toBe(before);
+  await expect(row(page, /\+1 item done/)).toHaveCount(0);
+  await page.keyboard.press("ArrowUp"); // the arrows carry on from there
+  await expect(row(page, /SUB 1 open/)).toBeFocused();
+});
+
+test("keeps its scroll when another plan's area is opened, and hands its place over once", async ({ page }) => {
+  await longTree(page);
+  const before = await scrolled(page);
+  await row(page, /SUB 1 open/).getByRole("button", { name: "About SUB" }).click();
+  await expect(page).toHaveURL(/#sub$/);
+  await expect(page.getByRole("complementary", { name: "Area SUB" })).toBeVisible();
+  expect(await scrolled(page)).toBe(before);
+  // Leaving the tab and coming back is a fresh tree, not the hand-over again.
+  await page.getByRole("tab", { name: "board" }).click();
+  await page.getByRole("tab", { name: "plan" }).click();
+  await expect(row(page, "AI PM")).toBeVisible();
+  expect(await scrolled(page)).toBe(0);
+});
+
 test("moves, folds and opens with the keyboard, as one stop for Tab", async ({ page }) => {
   await expect(page.locator('[role="treeitem"][tabindex="0"]')).toHaveCount(1);
   await row(page, "AI PM").focus();

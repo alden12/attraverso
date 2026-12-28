@@ -6,13 +6,14 @@
  * One stop for the Tab key, the arrow keys moving within it: a tree of hundreds of rows, each a stop, would be a wall
  * to anyone getting past it with a keyboard. An area's button is a stop only while its row is the one.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { z } from "zod/mini";
 import { doneWords, type Progress } from "../scripts/nextBoard";
 import { STATUSES, type Status } from "../scripts/tickets";
 import { StatusSlot } from "./ItemList";
 import { ItemRow } from "./ItemRow";
 import { itemRowId, planRows, treeKey, unfoldedTo, type TreeProject, type TreeRow } from "./planOutline";
+import { readPlace, type TreePlace } from "./planPlace";
 import { StatusIcon } from "./StatusIcon";
 import { readStored, writeStoredText } from "./stored";
 
@@ -33,6 +34,8 @@ const INDENT = 14;
 
 interface Props {
   projects: readonly TreeProject[];
+  /** The open project, whose mount a place left by the last one is for. */
+  project: string;
   /** Each project's area colours, by its key. */
   colours: ReadonlyMap<string, Record<string, string>>;
   /** An item's members' progress, by its ref scoped to its project (`key:REF`). */
@@ -42,13 +45,14 @@ interface Props {
   /** Set to show the selected item again though the selection hasn't changed, as `Board` takes it; cleared once taken. */
   reveal: { ref: string; nonce: number } | null;
   onRevealed: () => void;
-  onPick: (project: string, ref: string) => void;
-  onOpenArea: (project: string, area: string) => void;
+  /** Both with the tree's place, to hand over if opening it switches project (`planPlace.ts`). */
+  onPick: (project: string, ref: string, place: TreePlace) => void;
+  onOpenArea: (project: string, area: string, place: TreePlace) => void;
   /** Shown above the tree: the project switcher. */
   corner?: ReactNode;
 }
 
-export function PlanTree({ projects, colours, progress, hiddenStatuses, selected, reveal, onRevealed, onPick, onOpenArea, corner }: Props) {
+export function PlanTree({ projects, project, colours, progress, hiddenStatuses, selected, reveal, onRevealed, onPick, onOpenArea, corner }: Props) {
   const [turned, setTurned] = useState<ReadonlySet<string>>(() => new Set(readStored(TURNED_KEY, z.array(z.string()), [])));
   useEffect(() => writeStoredText(TURNED_KEY, JSON.stringify([...turned])), [turned]);
   const rows = useMemo(
@@ -62,8 +66,23 @@ export function PlanTree({ projects, colours, progress, hiddenStatuses, selected
       return after;
     });
 
+  const scroller = useRef<HTMLDivElement>(null);
   const tree = useRef<HTMLDivElement>(null);
   const element = (id: string) => tree.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`);
+
+  /** Where the tree is now, for a pick that may switch project. */
+  const place = (): TreePlace => ({
+    scroll: scroller.current?.scrollTop ?? 0,
+    focus: tree.current?.contains(document.activeElement) ? (document.activeElement?.closest<HTMLElement>("[data-row]")?.dataset.row ?? null) : null,
+  });
+  // Back where it was left, when this mount is a switch made from the tree. Before the paint and before the selection's
+  // scroll below, which then finds its row in view and moves nothing.
+  const [left] = useState(() => readPlace(project)?.tree ?? null);
+  useLayoutEffect(() => {
+    if (left === null) return;
+    scroller.current?.scrollTo({ top: left.scroll });
+    if (left.focus !== null) element(left.focus)?.focus({ preventScroll: true });
+  }, []);
 
   // An item opened from anywhere (a search hit, Next, a link) is shown where it sits: what holds it unfolds, and once
   // those rows are drawn it is scrolled to. Only when the selection changes or a reveal asks again for the item already
@@ -86,7 +105,7 @@ export function PlanTree({ projects, colours, progress, hiddenStatuses, selected
   const has = (id: string | null) => rows.some((row) => row.id === id);
   const tabStop = has(active) ? active : has(selectedId) ? selectedId : rows[0]?.id;
 
-  const activate = (row: TreeRow) => (row.kind === "item" ? onPick(row.project, row.item.id) : row.open !== null && turn(row.id));
+  const activate = (row: TreeRow) => (row.kind === "item" ? onPick(row.project, row.item.id, place()) : row.open !== null && turn(row.id));
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const at = (event.target as HTMLElement).closest<HTMLElement>("[data-row]");
@@ -107,7 +126,7 @@ export function PlanTree({ projects, colours, progress, hiddenStatuses, selected
   };
 
   return (
-    <div className="plan-tree">
+    <div ref={scroller} className="plan-tree">
       {corner && <div className="plan-tree__corner">{corner}</div>}
       <div ref={tree} role="tree" aria-label="Plan" onKeyDown={onKeyDown}>
         {rows.map((row) => (
@@ -128,7 +147,7 @@ export function PlanTree({ projects, colours, progress, hiddenStatuses, selected
             <span className="item-list__fold plan-tree__fold" aria-hidden="true" onClick={row.kind === "item" && row.open !== null ? () => turn(row.id) : undefined}>
               {row.open === null ? "" : row.open ? "▾" : "▸"}
             </span>
-            <RowBody row={row} colours={colours} progress={progress} onPick={onPick} />
+            <RowBody row={row} colours={colours} progress={progress} onPick={(key, ref) => onPick(key, ref, place())} />
             {row.kind === "area" && (
               <button
                 className="plan-tree__about"
@@ -137,7 +156,7 @@ export function PlanTree({ projects, colours, progress, hiddenStatuses, selected
                 tabIndex={row.id === tabStop ? 0 : -1}
                 onClick={(event) => {
                   event.stopPropagation(); // the row's own click folds it
-                  onOpenArea(row.project, row.area);
+                  onOpenArea(row.project, row.area, place());
                 }}
               >
                 <InfoIcon />
@@ -150,7 +169,7 @@ export function PlanTree({ projects, colours, progress, hiddenStatuses, selected
   );
 }
 
-function RowBody({ row, colours, progress, onPick }: { row: TreeRow } & Pick<Props, "colours" | "progress" | "onPick">) {
+function RowBody({ row, colours, progress, onPick }: { row: TreeRow; onPick: (project: string, ref: string) => void } & Pick<Props, "colours" | "progress">) {
   switch (row.kind) {
     case "project":
       return <span className="plan-tree__name plan-tree__name--project">{row.name}</span>;

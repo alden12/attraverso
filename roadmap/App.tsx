@@ -54,6 +54,7 @@ import { picturesOf, sizeOf } from "./picture";
 import { Board } from "./Board";
 import { NextPane } from "./NextPane";
 import { PlanTree } from "./PlanTree";
+import { clearPlace, leavePlace, readPlace, type TreePlace } from "./planPlace";
 import { nextBoard } from "../scripts/nextBoard";
 import { StatusIcon } from "./StatusIcon";
 import { useNarrow } from "./pageWidth";
@@ -229,8 +230,9 @@ export function App({
   const [hiddenAreas, setHiddenAreas] = useState<Set<string>>(new Set());
   // Every status is shown at first, done included (`VIEW-79.1`): hiding finished work by default made a plan that
   // had been running a while look emptier than it is, and the map read differently from the plan it draws. One
-  // click in the view settings hides it.
-  const [hiddenStatuses, setHiddenStatuses] = useState<Set<Status>>(new Set<Status>());
+  // click in the view settings hides it. Kept over a switch made from the Plan tab, whose tree they filter.
+  const [hiddenStatuses, setHiddenStatuses] = useState<Set<Status>>(() => new Set<Status>(readPlace(project?.key)?.hidden));
+  useEffect(clearPlace, []);
   // Mention links (`CTX-18.1`), off by default: a well-written plan names a lot, and drawing them lags a large plan.
   const [showMentions, setShowMentions] = useState(false);
   const [colourMode, setColourMode] = useState<ColourMode>("area");
@@ -510,7 +512,11 @@ export function App({
   );
 
   const hiddenIds = useMemo(() => filteredOut(items, hiddenAreas, hiddenStatuses), [items, hiddenAreas, hiddenStatuses]);
-  // What the view showing hides, for the pane beside it. Not `hiddenIds` itself, which the graph is laid out from.
+  // What the view showing hides, which the pane beside it and the search dim. `hiddenIds` is the graph's answer (and the
+  // board's), wrong in two ways for a view of every project: it applies the area filters, which are the open project's
+  // and which such a view ignores, so it would dim items the tree shows; and it keeps a hidden parent with a shown
+  // child, as the box around it, where the tree drops the parent and moves the child up. So here an item goes by its
+  // own status alone.
   const hiddenHere = useMemo(
     () => (acrossProjects ? new Set(items.filter((item) => hiddenStatuses.has(item.status)).map((item) => item.id)) : hiddenIds),
     [acrossProjects, items, hiddenStatuses, hiddenIds],
@@ -1071,8 +1077,14 @@ export function App({
     if (key === project?.key) setSelectedId(ref);
     else window.location.hash = `${encodeURIComponent(key)}/${encodeURIComponent(ref)}`;
   };
-  const openAreaInProject = (key: string, area: string) => {
+  const pickFromPlan = (key: string, ref: string, place: TreePlace) => {
+    if (key !== project?.key) leavePlace(key, place, hiddenStatuses);
+    selectInProject(key, ref);
+    setCameFrom(null);
+  };
+  const openAreaFromPlan = (key: string, area: string, place: TreePlace) => {
     if (key === project?.key) return openArea(area);
+    leavePlace(key, place, hiddenStatuses);
     sessionStorage.setItem(HANDOVER, JSON.stringify({ kind: "area", at: key, area } satisfies Handover));
     window.location.hash = encodeURIComponent(key);
   };
@@ -1774,17 +1786,15 @@ export function App({
             <PlanTree
               corner={projectFab}
               projects={plan.projects}
+              project={project.key}
               colours={coloursByProject}
               progress={progressByRef}
               hiddenStatuses={hiddenStatuses}
               selected={selectedId === null ? null : { project: project.key, ref: selectedId }}
               reveal={reveal}
               onRevealed={() => setReveal(null)}
-              onPick={(key, ref) => {
-                selectInProject(key, ref);
-                setCameFrom(null);
-              }}
-              onOpenArea={openAreaInProject}
+              onPick={pickFromPlan}
+              onOpenArea={openAreaFromPlan}
             />
           ) : view === "calendar" ? (
             <Calendar
