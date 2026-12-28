@@ -131,6 +131,18 @@ describe("resume", () => {
     await close();
   });
 
+  it("leaves out an item with sub-items, so a LOG's week never takes the place of one of its compactions", async () => {
+    const { db, ownerId, close } = await freshDb();
+    const p = await project(db, ownerId);
+    await createItem(db, { projectId: p.id, area: "LOG", title: "Week of 2026-12-21", status: "done" }, ACTOR);
+    await createItem(db, { projectId: p.id, parent: "LOG-1", title: "last week's", status: "done" }, ACTOR);
+    await createItem(db, { projectId: p.id, area: "LOG", title: "Week of 2026-12-28", status: "done" }, ACTOR);
+    await createItem(db, { projectId: p.id, parent: "LOG-2", title: "this week's", status: "done" }, ACTOR);
+    await setArea(db, p.id, { key: "LOG", showRecent: 2 }, ACTOR);
+    expect((await resumeProject(db, p.id)).recent[0]!.items.map((item) => item.ref)).toEqual(["LOG-2.1", "LOG-1.1"]);
+    await close();
+  });
+
   it("bounds the recent block on read, whatever the plan file says (CTX-18.3)", async () => {
     const { db, ownerId, close } = await freshDb();
     const p = await project(db, ownerId);

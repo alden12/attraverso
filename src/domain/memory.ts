@@ -46,7 +46,8 @@
  * There is no `checkpointSession` counterpart any more (`CTX-10`): a call that only fires at a tidy ending
  * never fires, so everything that matters is written when it happens.
  */
-import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, notExists, notInArray } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { CLOSED_STATUSES, parentRef } from "../../scripts/tickets";
 import type { Database } from "../db/client";
 import { maybeOne } from "../db/rows";
@@ -190,8 +191,10 @@ const clipComment = (body: string): string => {
 };
 
 /** The newest items of each area that asks for them with `show_recent`, in the areas' display order. Any status: a
- *  LOG item is done the moment it is written, and that is the point of it. */
+ *  LOG item is done the moment it is written, and that is the point of it. One with sub-items is left out, being the
+ *  heading they are filed under (a LOG's week) rather than something that happened. */
 async function recentItems(db: Database, projectId: OwnedProjectId): Promise<ContextPack["recent"]> {
+  const child = alias(items, "child");
   const shown = await db
     .select({ key: areas.key, name: areas.name, count: areas.showRecent, maxBody: areas.maxBody })
     .from(areas)
@@ -202,7 +205,14 @@ async function recentItems(db: Database, projectId: OwnedProjectId): Promise<Con
     const rows = await db
       .select({ id: items.id, ref: items.ref, title: items.title, body: items.body, createdAt: items.createdAt })
       .from(items)
-      .where(and(eq(items.projectId, projectId), eq(items.areaKey, area.key), isNull(items.deletedAt)))
+      .where(
+        and(
+          eq(items.projectId, projectId),
+          eq(items.areaKey, area.key),
+          isNull(items.deletedAt),
+          notExists(db.select({ id: child.id }).from(child).where(and(eq(child.parentId, items.id), isNull(child.deletedAt)))),
+        ),
+      )
       .orderBy(desc(items.createdAt), desc(items.sortPath))
       .limit(Math.min(area.count ?? 0, MAX_SHOW_RECENT));
     const limit = Math.min(area.maxBody ?? MAX_RECENT_BODY, MAX_RECENT_BODY);

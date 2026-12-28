@@ -24,8 +24,16 @@ describe("the checklist", () => {
     expect(CHECKLIST).toContain("an existing LOG area's settings are the owner's, so leave them");
   });
 
-  it("asks for one LOG item for the compaction, with its refs in a comment", () => {
-    expect(CHECKLIST).toContain('create_item in area "LOG"');
+  it("says to file before anything else, and into this checkout's plan", () => {
+    expect(CHECKLIST).toContain("Do this first, before carrying on with anything else");
+    expect(CHECKLIST).toContain("File into this checkout's plan");
+    expect(CHECKLIST).toContain("commit and push the plan files you changed");
+    expect(CHECKLIST.indexOf("Do this first")).toBeLessThan(CHECKLIST.indexOf("1. Update what exists"));
+  });
+
+  it("asks for one LOG item for the compaction under its week's, with its refs in a comment", () => {
+    expect(CHECKLIST).toContain('"Week of 2026-12-28"');
+    expect(CHECKLIST).toContain("create_item with that item as its parent");
     expect(CHECKLIST).toContain('a title starting "Compaction: "');
     expect(CHECKLIST).toContain("in the past tense");
     expect(CHECKLIST).toContain("add_comment on it listing the refs");
