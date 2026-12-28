@@ -43,11 +43,12 @@ export interface BoardMember {
   position: number | null;
 }
 
-/** How far along some items are: done, in review, and all of them (context ones aside). One shape for a tile's bar
+/** How far along some items are: done, in review, in progress, and all of them (context ones aside). One shape for a tile's bar
  *  and the item pane's rings, which `progressTitle` words alike. */
 export interface Progress {
   done: number;
   review: number;
+  inProgress: number;
   total: number;
 }
 
@@ -269,6 +270,7 @@ export function nextBoard({
     const finished = all.filter((member) => member.item?.status === "done").sort((a, b) => compareRefs(a.ref, b.ref));
     const done = finished.length;
     const review = all.filter((member) => member.item?.status === "review").length;
+    const inProgress = all.filter((member) => member.item?.status === "in-progress").length;
     const anyOpen = members.length + away.length > 0;
     return {
       ref: item.id,
@@ -276,7 +278,7 @@ export function nextBoard({
       position: position.get(item.id)!,
       members,
       elsewhere: away,
-      progress: anyOpen ? { done, review, total: all.length } : null,
+      progress: anyOpen ? { done, review, inProgress, total: all.length } : null,
       done: finished,
     };
   };

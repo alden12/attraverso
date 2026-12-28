@@ -14,8 +14,8 @@
  *   reachable only through that item's links. Not kept: a long lane read once is not a setting.
  * - **Filtered out of the graph is dimmed, never dropped**, as before: the agreed order is the agreed order.
  * - **A member opens its sub-items in place**, as a row in the item pane does (`ExpandableRow`, VIEW-85), and draws
- *   its members' progress ring in place of its icon once some are done or in review (`ringStandsIn`); the tile's bar
- *   counts done and in review in the same two colours, so the two read alike.
+ *   its members' progress ring in place of its icon once some are under way or done (`ringStandsIn`); the tile's bar
+ *   draws the same parts in the same colours (`progressParts`), so the two read alike.
  */
 import { useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod/mini";
@@ -29,7 +29,7 @@ import {
   type NextBoard,
 } from "../scripts/nextBoard";
 import { STATUSES } from "../scripts/tickets";
-import { DoneToggle, ExpandableRow, progressTitle, type Rows } from "./ItemList";
+import { DoneToggle, ExpandableRow, progressParts, progressTitle, type Rows } from "./ItemList";
 import { readStored, readStoredText, writeStoredText } from "./stored";
 import { StatusIcon } from "./StatusIcon";
 
@@ -202,10 +202,9 @@ export function NextPane({
             {t.progress !== null && (
               <span className="next-tile__progress" title={progressTitle(t.progress)}>
                 <span className="next-tile__bar">
-                  {/* done's and review's own colours, from STATUSES rather than a copy in the stylesheet that a change
-                      would miss */}
-                  <i style={{ width: `${(100 * t.progress.done) / t.progress.total}%`, background: STATUSES.done.colour }} />
-                  <i style={{ width: `${(100 * t.progress.review) / t.progress.total}%`, background: STATUSES.review.colour }} />
+                  {progressParts(t.progress).map(({ count, colour }) => (
+                    <i key={colour} style={{ width: `${(100 * count) / t.progress!.total}%`, background: colour }} />
+                  ))}
                 </span>
                 {t.progress.done} of {t.progress.total} done
               </span>
