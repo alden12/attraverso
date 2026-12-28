@@ -276,7 +276,7 @@ function fmtItemDetail(detail: ItemDetail, links?: ItemLinks): string {
     for (const n of detail.comments) lines.push(`- ${fmtComment(n)}`);
   }
   // Last, as the way onward (`CTX-18.1`): what this item points at, and what points at it, newest first. A LOG item
-  // in the second list is a session that worked on this one.
+  // in the second list is a week this one was worked on in.
   if (links !== undefined && links.out.length + links.in.length > 0) {
     lines.push("", "## Links");
     // The date is the linked item's last update, not when the link was made, so it says "updated".
@@ -1070,7 +1070,7 @@ export function registerTools(server: McpServer, db: Database, store: StoreAcces
       description:
         "Read one item in full by its ref: status, title, dependencies, its body (the prose the viewer's detail pane shows), and any comments recorded against it. Use list_items to find the ref. " +
         "A claim followed by [ref key: ...] has sources, named with their dates; \"text changed since\" means the claim was edited after its source vouched for it. " +
-        "Ends with its links, newest first: the items it depends on or mentions, and those that depend on it or mention it (a LOG item there is a session that worked on it).",
+        "Ends with its links, newest first: the items it depends on or mentions, and those that depend on it or mention it (a LOG item there is a week it was worked on in).",
       inputSchema: {
         project: z.string(),
         ref: z.string(),

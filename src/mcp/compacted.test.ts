@@ -20,7 +20,7 @@ afterEach(() => {
 
 describe("the checklist", () => {
   it("sets the LOG area up only where there isn't one, leaving an existing one's settings alone", () => {
-    expect(CHECKLIST).toContain('has no LOG area yet, set it up first with set_area: key "LOG", name "Log", max_body 500 and show_recent 3');
+    expect(CHECKLIST).toContain('has no LOG area yet, set it up first with set_area: key "LOG", name "Log" and show_recent 2');
     expect(CHECKLIST).toContain("an existing LOG area's settings are the owner's, so leave them");
   });
 
@@ -31,12 +31,11 @@ describe("the checklist", () => {
     expect(CHECKLIST.indexOf("Do this first")).toBeLessThan(CHECKLIST.indexOf("1. Update what exists"));
   });
 
-  it("asks for one LOG item for the compaction under its week's, with its refs in a comment", () => {
-    expect(CHECKLIST).toContain('"Week of 2026-12-28"');
-    expect(CHECKLIST).toContain("create_item with that item as its parent");
-    expect(CHECKLIST).toContain('a title starting "Compaction: "');
+  it("asks for one comment for the compaction on its week's LOG item, ending with its refs", () => {
+    expect(CHECKLIST).toContain('one comment on this week\'s item in area "LOG"');
+    expect(CHECKLIST).toContain('such as "Week of 2026-12-28"');
     expect(CHECKLIST).toContain("in the past tense");
-    expect(CHECKLIST).toContain("add_comment on it listing the refs");
+    expect(CHECKLIST).toContain('End it with "Refs: "');
   });
 
   // The hook depends on the dispatch: were `compacted` to fall through to the stdio server, every compaction would

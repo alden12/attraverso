@@ -34,27 +34,25 @@
  * alphabetical prefix presented as a board.
  *
  * **What was worked on lately is the one exception to "named, not carried"** (`CTX-18.3`): an area that sets
- * `show_recent` (a LOG, one item per compaction) has its newest few items carried with their bodies, since "what did
+ * `show_recent` (a LOG, one item per week) has its newest few items carried with their bodies, since "what did
  * we do last time" is the question a returning session asks first, and `git log` answers it only for code. Bounded
  * on read, not only where it is set, so it cannot grow the way comments did: at most `MAX_SHOW_RECENT` items, each
  * body cut to its area's limit and never past `MAX_RECENT_BODY`, and each item's newest `MAX_RECENT_COMMENTS`
- * comments cut to `MAX_RECENT_COMMENT`. The comments are there because a LOG item's links live in one (its refs,
- * uncapped by the body's limit), and a session should see what the last compaction touched without a `get_item`
- * per item. A plan file loads whatever it says (a hand edit, a merge, a body written before its area was capped), and
+ * comments cut to `MAX_RECENT_COMMENT`. The comments are there because a LOG's compactions are comments on their
+ * week's item (`CTX-18.8`), and a session should see what the last ones did without a `get_item` per week. A plan file loads whatever it says (a hand edit, a merge, a body written before its area was capped), and
  * every session pays for this block on its first read.
  *
  * There is no `checkpointSession` counterpart any more (`CTX-10`): a call that only fires at a tidy ending
  * never fires, so everything that matters is written when it happens.
  */
-import { and, asc, desc, eq, inArray, isNotNull, isNull, notExists, notInArray } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
 import { CLOSED_STATUSES, parentRef } from "../../scripts/tickets";
 import type { Database } from "../db/client";
 import { maybeOne } from "../db/rows";
 import { areas, comments, items, projects } from "../db/schema";
 import type { OwnedProjectId } from "./owned";
 import { listSections, protocolItem } from "./context";
-import { countComments } from "./comments";
+import { countComments, MAX_BODY as MAX_COMMENT } from "./comments";
 import { boardOf } from "./next";
 import type { NextBoard } from "../../scripts/nextBoard";
 import { listAreas, MAX_SHOW_RECENT, type AreaSummary } from "./areas";
@@ -172,10 +170,10 @@ export async function resumeProject(db: Database, projectId: OwnedProjectId): Pr
  */
 export const MAX_RECENT_BODY = 500;
 
-/** How many of each recent item's comments the block carries, newest first, and how much of each. A LOG item has
- *  one, its refs, which 200 characters holds about 25 of; past that it is cut and `get_item` has the rest. */
+/** How many of each recent item's comments the block carries, newest first, and how much of each: a whole one, since
+ *  in a LOG each is a compaction's record, its refs last. Only a comment from before the cap is ever cut. */
 export const MAX_RECENT_COMMENTS = 2;
-export const MAX_RECENT_COMMENT = 200;
+export const MAX_RECENT_COMMENT = MAX_COMMENT;
 
 /** A body cut to `limit` characters, saying so and where the rest is, so a cut one is not read as the whole. */
 const clip = (body: string, limit: number): string => (body.length <= limit ? body : `${body.slice(0, limit).trimEnd()} [cut: get_item for the rest]`);
@@ -191,10 +189,8 @@ const clipComment = (body: string): string => {
 };
 
 /** The newest items of each area that asks for them with `show_recent`, in the areas' display order. Any status: a
- *  LOG item is done the moment it is written, and that is the point of it. One with sub-items is left out, being the
- *  heading they are filed under (a LOG's week) rather than something that happened. */
+ *  LOG item is done the moment it is written, and that is the point of it. */
 async function recentItems(db: Database, projectId: OwnedProjectId): Promise<ContextPack["recent"]> {
-  const child = alias(items, "child");
   const shown = await db
     .select({ key: areas.key, name: areas.name, count: areas.showRecent, maxBody: areas.maxBody })
     .from(areas)
@@ -205,14 +201,7 @@ async function recentItems(db: Database, projectId: OwnedProjectId): Promise<Con
     const rows = await db
       .select({ id: items.id, ref: items.ref, title: items.title, body: items.body, createdAt: items.createdAt })
       .from(items)
-      .where(
-        and(
-          eq(items.projectId, projectId),
-          eq(items.areaKey, area.key),
-          isNull(items.deletedAt),
-          notExists(db.select({ id: child.id }).from(child).where(and(eq(child.parentId, items.id), isNull(child.deletedAt)))),
-        ),
-      )
+      .where(and(eq(items.projectId, projectId), eq(items.areaKey, area.key), isNull(items.deletedAt)))
       .orderBy(desc(items.createdAt), desc(items.sortPath))
       .limit(Math.min(area.count ?? 0, MAX_SHOW_RECENT));
     const limit = Math.min(area.maxBody ?? MAX_RECENT_BODY, MAX_RECENT_BODY);

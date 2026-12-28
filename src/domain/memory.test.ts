@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { freshDb } from "../db/testing";
-import { areas, events, comments } from "../db/schema";
+import { areas, comments, events } from "../db/schema";
 import { createProject, setDirection } from "./projects";
 import { createItem, deleteItem, setStatus } from "./items";
 import { setNext } from "./next";
@@ -131,18 +131,6 @@ describe("resume", () => {
     await close();
   });
 
-  it("leaves out an item with sub-items, so a LOG's week never takes the place of one of its compactions", async () => {
-    const { db, ownerId, close } = await freshDb();
-    const p = await project(db, ownerId);
-    await createItem(db, { projectId: p.id, area: "LOG", title: "Week of 2026-12-21", status: "done" }, ACTOR);
-    await createItem(db, { projectId: p.id, parent: "LOG-1", title: "last week's", status: "done" }, ACTOR);
-    await createItem(db, { projectId: p.id, area: "LOG", title: "Week of 2026-12-28", status: "done" }, ACTOR);
-    await createItem(db, { projectId: p.id, parent: "LOG-2", title: "this week's", status: "done" }, ACTOR);
-    await setArea(db, p.id, { key: "LOG", showRecent: 2 }, ACTOR);
-    expect((await resumeProject(db, p.id)).recent[0]!.items.map((item) => item.ref)).toEqual(["LOG-2.1", "LOG-1.1"]);
-    await close();
-  });
-
   it("bounds the recent block on read, whatever the plan file says (CTX-18.3)", async () => {
     const { db, ownerId, close } = await freshDb();
     const p = await project(db, ownerId);
@@ -175,7 +163,9 @@ describe("resume", () => {
     await setArea(db, p.id, { key: "LOG", showRecent: 3 }, ACTOR);
     await addComment(db, { projectId: p.id, body: "the oldest, left out", itemId: log.id }, ACTOR);
     await addComment(db, { projectId: p.id, body: "CTX-18.3, CTX-18,\nIMP-22", itemId: log.id }, ACTOR);
-    await addComment(db, { projectId: p.id, body: `${"word ".repeat(60)}end`, itemId: log.id }, ACTOR);
+    // Longer than a comment may be now, as one in an older plan file can be: loading never checks.
+    const old = await addComment(db, { projectId: p.id, body: "long", itemId: log.id }, ACTOR);
+    await db.update(comments).set({ body: `${"word ".repeat(200)}end` }).where(eq(comments.id, old.id));
 
     const [newest, older] = (await resumeProject(db, p.id)).recent[0]!.items;
     expect(newest!.ref).toBe(quiet.ref);

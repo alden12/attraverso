@@ -20,21 +20,18 @@
  * these tools' names, so a session would file there with no error to say so; and a cloud container's disk goes with it,
  * so filing there only counts once it is pushed.
  *
- * **One LOG item per compaction**, not per topic: deciding what counts as a topic made a LOG item for a single
+ * **One LOG comment per compaction**, not per topic: deciding what counts as a topic made a LOG item for a single
  * comment, and a compaction is the unit that exists. **It is a record, in the past tense** (Alden, 2026-12-04): what
- * happened in that stretch, titled "Compaction: ..." so it reads as a log entry and not as context. A body saying where
- * things stand was wrong within the hour (a PR "waiting on review" got reviewed, an approach "in progress" got dropped),
- * while what was done and decided then stays true; what is open or next already has places kept current, statuses and
- * the Next list. Its body is capped by the area, and the checklist sets that up only where there is no LOG area yet
- * (`DIST-18`, so the README needs no setup step): a name, a 500-character cap and the newest three shown, after which
- * the settings are the project owner's to change, and never overwritten. Its refs go in a comment, because they link
- * the same way (an item's mentions are read from its comments too) and are as many as the compaction touched, where
- * refs in a capped body would be limited by the cap. An area with `show_recent` set has get_project show the newest few, which
- * is how the next conversation reads what was worked on lately.
+ * happened in that stretch. One saying where things stand was wrong within the hour (a PR "waiting on review" got
+ * reviewed, an approach "in progress" got dropped), while what was done and decided then stays true; what is open or
+ * next already has places kept current, statuses and the Next list. Its refs come last, and link as any mention does.
  *
- * **Each one goes under its week's item** (Alden, 2026-12-28): there were 35 in under four weeks, and a week folds to one
- * row. Nested rather than one item a week that every compaction adds to, so each is still written once, by one session,
- * and keeps its own links. The week is named by its Monday, so every session looks for the same title.
+ * **On its week's item** (Alden, 2026-12-28): an item each made 35 in under four weeks. A comment is only ever added, so
+ * two sessions in one week never rewrite each other's, and each has a comment's own 800 characters however busy the week
+ * is. The week is named by its Monday, so every session looks for the same title. An area with `show_recent` set has
+ * get_project show its newest items with their newest comments, which is how the next conversation reads what was worked
+ * on lately. The checklist sets that up only where there is no LOG area yet (`DIST-18`, so the README needs no setup
+ * step), after which the settings are the project owner's to change, and never overwritten.
  */
 
 /** The checklist. Fixed text: everything it needs to know is in the conversation it lands in. */
@@ -47,7 +44,7 @@ File into this checkout's plan (its attraverso.yaml files). If the plan tools yo
 1. Update what exists. On each item the summary touched, add what it's missing: progress or a dead end (and why) as a comment, a status that moved with set_status, a change to what the item says with edit_item. search_plan before deciding something isn't there.
 2. Create what's missing: an item for work not yet captured, or a \`context\` item for how something works or how to do it. Only when it stands on its own; a fact about one item is a comment on that item.
 3. Keep where things came from. When something you file came from a source, attach it with \`sources\`: the person's decision or request in their own words (\`user\`), the command that showed it (\`test\`), the URL (\`search\`), the doc (\`docs\`), the pinned lines (\`code\`). A link or PR number only the summary has goes beside the claim it backs, in the body or comment you're writing.
-4. Record this compaction. If list_areas shows the project has no LOG area yet, set it up first with set_area: key "LOG", name "Log", max_body 500 and show_recent 3; an existing LOG area's settings are the owner's, so leave them. Then, in the project this compaction mostly worked on, find this week's item with list_items (area "LOG"): its title is "Week of " and the date of this week's Monday, such as "Week of 2026-12-28". If there is none, create_item it in area "LOG", status "done", with no body. Then create_item with that item as its parent, status "done", a title starting "Compaction: " and then a few words on what it covered, and a body in the past tense on what happened in it, within the area's limit: what was done, decided, tried and dropped (and why). Never how things stand now, which goes stale within the hour; what is open or next lives in statuses, the Next list and comments, which are kept current. Then add_comment on it listing the refs of every item this compaction filed into or relied on (\`key:REF\` for another project's): those are its links. Nothing else goes in it; the rest is on the items.
+4. Record this compaction, as one comment on this week's item in area "LOG" of the project it mostly worked on. If list_areas shows the project has no LOG area yet, set it up first with set_area: key "LOG", name "Log" and show_recent 2; an existing LOG area's settings are the owner's, so leave them. Find the week's item with list_items (area "LOG"): its title is "Week of " and the date of this week's Monday, such as "Week of 2026-12-28". If there is none, create_item it, status "done", with no body. Then add_comment on it: a few words in bold on what the compaction covered, then what happened in it, in the past tense and about 500 characters: what was done, decided, tried and dropped (and why). Never how things stand now, which goes stale within the hour; what is open or next lives in statuses, the Next list and comments, which are kept current. End it with "Refs: " and every item this compaction filed into or relied on (\`key:REF\` for another project's): those are its links. Nothing else goes in it; the rest is on the items.
 `;
 
 /** The hook's entry point. Claude Code passes the session as JSON on stdin, which the checklist has no use for. */
