@@ -158,14 +158,18 @@ const CENTRE = ICON_CENTRE;
  *  alone would be clipped. */
 const STROKE = 2;
 const RADIUS = CENTRE - STROKE;
-/** The gap between a ring's pieces, as a share of the circle: a pixel where the ring is drawn at the box's size, as on a
- *  row. */
-const GAP = 1 / (2 * Math.PI * RADIUS);
+/** A pixel along the ring, as a share of its circle, where it is drawn at the box's size, as on a row. */
+const RING_PIXEL = 1 / (2 * Math.PI * RADIUS);
+/** The gap between a ring's pieces. */
+const GAP = RING_PIXEL;
 /** The point a share of the way round the ring, clockwise from the top. */
 const onRing = (share: number) => {
   const angle = 2 * Math.PI * share;
   return `${CENTRE + RADIUS * Math.sin(angle)} ${CENTRE - RADIUS * Math.cos(angle)}`;
 };
+/** The ring from one share of the way round to another. A path, since a dashed circle's ends land a little off. */
+const arcPath = (start: number, end: number) =>
+  `M${onRing(start)} A${RADIUS} ${RADIUS} 0 ${end - start > 0.5 ? 1 : 0} 1 ${onRing(end)}`;
 /** The most pieces a ring is split into: any more are too small to count (Alden, 2026-12-28). */
 const MAX_PIECES = 8;
 
@@ -225,13 +229,26 @@ export function ProgressRing({ progress, status }: { progress: Progress; status:
           <path
             key={start}
             className="progress-ring__piece"
-            d={`M${onRing(start)} A${RADIUS} ${RADIUS} 0 ${end - start > 0.5 ? 1 : 0} 1 ${onRing(end)}`}
+            d={arcPath(start, end)}
             stroke={colour}
           />
         ))}
         <InnerMark status={status} />
       </svg>
     </span>
+  );
+}
+
+/** How much of an area is done (VIEW-92), in the area's own colour, what is left the same colour fainter: one smooth
+ *  ring, so it doesn't read as an item's. With nothing done a pixel stays at the top, or it reads as a circle of a
+ *  duller colour rather than an empty ring (Alden, 2026-12-28). */
+export function AreaRing({ share, colour }: { share: number; colour: string | undefined }) {
+  const [start, end] = share < RING_PIXEL ? [-RING_PIXEL / 2, RING_PIXEL / 2] : [0, share];
+  return (
+    <svg viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} fill="none" stroke={colour ?? "var(--muted)"} strokeWidth={STROKE} aria-hidden="true">
+      <circle r={RADIUS} cx={CENTRE} cy={CENTRE} opacity={share < 1 ? 0.3 : 1} />
+      {share < 1 && <path d={arcPath(start, end)} />}
+    </svg>
   );
 }
 

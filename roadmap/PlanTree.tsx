@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { z } from "zod/mini";
 import { doneWords, type Progress } from "../scripts/nextBoard";
 import { STATUSES, type Status } from "../scripts/tickets";
-import { StatusSlot } from "./ItemList";
+import { AreaRing, StatusSlot } from "./ItemList";
 import { ItemRow } from "./ItemRow";
 import { itemRowId, planRows, treeKey, unfoldedTo, type TreeProject, type TreeRow } from "./planOutline";
 import { readPlace, type TreePlace } from "./planPlace";
@@ -176,7 +176,9 @@ function RowBody({ row, colours, progress, onPick }: { row: TreeRow; onPick: (pr
     case "area":
       return (
         <>
-          <span className="plan-tree__area" style={{ borderColor: colours.get(row.project)?.[row.area] }} />
+          <span className="plan-tree__area" title={`${Math.round(row.doneShare * 100)}% done`} aria-hidden="true">
+            <AreaRing share={row.doneShare} colour={colours.get(row.project)?.[row.area]} />
+          </span>
           <span className="plan-tree__name">{row.name}</span>
           {row.name !== row.area && <span className="plan-tree__key">{row.area}</span>}
           <span className="plan-tree__note">{row.openItems} open</span>

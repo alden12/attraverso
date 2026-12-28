@@ -20,7 +20,8 @@ export type TreeRow = {
   open: boolean | null;
 } & (
   | { kind: "project"; name: string }
-  | { kind: "area"; project: string; area: string; name: string; openItems: number }
+  /** `doneShare` is how much of it is done, from 0 to 1. */
+  | { kind: "area"; project: string; area: string; name: string; openItems: number; doneShare: number }
   | { kind: "item"; project: string; item: RoadmapItem }
   /** "+N items done", the finished ones of the area or item above it, listed when unfolded. */
   | { kind: "done"; count: number }
@@ -88,9 +89,17 @@ export function planRows(projects: readonly TreeProject[], { hidden, isOpen }: O
       if (unfolded) for (const item of done) addItem(item, at + 1, doneId);
     };
 
+    // How far along each area is: every item in it, whatever the settings hide, context aside as known rather than to do.
+    const work = new Map<string, { done: number; total: number }>();
+    for (const item of project.items) {
+      if (item.status === "context") continue;
+      const { done, total } = work.get(item.area) ?? { done: 0, total: 0 };
+      work.set(item.area, { done: done + Number(item.status === "done"), total: total + 1 });
+    }
     for (const area of areasOf(shown)) {
       const areaId = areaRowId(project.key, area);
       const unfolded = isOpen(areaId, false);
+      const { done, total } = work.get(area) ?? { done: 1, total: 1 }; // all context: nothing left to do
       rows.push({
         id: areaId,
         depth: depth + 1,
@@ -101,6 +110,7 @@ export function planRows(projects: readonly TreeProject[], { hidden, isOpen }: O
         area,
         name: project.areaInfo[area]?.name ?? area,
         openItems: openIn.get(area) ?? 0,
+        doneShare: done / total,
       });
       if (unfolded) addItems(under.get(areaId) ?? [], depth + 2, areaId);
     }

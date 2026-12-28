@@ -2561,12 +2561,8 @@ button.item-list__fold:hover {
 }
 .plan-tree__area {
   flex: none;
-  box-sizing: border-box;
-  width: 11px;
-  height: 11px;
-  margin: 0 7px 0 2px;
-  border: 2px solid var(--muted);
-  border-radius: 3px;
+  display: inline-flex;
+  margin: 0 5px 0 0;
 }
 .plan-tree__name {
   overflow: hidden;

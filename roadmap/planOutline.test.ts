@@ -44,6 +44,14 @@ describe("planRows", () => {
     ]);
   });
 
+  it("says how much of each area is done, done items hidden or not, context left out", () => {
+    const plan = project("p", [item("A-1", "done"), item("A-1.1"), item("A-2", "review"), item("A-3", "done"), item("A-4", "context"), item("B-1", "context")]);
+    for (const hidden of [NONE, new Set<Status>(["done"])]) {
+      const shares = planRows([plan], { hidden, isOpen: everything }).flatMap((row) => (row.kind === "area" ? [[row.area, row.doneShare]] : []));
+      expect(shares).toEqual([["A", 0.5], ["B", 1]]);
+    }
+  });
+
   it("moves a hidden item's sub-items up to what is shown above it", () => {
     const rows = planRows([project("p", [item("A-1", "done"), item("A-1.1", "done"), item("A-1.1.1")])], { hidden: new Set<Status>(["done"]), isOpen: everything });
     expect(drawn(rows)).toEqual(["v p plan", "  v A (1)", "    A-1.1.1"]);
