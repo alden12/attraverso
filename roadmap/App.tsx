@@ -42,7 +42,7 @@ import { Search } from "./Search";
 import { depsNamedFrom, membersOf, ProgressByRef } from "./ItemList";
 import type { Missing } from "./ItemRow";
 import { ProjectMenu, useShownNested } from "./ProjectMenu";
-import { fetchHostTabs, pageHash, writeToken, type HostTab, type PageRoute, type SearchHit } from "./store";
+import { fetchHostTabs, itemHash, ON_GRAPH, pageHash, writeToken, type HostTab, type PageRoute, type SearchHit } from "./store";
 import { AreaPane } from "./AreaPane";
 import { ZoomFade } from "./ZoomFade";
 import { PanFromEdges } from "./PanFromEdges";
@@ -70,6 +70,8 @@ const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.s
 
 type View = "graph" | "calendar" | "board" | "plan";
 const VIEWS: View[] = ["graph", "calendar", "board", "plan"];
+/** The views of a host that shows the graph elsewhere (`openGraph` in `extensions.ts`). */
+const VIEWS_WITHOUT_GRAPH = VIEWS.filter((view) => view !== "graph");
 
 /** Toolbar icons, drawn inline in `currentColor` so they follow the theme and need no asset or icon library. */
 const icon = (paths: React.ReactNode) => (
@@ -174,18 +176,25 @@ export function App({
   plan,
   selection,
   focus,
+  asked,
+  onGraph,
   page,
   reload,
 }: {
   plan: Plan;
   selection: Selection;
   focus: string | null;
+  /** A new value each time the hash changes or is asked for again, so a link to an item closed since opens it again. */
+  asked: unknown;
+  /** Whether the link asks for its item on the graph (`ON_GRAPH`). */
+  onGraph: boolean;
   /** The built-in page the hash names, and where in it (`pageRouteOf`); null for a view. */
   page: PageRoute | null;
   reload: () => void;
 }) {
   const project = selection.project;
-  const { MenuActions, EmptyPlan } = useExtensions();
+  const { MenuActions, EmptyPlan, openGraph } = useExtensions();
+  const views = openGraph === undefined ? VIEWS : VIEWS_WITHOUT_GRAPH;
   // Manual layout is stored per project, since a node id is a ticket ref and those repeat across projects.
   const scope = project?.key ?? "";
   const items = project?.items ?? NO_ITEMS; // fetched once and held in state above, so the reference is stable
@@ -342,8 +351,19 @@ export function App({
     const area = selectedId?.split("-")[0];
     if (area !== undefined) expandArea(area);
   }, [selectedId, expandArea]);
-  useEffect(() => setSelectedId(focus), [focus]);
-  const [view, setViewShown] = usePreference<View>("attraverso.view", "graph", VIEWS);
+  const [view, setViewShown] = usePreference<View>("attraverso.view", openGraph === undefined ? "graph" : "plan", views);
+  // A link to an item opens it, and on the graph brings the map to it as "Show in the graph" does, unhidden first: a pan
+  // left waiting for a hidden card would fire whenever it was next drawn. The same link asked for again runs it again,
+  // but only when it names an item: a hash naming only a project would close the one open each time. One asking for the
+  // graph goes to it first; any other (a calendar entry from another project) keeps the view it was followed from.
+  useEffect(() => {
+    setSelectedId(focus);
+    const item = items.find((candidate) => candidate.id === focus);
+    if ((view !== "graph" && !onGraph) || item === undefined) return;
+    if (onGraph) setViewShown("graph");
+    bringBack(item, "graph");
+    setPanTo(item.id);
+  }, [focus, focus === null ? null : asked]);
   // Which of the built-in pages (a reviewer's PRs, `extensions.ts`) this host serves the data of, from its list of
   // packages; none where there are none, or no pages to look for.
   const { extensionTabs = true, pages = NO_PAGES } = useExtensions();
@@ -1051,7 +1071,7 @@ export function App({
   // remounts with that item open.
   const selectInProject = (key: string, ref: string) => {
     if (key === project?.key) setSelectedId(ref);
-    else window.location.hash = `${encodeURIComponent(key)}/${encodeURIComponent(ref)}`;
+    else window.location.hash = itemHash({ project: key, ref });
   };
   const pickFromPlan = (key: string, ref: string, place: TreePlace) => {
     if (key !== project?.key) leavePlace(key, place, hiddenStatuses);
@@ -1126,6 +1146,7 @@ export function App({
    *  card on the board. Brought back first if the filters hide it, as a search hit is. */
   const showIn = (item: RoadmapItem, target: View) => {
     setItemMenu(false);
+    if (target === "graph" && openGraph !== undefined) return openGraph(`${itemHash({ project: projectKey, ref: item.id })}${ON_GRAPH}`);
     bringBack(item, target);
     setView(target);
     if (target === "graph") setPanTo(item.id);
@@ -1151,9 +1172,9 @@ export function App({
     // Anything inside a nested plan's box (`VIEW-63.2`) opens that plan's own page, where it can be worked on: a card
     // with that item open, an area or anything else on the plan itself. Nothing in it is this plan's to open here.
     if (isElsewhere(node.id) && node.type !== "ghost") {
-      const key = encodeURIComponent(elsewhereProjectOf(node.id) ?? "");
+      const key = elsewhereProjectOf(node.id) ?? "";
       window.location.hash =
-        node.type === "item" || node.type === "ticket" ? `${key}/${encodeURIComponent((node.data as { item: RoadmapItem }).item.id)}` : key;
+        node.type === "item" || node.type === "ticket" ? itemHash({ project: key, ref: (node.data as { item: RoadmapItem }).item.id }) : encodeURIComponent(key);
       return;
     }
     // A nested plan's box opens that plan; a box of another project's placeholders, or a placeholder, opens that
@@ -1161,7 +1182,7 @@ export function App({
     const opened = projectOpened(node as RoadmapNode);
     if (opened !== undefined) {
       const ref = node.type === "ghost" ? (node.data as { ref: string }).ref : undefined;
-      window.location.hash = ref === undefined ? encodeURIComponent(opened) : `${encodeURIComponent(opened)}/${encodeURIComponent(ref)}`;
+      window.location.hash = ref === undefined ? encodeURIComponent(opened) : itemHash({ project: opened, ref });
       return;
     }
     if (node.type === "item" || node.type === "ticket") {
@@ -1522,7 +1543,7 @@ export function App({
           {/* On a wide screen search leads the sidebar, above the views (VIEW-73). */}
           {!narrow && searchButton}
           <div className="view-tabs" role="tablist" aria-label="View">
-            {VIEWS.map((candidate) => (
+            {views.map((candidate) => (
               <button
                 key={candidate}
                 className="toolbtn"
@@ -2005,7 +2026,7 @@ export function App({
               goToItem(item);
               setCameFrom({ area: areaShown });
             }}
-            onZoom={() => zoomToArea(areaShown)}
+            onZoom={openGraph === undefined ? () => zoomToArea(areaShown) : undefined}
             onClose={() => setAreaShown(null)}
           />
         )}

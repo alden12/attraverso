@@ -92,6 +92,8 @@ function Root({ extensions }: { extensions: ViewerExtensions }) {
         plan={plan}
         selection={selection}
         focus={page === null ? requested.item : null}
+        asked={requested}
+        onGraph={requested.onGraph}
         page={page}
         reload={load}
       />

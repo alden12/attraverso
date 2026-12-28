@@ -42,7 +42,8 @@ export function AreaPane({
   /** Refs the filters hide, dimmed rather than dropped, as the next list does. */
   hidden: Set<string>;
   onPick: (item: RoadmapItem) => void;
-  onZoom: () => void;
+  /** Fit its frame in the graph; absent where the graph is shown elsewhere. */
+  onZoom: (() => void) | undefined;
   onClose: () => void;
 }) {
   const counts = new Map(STATUS_KEYS.map((status) => [status, items.filter((item) => item.status === status).length]));
@@ -68,14 +69,16 @@ export function AreaPane({
     <aside className="detail" aria-label={`Area ${area}`}>
       <div className="detail__head">
         <div className="area-pane__tools">
-          <button className="chip area-pane__zoom" onClick={onZoom}>
-            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-              <circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-              <circle cx="8" cy="8" r="1.6" fill="currentColor" />
-              <path d="M8 0.5v2.5M8 13v2.5M0.5 8h2.5M13 8h2.5" stroke="currentColor" strokeWidth="1.5" />
-            </svg>
-            Fit to view
-          </button>
+          {onZoom !== undefined && (
+            <button className="chip area-pane__zoom" onClick={onZoom}>
+              <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                <circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                <circle cx="8" cy="8" r="1.6" fill="currentColor" />
+                <path d="M8 0.5v2.5M8 13v2.5M0.5 8h2.5M13 8h2.5" stroke="currentColor" strokeWidth="1.5" />
+              </svg>
+              Fit to view
+            </button>
+          )}
         </div>
         <button className="detail__close" onClick={onClose} aria-label="Close">
           ×
