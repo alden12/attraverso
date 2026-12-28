@@ -180,7 +180,7 @@ function RowBody({ row, colours, progress, onPick }: { row: TreeRow; onPick: (pr
             <AreaRing share={row.doneShare} colour={colours.get(row.project)?.[row.area]} />
           </span>
           <span className="plan-tree__name">{row.name}</span>
-          {row.name !== row.area && <span className="plan-tree__key">{row.area}</span>}
+          {row.name !== row.area && <span className="plan-tree__key" style={{ color: colours.get(row.project)?.[row.area] }}>{row.area}</span>}
           <span className="plan-tree__note">{row.openItems} open</span>
         </>
       );
