@@ -28,6 +28,7 @@ export type TreeRow = {
 );
 
 export const itemRowId = (project: string, ref: string) => `item:${project}/${ref}`;
+export const projectRowId = (project: string) => `project:${project}`;
 const areaRowId = (project: string, area: string) => `area:${project}/${area}`;
 
 interface Options {
@@ -42,7 +43,7 @@ export function planRows(projects: readonly TreeProject[], { hidden, isOpen }: O
   const loaded = new Set(projects.map((project) => project.key));
 
   const addProject = (project: TreeProject, depth: number, parent: string | null) => {
-    const id = `project:${project.key}`;
+    const id = projectRowId(project.key);
     const nested = projects.filter((each) => each.nestedIn === project.key);
     const shown = project.items.filter((item) => !hidden.has(item.status));
     const open = nested.length + shown.length === 0 ? null : isOpen(id, parent === null);

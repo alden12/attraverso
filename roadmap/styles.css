@@ -2550,6 +2550,16 @@ button.item-list__fold:hover {
 .plan-tree__row[aria-selected="true"] {
   background: var(--row-hover);
 }
+/* The project just picked in the switcher. */
+.plan-tree__row[data-flash] {
+  animation: plan-tree-flash 1.2s ease-out;
+}
+@keyframes plan-tree-flash {
+  from,
+  35% {
+    background: color-mix(in srgb, var(--accent, #4f9dff) 45%, transparent);
+  }
+}
 .plan-tree__row:focus-visible {
   outline: 2px solid var(--accent, #4f9dff);
   outline-offset: -2px;

@@ -6,13 +6,13 @@
  * One stop for the Tab key, the arrow keys moving within it: a tree of hundreds of rows, each a stop, would be a wall
  * to anyone getting past it with a keyboard. An area's button is a stop only while its row is the one.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { z } from "zod/mini";
 import { doneWords, type Progress } from "../scripts/nextBoard";
 import { STATUSES, type Status } from "../scripts/tickets";
 import { AreaRing, StatusSlot } from "./ItemList";
 import { ItemRow } from "./ItemRow";
-import { itemRowId, planRows, treeKey, unfoldedTo, type TreeProject, type TreeRow } from "./planOutline";
+import { itemRowId, planRows, projectRowId, treeKey, unfoldedTo, type TreeProject, type TreeRow } from "./planOutline";
 import { readPlace, type TreePlace } from "./planPlace";
 import { StatusIcon } from "./StatusIcon";
 import { readStored, writeStoredText } from "./stored";
@@ -48,11 +48,13 @@ interface Props {
   /** Both with the tree's place, to hand over if opening it switches project (`planPlace.ts`). */
   onPick: (project: string, ref: string, place: TreePlace) => void;
   onOpenArea: (project: string, area: string, place: TreePlace) => void;
+  /** Set to read the tree's place while it is up, for a project switch made from outside it. */
+  placeRef: RefObject<(() => TreePlace) | null>;
   /** Shown above the tree: the project switcher. */
   corner?: ReactNode;
 }
 
-export function PlanTree({ projects, project, colours, progress, hiddenStatuses, selected, reveal, onRevealed, onPick, onOpenArea, corner }: Props) {
+export function PlanTree({ projects, project, colours, progress, hiddenStatuses, selected, reveal, onRevealed, onPick, onOpenArea, placeRef, corner }: Props) {
   const [turned, setTurned] = useState<ReadonlySet<string>>(() => new Set(readStored(TURNED_KEY, z.array(z.string()), [])));
   useEffect(() => writeStoredText(TURNED_KEY, JSON.stringify([...turned])), [turned]);
   const rows = useMemo(
@@ -75,13 +77,17 @@ export function PlanTree({ projects, project, colours, progress, hiddenStatuses,
     scroll: scroller.current?.scrollTop ?? 0,
     focus: tree.current?.contains(document.activeElement) ? (document.activeElement?.closest<HTMLElement>("[data-row]")?.dataset.row ?? null) : null,
   });
-  // Back where it was left, when this mount is a switch made from the tree. Before the paint and before the selection's
+  useEffect(() => {
+    placeRef.current = place;
+    return () => void (placeRef.current = null);
+  }, [placeRef]);
+  // Back where it was left, when this mount is a switch made with the tree up. Before the paint and before the selection's
   // scroll below, which then finds its row in view and moves nothing.
-  const [left] = useState(() => readPlace(project)?.tree ?? null);
+  const [left] = useState(() => readPlace(project));
   useLayoutEffect(() => {
     if (left === null) return;
-    scroller.current?.scrollTo({ top: left.scroll });
-    if (left.focus !== null) element(left.focus)?.focus({ preventScroll: true });
+    scroller.current?.scrollTo({ top: left.tree.scroll });
+    if (left.tree.focus !== null) element(left.tree.focus)?.focus({ preventScroll: true });
   }, []);
 
   // An item opened from anywhere (a search hit, Next, a link) is shown where it sits: what holds it unfolds, and once
@@ -100,6 +106,14 @@ export function PlanTree({ projects, project, colours, progress, hiddenStatuses,
     element(scrollTo)?.scrollIntoView({ block: "nearest" });
     setScrollTo(null);
   }, [scrollTo, rows]);
+
+  // The project just picked in the switcher, lit up for a moment and brought into view like an item.
+  const [flashing, setFlashing] = useState(left?.flash ? projectRowId(project) : null);
+  useEffect(() => {
+    if (flashing === null) return;
+    setTurned((before) => unfoldedTo(flashing, before, projects, hiddenStatuses));
+    setScrollTo(flashing);
+  }, []);
 
   const [active, setActive] = useState<string | null>(null);
   const has = (id: string | null) => rows.some((row) => row.id === id);
@@ -138,6 +152,8 @@ export function PlanTree({ projects, project, colours, progress, hiddenStatuses,
             aria-level={row.depth + 1}
             aria-expanded={row.open ?? undefined}
             aria-selected={row.id === selectedId}
+            data-flash={row.id === flashing || undefined}
+            onAnimationEnd={() => setFlashing(null)}
             tabIndex={row.id === tabStop ? 0 : -1}
             onFocus={() => setActive(row.id)}
             style={{ paddingLeft: ROW_INSET + row.depth * INDENT }}

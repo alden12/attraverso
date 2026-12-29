@@ -1090,6 +1090,7 @@ export function App({
     selectInProject(key, ref);
     setCameFrom(null);
   };
+  const planPlace = useRef<(() => TreePlace) | null>(null);
   const openAreaFromPlan = (key: string, area: string, place: TreePlace) => {
     if (key === project?.key) return openArea(area);
     leavePlace(key, place, hiddenStatuses);
@@ -1463,6 +1464,8 @@ export function App({
   // Writing the hash is the navigation: `hashchange` re-runs the selection in `main.tsx`. A page shown stays shown, at
   // its route, since a page is the viewer's rather than the project's (VIEW-74.2.2): only the hash's project changes.
   const switchProject = (key: string) => {
+    const place = planPlace.current?.();
+    if (place !== undefined) leavePlace(key, place, hiddenStatuses, { flash: true });
     window.location.hash = shownPageKey === null ? encodeURIComponent(key) : pageHash(key, { key: shownPageKey, route: page?.route ?? null });
   };
   // On a wide screen the switcher is a menu of our own rather than the browser's list (a phone keeps that, for its own
@@ -1796,6 +1799,7 @@ export function App({
               onRevealed={() => setReveal(null)}
               onPick={pickFromPlan}
               onOpenArea={openAreaFromPlan}
+              placeRef={planPlace}
             />
           ) : view === "calendar" ? (
             <Calendar

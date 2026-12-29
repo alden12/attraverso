@@ -205,3 +205,25 @@ test("fits a phone, and is a tab in its bottom bar", async ({ page }) => {
   await about.click();
   await expect(page.getByRole("complementary", { name: "Area MCP" })).toBeVisible();
 });
+
+test("picking a project in the switcher lights up its row, unfolding to it and scrolling only when it is out of view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 }); // a phone's switcher, which the side bar has too
+  const pick = (key: string) => page.getByRole("combobox", { name: "Project" }).selectOption(key);
+  const lit = page.locator(".plan-tree__row[data-flash]");
+  await row(page, /^VIEW 60 open/).click();
+  await page.locator(".plan-tree").evaluate((tree) => tree.scrollTo({ top: 600 }));
+  await pick("sub");
+  await expect(lit).toHaveText(/The sub plan/);
+  await expect(row(page, "The sub plan")).toBeInViewport({ ratio: 1 });
+  await expect(lit).toHaveCount(0); // for a moment only
+  // In view already: lit where it is.
+  await page.locator(".plan-tree").evaluate((tree) => tree.scrollTo({ top: 0 }));
+  await pick("apm");
+  await expect(lit).toHaveText(/AI PM/);
+  expect(await scrolled(page)).toBe(0);
+  // Folded away under its parent: unfolded to.
+  await row(page, "AI PM").click();
+  await expect(row(page, "The sub plan")).toHaveCount(0);
+  await pick("sub");
+  await expect(lit).toHaveText(/The sub plan/);
+});
