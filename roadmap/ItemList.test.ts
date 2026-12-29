@@ -74,8 +74,8 @@ describe("what a row opens (VIEW-85)", () => {
     expect(membersOf("A-1", rows(["A-1.1"], ["A-1.1", "A-3"])).deps).toEqual(["A-3"]);
   });
 
-  it("keeps an unloaded plan's dep, which may be open, and drops a dangling one", () => {
-    expect(membersOf("A-1", rows([], ["gone:B-1", "A-9"])).deps).toEqual(["gone:B-1"]);
+  it("leaves out a dep whose plan is not loaded, and a dangling one", () => {
+    expect(membersOf("A-1", rows([], ["gone:B-1", "A-9"])).deps).toEqual([]);
   });
 });
 

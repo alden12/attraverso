@@ -137,19 +137,24 @@ describe("nextBoard", () => {
     ]);
   });
 
-  it("resolves another project's members in its plan, and draws an unloaded one as open", () => {
+  it("resolves another project's members in its plan, and ignores an unloaded one", () => {
     const items = [item("PUSH-2", "to-do", ["reviewer:ARCH-1", "reviewer:ARCH-2", "gone:OPS-1", "reviewer:ARCH-99"])];
     const elsewhere = new Map([["reviewer", [item("ARCH-1", "done"), item("ARCH-2", "in-progress"), item("ARCH-2.1")]]]);
     const [push] = nextBoard({ next: ["PUSH-2"], items, elsewhere }).next;
-    expect(push!.members.map((m) => [m.ref, m.item?.status ?? null, m.members])).toEqual([
+    expect(push!.members.map((m) => [m.ref, m.item.status, m.members])).toEqual([
       ["reviewer:ARCH-2", "in-progress", { done: 0, total: 1 }],
-      ["gone:OPS-1", null, null],
     ]);
-    // A dangling ref into a loaded plan is not counted; an unloaded one is, as open.
-    expect(push!.progress).toEqual({ done: 1, review: 0, inProgress: 1, total: 3 });
+    // Neither a dangling ref into a loaded plan nor an unloaded one is counted.
+    expect(push!.progress).toEqual({ done: 1, review: 0, inProgress: 1, total: 2 });
   });
 
-  it("counts a member's deps with its children, read in its own plan, context and dangling ones aside", () => {
+  it("keeps finished work finished when a plan it also needed isn't loaded", () => {
+    const items = [item("PUSH-1", "to-do", ["MCP-1", "gone:OPS-1"]), item("MCP-1", "done")];
+    const [push] = nextBoard({ next: ["PUSH-1"], items }).next;
+    expect(push).toMatchObject({ members: [], progress: null, done: [{ ref: "MCP-1" }] });
+  });
+
+  it("counts a member's deps with its children, read in its own plan, context, dangling and unloaded ones aside", () => {
     const items = [
       item("PUSH-1", "to-do", ["MCP-1", "reviewer:ARCH-1"]),
       item("MCP-1", "to-do", ["DATA-1", "DATA-2", "CTX-1", "NOPE-1", "gone:OPS-1"]),
@@ -162,7 +167,7 @@ describe("nextBoard", () => {
     const elsewhere = new Map([["reviewer", [item("ARCH-1", "to-do", ["ARCH-2"]), item("ARCH-2", "done")]]]);
     const [push] = nextBoard({ next: ["PUSH-1"], items, elsewhere }).next;
     expect(push!.members.map((m) => [m.ref, m.members])).toEqual([
-      ["MCP-1", { done: 2, total: 4 }],
+      ["MCP-1", { done: 2, total: 3 }],
       ["reviewer:ARCH-1", { done: 1, total: 1 }],
     ]);
   });

@@ -132,8 +132,7 @@ export async function toggleNext(db: Database, projectId: OwnedProjectId, ref: s
  *
  * **Another project's members are resolved among the owner's own projects**, as `get_item`'s links are: on the hosted
  * server another person's project can have the same key, and a dep names the owner's. One the owner has not loaded
- * is drawn as such and counted as open, so a push whose work lives in a nested plan reads as unfinished rather than
- * empty.
+ * is ignored (`nextBoard`).
  *
  * The Next list is `nextRefs`, so the positions it numbers are the ones a reader can see.
  */

@@ -370,7 +370,6 @@ function fmtTile(tile: BoardTile, lead: string): string[] {
   const counts = tile.progress ?? (tile.done.length === 0 ? null : { done: tile.done.length, total: tile.done.length });
   const progress = counts === null ? "" : ` (${counts.done} of ${counts.total} done)`;
   const members = tile.members.slice(0, MEMBERS_SHOWN).map((m) => {
-    if (m.item === null) return `  - ${m.ref} (its plan is not loaded)`;
     const children = m.members === null ? "" : ` (${m.members.done} of ${m.members.total} done)`;
     const place = m.position === null ? "" : ` (${m.position} on Next)`;
     return `  - ${fmtItem({ ref: m.ref, status: m.item.status, title: m.item.title })}${children}${place}`;

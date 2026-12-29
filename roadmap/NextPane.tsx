@@ -6,7 +6,7 @@
  * - **A tile is a jump, as the rows were**: clicking it, or a member, selects that item, which the graph and the detail
  *   pane already follow. A member of another project is shown with its key, and clicking it opens that project with
  *   the item selected, as a card in a nested plan's box on the graph does (Alden, 2026-12-14: it had done nothing, to
- *   keep the place, and read as broken). One whose plan is not loaded has nothing to open, so does nothing.
+ *   keep the place, and read as broken).
  * - **A tile with members folds**, from its own button so that clicking the tile still selects it. What is folded is
  *   kept in this browser per project, since a push folded away is folded away until it is wanted again.
  * - **A long lane lists its first few and opens out in place** (`MEMBERS_SHOWN`, the pack's cut): "And N more" lists
@@ -133,7 +133,7 @@ export function NextPane({
   /** Named beside the pane's heading, so which project's order this is never has to be inferred. */
   projectName: string;
   /** What a lane's rows need, as the item pane's lists have it: another project's member opens that project with the
-   *  item selected, and one whose plan is not loaded has nowhere to go. */
+   *  item selected. */
   rows: Rows;
   /** Select an item of this project, from a tile. */
   onPick: (ref: string) => void;
@@ -152,8 +152,7 @@ export function NextPane({
       <ExpandableRow
         className="next-tile__member"
         itemRef={m.ref}
-        // `nextBoard` drops a dangling dependency, so a member with no item is one whose plan is not loaded.
-        item={m.item === null ? "plan-not-loaded" : rows.resolve(m.ref)}
+        item={rows.resolve(m.ref)}
         rows={rows}
         extra={
           // An entry on Next drawn here rather than as its own tile keeps its number, said where the item is.

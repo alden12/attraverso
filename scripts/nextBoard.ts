@@ -13,13 +13,17 @@
  * back when what drew it leaves; a lane's member drawn higher up is named with where it is, since the lane's progress
  * still counts it.
  *
+ * **A dep whose plan isn't loaded is ignored**, in the lane and every count (Alden, 2026-12-26). Nothing says whether it
+ * is done, and counted as open it meant that opening one plan without another brought finished work back as active.
+ * The item's own list of deps still names it.
+ *
  * **There is no Now section** (Alden, 2026-12-21). It drew the Next entries in progress or in review above the list,
  * and a status says what was started, not what is being worked on: an entry left in progress by an earlier push that
  * never finished jumped above the order that was agreed. The order is the agreement, so it wins; a tile's status icon
  * still says what is under way. Before that it was every item in progress or in review anywhere, 17 tiles on this
  * plan, which is the same problem larger.
  */
-import { parentRef, splitScope, STATUS_ORDER, STATUS_VALUES, STATUSES, type RoadmapItem } from "./tickets";
+import { parentRef, splitScope, STATUS_ORDER, STATUSES, type RoadmapItem } from "./tickets";
 
 /** What the board needs of an item. `deps` may name another project's item as `key:REF`. */
 export type BoardItem = Pick<RoadmapItem, "id" | "status" | "title" | "deps">;
@@ -32,11 +36,9 @@ export interface Place {
 export interface BoardMember {
   /** As its tile names it: bare for this project's items, `key:REF` for another's. */
   ref: string;
-  /** Null when its plan is not loaded: drawn as such, and counted as open, since nothing says it is done. */
-  item: BoardItem | null;
+  item: BoardItem;
   /** Its own members, the children and deps it would lane as an entry, context ones aside: done, of all of them, as
-   *  the viewer's row counts them. Null when it has none. One of another plan counts in that plan, and one whose plan
-   *  is not loaded counts as not done. */
+   *  the viewer's row counts them. Null when it has none. One of another plan counts in that plan. */
   members: { done: number; total: number } | null;
   /** Its own place on Next when it is an entry there too, so the number is drawn where the item is (it is hidden as
    *  an entry, being drawn here); null when it is not on Next. */
@@ -116,17 +118,15 @@ export const describeGroupWith = <T>(group: PlaceGroup, refOf: (ref: string) => 
 /** `describeGroupWith` as one line of text. */
 export const describeGroup = (group: PlaceGroup): string => describeGroupWith(group, (ref) => ref).join("");
 
-const isOpen = (item: BoardItem | null): boolean => item === null || STATUSES[item.status].open;
+const isOpen = (item: BoardItem): boolean => STATUSES[item.status].open;
 
 /**
  * By `STATUS_ORDER`, as every listing: review first (Alden, 2026-12-15), since what is up for review is waiting on
  * someone now and leaving it under work still being built is how a pull request sits unread, then in progress, to-do
  * and planning. Ties fall to the place on Next, then the ref. Orders every lane's members, which are all open, so
  * done and context never meet it here.
- *
- * An item that can't be found (its plan isn't loaded) goes after every status, having none.
  */
-const statusRank = (item: BoardItem | null): number => (item === null ? STATUS_VALUES.length : STATUS_ORDER[item.status]);
+const statusRank = (item: BoardItem): number => STATUS_ORDER[item.status];
 
 /** Refs in reading order: this project's before another's, then by area, then numerically part by part, so
  *  `MCP-9` comes before `MCP-10`. */
@@ -169,7 +169,7 @@ const indexPlan = (items: readonly BoardItem[]): Plan => {
  * @param next the Next list as stored, in order; closed and unknown refs are skipped, their positions kept.
  * @param items every item of the project, closed ones included, since a group's progress counts its done members.
  * @param elsewhere the items of the other loaded projects by key, for members named `key:REF`. A key absent here is
- *   a plan that is not loaded, and its members are drawn as such.
+ *   a plan that is not loaded, and its members are ignored.
  */
 export function nextBoard({
   next,
@@ -212,21 +212,19 @@ export function nextBoard({
       if (seen.has(memberRef)) return;
       seen.add(memberRef);
       const { plan, bare, item } = lookup(memberRef);
-      if (item?.status === "context") return;
-      // A known project that lacks the ref is a dangling dep, which `apm:check` reports; only an unloaded plan's
-      // members are drawn without their item.
-      if (item === null && plan !== null) return;
+      // None found: its plan isn't loaded, or is and lacks it (a dangling dep, which `apm:check` reports).
+      if (item === null || item.status === "context") return;
       // Its own children and deps, each once, read in its own plan (a bare dep of another plan's item is that plan's),
-      // skipping a dangling one as a tile does.
-      const own = new Map<string, BoardItem | null>();
+      // skipping one not found as a tile does.
+      const own = new Map<string, BoardItem>();
       for (const child of plan?.children.get(bare) ?? []) own.set(child.id, child);
-      for (const dep of item?.deps ?? []) {
+      for (const dep of item.deps) {
         if (own.has(dep)) continue;
-        const found = splitScope(dep) === null ? { plan, item: plan?.byRef.get(dep) ?? null } : lookup(dep);
-        if (found.item !== null || found.plan === null) own.set(dep, found.item);
+        const found = splitScope(dep) === null ? plan?.byRef.get(dep) : lookup(dep).item;
+        if (found) own.set(dep, found);
       }
-      const counted = [...own.values()].filter((member) => member?.status !== "context");
-      const memberDone = counted.filter((member) => member?.status === "done").length;
+      const counted = [...own.values()].filter((member) => member.status !== "context");
+      const memberDone = counted.filter((member) => member.status === "done").length;
       members.push({
         ref: memberRef,
         item,
@@ -267,10 +265,10 @@ export function nextBoard({
     }
     // Nothing open, nothing to show progress on: an item whose members are all done is a plain row, its own icon
     // saying what it is (Alden, 2026-12-23, after a full bar and then a full ring both read as puzzles).
-    const finished = all.filter((member) => member.item?.status === "done").sort((a, b) => compareRefs(a.ref, b.ref));
+    const finished = all.filter((member) => member.item.status === "done").sort((a, b) => compareRefs(a.ref, b.ref));
     const done = finished.length;
-    const review = all.filter((member) => member.item?.status === "review").length;
-    const inProgress = all.filter((member) => member.item?.status === "in-progress").length;
+    const review = all.filter((member) => member.item.status === "review").length;
+    const inProgress = all.filter((member) => member.item.status === "in-progress").length;
     const anyOpen = members.length + away.length > 0;
     return {
       ref: item.id,

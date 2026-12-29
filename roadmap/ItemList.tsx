@@ -56,14 +56,14 @@ interface Props extends Rows {
 }
 
 /** What a row opens: its open sub-items and open deps (one also a sub-item listed once, there), as a Next lane lists
- *  them, with the progress of every one, done ones included, as a Next tile's bar counts. An unloaded plan's member is
- *  listed, since it may well be open; a dangling one is not, having nothing to show. */
+ *  them, with the progress of every one, done ones included, as a Next tile's bar counts. One not
+ *  found is left out, its plan not loaded or without it, as the Next board leaves it out (`nextBoard`). */
 export function membersOf(ref: string, rows: Pick<Rows, "resolve" | "childrenOf" | "depsOf">) {
   const all = rows.childrenOf(ref);
   const allDeps = rows.depsOf(ref).filter((dep) => !all.includes(dep));
   const open = (member: string) => {
     const item = rows.resolve(member);
-    return item === "plan-not-loaded" || (typeof item !== "string" && STATUSES[item.status].open);
+    return typeof item !== "string" && STATUSES[item.status].open;
   };
   const isDone = (member: string) => {
     const item = rows.resolve(member);

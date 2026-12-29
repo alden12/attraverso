@@ -718,7 +718,7 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     expect(reply).not.toContain("  - DATA-1");
   });
 
-  it("draws a parent member with its own members' done count, and an unloaded plan's member as such (PROJ-16)", async () => {
+  it("draws a parent member with its own members' done count, and leaves out an unloaded plan's member (PROJ-16)", async () => {
     const { db, ownerId } = await freshDb();
     const project = await createProjectWithDefaults(db, { key: "apm", name: "AI PM", type: "software", ownerId }, ACTOR);
     await seedBoard(db, project.id, FULL_BOARD_LIMIT + 1);
@@ -729,7 +729,8 @@ describe("set_next and the trimmed board (PROJ-8)", () => {
     await tools.get("set_next")!({ project: "apm", refs: ["PUSH-1"] });
 
     const pack = said(await tools.get("get_project")!({ project: "apm" }));
-    expect(pack).toContain("1. PUSH-1 [to-do] a release (0 of 2 done)\n  - MCP-1 [to-do] title 0 (1 of 2 done)\n  - gone:OPS-1 (its plan is not loaded)");
+    expect(pack).toContain("1. PUSH-1 [to-do] a release (0 of 1 done)\n  - MCP-1 [to-do] title 0 (1 of 2 done)");
+    expect(pack).not.toContain("gone:OPS-1");
   });
 
   it("reads the board back with get_next, word for word what set_next replied, and changes nothing", async () => {

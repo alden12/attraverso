@@ -297,13 +297,13 @@ describe("a dependency that names another project (PROJ-11)", () => {
     await close();
   });
 
-  it("draws an unresolved edge as a member whose plan is not loaded", async () => {
+  it("keeps an unresolved edge on its item, and leaves it out of the board", async () => {
     const { db, close, cloud } = await twoProjects();
     await editItem(db, { projectId: cloud, ref: "OPS-1", deps: ["nowhere:OPS-4"] }, ACTOR);
     await setNext(db, cloud, ["OPS-1"], ACTOR);
-    // Counted as open, since nothing says it is done, but drawn without its item, so a reader can tell it lives in a
-    // plan this one cannot see (`PROJ-16`).
-    expect((await boardOf(db, cloud)).next[0]?.members).toEqual([{ ref: "nowhere:OPS-4", item: null, members: null, position: null }]);
+    expect(await depsOf(db, cloud, "OPS-1")).toEqual(["nowhere:OPS-4"]);
+    // Nothing says whether it is done, so it is not work left to do (`PROJ-20`).
+    expect((await boardOf(db, cloud)).next[0]).toMatchObject({ members: [], progress: null });
     await close();
   });
 
