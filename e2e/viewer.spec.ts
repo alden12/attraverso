@@ -510,6 +510,20 @@ test.describe("the served store", () => {
     await expect(pane).toHaveCount(0);
   });
 
+  test("an item's menu closes on Escape, or as the map is pressed, and leaves the item open", async ({ page }) => {
+    await page.locator(".item-node", { hasText: "DATA-1" }).first().click();
+    const canvas = (await page.locator(".react-flow__pane").boundingBox())!;
+    // Pressed and not let go: the click that follows is the map's own, and closes the item too.
+    for (const close of [() => page.keyboard.press("Escape"), () => page.mouse.down()]) {
+      await page.getByRole("button", { name: "Show this item in" }).click();
+      await expect(page.getByRole("menu")).toBeVisible();
+      await page.mouse.move(canvas.x + 8, canvas.y + canvas.height - 8);
+      await close();
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      await expect(page.locator(".detail__id")).toHaveText("DATA-1");
+    }
+  });
+
   test("shows an area in the pane when its frame is clicked, and goes to an item from it (VIEW-49)", async ({ page }) => {
     const plat = items.filter((item) => item.area === "PLAT");
     const open = plat.filter((item) => item.status !== "done");

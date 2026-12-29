@@ -1998,47 +1998,47 @@ export function App({
                   ×
                 </button>
                 {itemMenu && (
-                    <div className="item-menu" role="menu" aria-label="Show this item in">
-                      {/* Into the agreed order or out of it (VIEW-46): only where the page can write, and not for a
-                          finished or `context` item (not open work), which the list drops on read anyway. */}
-                      {canWrite() && STATUSES[selected.status].open && (
+                  <div className="item-menu" role="menu" aria-label="Show this item in">
+                    {/* Into the agreed order or out of it (VIEW-46): only where the page can write, and not for a
+                        finished or `context` item (not open work), which the list drops on read anyway. */}
+                    {canWrite() && STATUSES[selected.status].open && (
+                      <button
+                        role="menuitem"
+                        className="item-menu__row"
+                        onClick={() => {
+                          const listed = next.some((item) => item.id === selected.id);
+                          setItemMenu(false);
+                          setInNext(project.key, selected.id, !listed)
+                            .catch((problem: unknown) => window.alert(problem instanceof Error ? problem.message : String(problem)))
+                            .finally(reload);
+                        }}
+                      >
+                        <span className="item-menu__glyph" aria-hidden="true">
+                          {next.some((item) => item.id === selected.id) ? "−" : "+"}
+                        </span>
+                        {next.some((item) => item.id === selected.id)
+                          ? `Remove from Next (#${next.findIndex((item) => item.id === selected.id) + 1})`
+                          : "Add to Next"}
+                      </button>
+                    )}
+                    {(embedded ? SHOWN_IN_EMBEDDED : VIEWS).map((target) => {
+                      // Only a dated item (or a finished one, which dates itself) has a day to land on.
+                      const undated = target === "calendar" && spanBy(selected, calendarDates) === null;
+                      return (
                         <button
+                          key={target}
                           role="menuitem"
                           className="item-menu__row"
-                          onClick={() => {
-                            const listed = next.some((item) => item.id === selected.id);
-                            setItemMenu(false);
-                            setInNext(project.key, selected.id, !listed)
-                              .catch((problem: unknown) => window.alert(problem instanceof Error ? problem.message : String(problem)))
-                              .finally(reload);
-                          }}
+                          disabled={undated}
+                          title={undated ? "It has no date, so it is not on the calendar" : undefined}
+                          onClick={() => showIn(selected, target)}
                         >
-                          <span className="item-menu__glyph" aria-hidden="true">
-                            {next.some((item) => item.id === selected.id) ? "−" : "+"}
-                          </span>
-                          {next.some((item) => item.id === selected.id)
-                            ? `Remove from Next (#${next.findIndex((item) => item.id === selected.id) + 1})`
-                            : "Add to Next"}
+                          {VIEW_ICONS[target]()}
+                          {`Show ${target === "graph" || target === "plan" ? "in" : "on"} the ${target}`}
                         </button>
-                      )}
-                      {(embedded ? SHOWN_IN_EMBEDDED : VIEWS).map((target) => {
-                        // Only a dated item (or a finished one, which dates itself) has a day to land on.
-                        const undated = target === "calendar" && spanBy(selected, calendarDates) === null;
-                        return (
-                          <button
-                            key={target}
-                            role="menuitem"
-                            className="item-menu__row"
-                            disabled={undated}
-                            title={undated ? "It has no date, so it is not on the calendar" : undefined}
-                            onClick={() => showIn(selected, target)}
-                          >
-                            {VIEW_ICONS[target]()}
-                            {`Show ${target === "graph" || target === "plan" ? "in" : "on"} the ${target}`}
-                          </button>
-                        );
-                      })}
-                    </div>
+                      );
+                    })}
+                  </div>
                 )}
               </>
             }

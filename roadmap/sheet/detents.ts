@@ -5,6 +5,9 @@
  * as it is there bar the detents themselves, which `Sheet.tsx` sets: a fix to one is a fix to the other. The MOBILE
  * refs are that project's.
  *
+ * Corrente's `useSheetDrag.ts` still needs three fixes made here: a throw keeps its speed (`thrownTo`), only the main
+ * button and the first finger drag, and a throw past the top is limited (`MAX_PAST_PX`).
+ *
  * A detent is expressed as **the fraction of the workspace the sheet covers**, so the
  * gesture maths is one unit whatever the screen: 0 is fully out of the way, 1 covers
  * everything. Keeping it a fraction rather

@@ -223,7 +223,8 @@ test("the toolbar's labels give way to the project's name in a narrow side bar",
   // Shown again, VS Code's webview is 300x150 for a moment, and the extension holds the page at its own width.
   await page.evaluate(() => (document.documentElement.style.width = "220px"));
   await page.setViewportSize({ width: 300, height: 150 });
-  await page.waitForTimeout(100);
+  await page.waitForFunction(() => window.innerWidth === 300);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); // handled by now
   await expect(label).toBeHidden();
   await page.evaluate(() => (document.documentElement.style.width = ""));
   await expect(label).toBeVisible();
@@ -262,7 +263,9 @@ test("a sheet thrown up keeps its speed, and springs back from past the top", as
   });
   await dragSheet(page, -320); // let go short of the top, which from rest it would only just reach
   await sheetAt(page, 1);
-  expect(await page.evaluate(() => window.past)).toBeGreaterThan(5);
+  const past = (await page.evaluate(() => window.past))!;
+  expect(past).toBeGreaterThan(5);
+  expect(past).toBeLessThanOrEqual(24); // however hard the throw, or the header goes out of sight
 });
 
 test("only the main button drags the sheet, and a tab pressed as it closes doesn't bring it back", async ({ page }) => {

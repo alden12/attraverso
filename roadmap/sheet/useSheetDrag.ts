@@ -36,6 +36,8 @@ const REST_POSITION = 0.4;
 const REST_VELOCITY = 8;
 /** Past the end stops the sheet gives, rather than hitting a wall. */
 const RUBBER_BAND = 0.22;
+/** The furthest above the panel the sheet is ever drawn, however hard it is thrown: `sheet.css` fills in this much below. */
+const MAX_PAST_PX = 24;
 
 export interface SheetDrag {
   /** Attach to the sheet element itself - it owns the transform. */
@@ -89,7 +91,10 @@ export function useSheetDrag({
       const node = sheetRef.current;
       if (!node) return;
       node.style.height = "100%";
-      node.style.transform = `translate3d(0, ${Math.round(workspaceHeight() * (1 - cover))}px, 0)`;
+      const top = workspaceHeight() * (1 - cover);
+      // Past the top it slows towards the limit rather than stopping dead at it.
+      const drawn = top < 0 ? (top * MAX_PAST_PX) / (MAX_PAST_PX - top) : top;
+      node.style.transform = `translate3d(0, ${Math.round(drawn)}px, 0)`;
     },
     [workspaceHeight],
   );
