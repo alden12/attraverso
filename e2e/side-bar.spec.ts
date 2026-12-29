@@ -195,3 +195,21 @@ test("the toolbar's labels give way to the project's name in a narrow side bar",
   await expect(label).toBeHidden();
   await expect(page.getByRole("button", { name: "Graph", exact: true })).toBeVisible();
 });
+
+test("the sheet's buttons are evenly spaced and level, with an item's menu and without", async ({ page }) => {
+  await openSideBar(page);
+  const middles = async (names: string[]) => {
+    const boxes = await Promise.all(names.map((name) => page.locator(".sheet").getByRole("button", { name, exact: true }).boundingBox()));
+    return boxes.map((box) => ({ x: Math.round(box!.x + box!.width / 2), y: Math.round(box!.y + box!.height / 2) }));
+  };
+  await nextList(page).locator(".next-tile__main").first().click();
+  await sheetAt(page, 0.5);
+  const [grow, menu, close] = await middles(["Maximise", "Show this item in", "Close"]);
+  expect(menu!.x - grow!.x).toBe(close!.x - menu!.x);
+  expect(new Set([grow!.y, menu!.y, close!.y]).size).toBe(1);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.locator(".sheet input").first()).toBeVisible();
+  const [alone, shut] = await middles(["Maximise", "Close"]);
+  expect(shut!.x - alone!.x).toBe(close!.x - menu!.x);
+  expect(alone!.y).toBe(shut!.y);
+});

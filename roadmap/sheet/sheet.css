@@ -42,22 +42,43 @@
   background: var(--muted);
   opacity: 0.6;
 }
-/* In the row of the content's own buttons, left of them. */
+/* The header's buttons: one size, evenly spaced, the sheet's own to the left of its content's. */
+.sheet {
+  --tool: 28px;
+  --tool-gap: 4px;
+}
+.sheet .detail__head {
+  padding-right: 8px;
+}
+.sheet .detail__tools {
+  gap: var(--tool-gap);
+}
+.sheet :is(.detail__icon, .detail__close:not(.detail__back)) {
+  display: grid;
+  place-items: center;
+  width: var(--tool);
+  height: var(--tool);
+  padding: 0;
+}
 .sheet__size {
   position: absolute;
   z-index: 3;
-  top: 16px;
-  right: 66px;
+  top: 18px;
+  right: calc(8px + var(--tool) + var(--tool-gap));
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 28px;
+  width: var(--tool);
+  height: var(--tool);
   padding: 0;
   border: 0;
   border-radius: 6px;
   background: none;
   color: var(--muted);
   cursor: pointer;
+}
+/* An item's header has a menu beside its close button. */
+.sheet:has(.detail__icon) .sheet__size {
+  right: calc(8px + 2 * (var(--tool) + var(--tool-gap)));
 }
 .sheet__size:hover {
   color: var(--text);

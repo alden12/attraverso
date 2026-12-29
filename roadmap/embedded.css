@@ -195,8 +195,7 @@
   scrollbar-width: thin;
 }
 .app[data-embedded] .detail__head {
-  min-height: 28px;
-  padding: 0 10px 4px 14px;
+  padding: 0 8px 4px 14px;
   border-bottom: 0;
   background: var(--panel);
 }
