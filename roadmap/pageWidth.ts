@@ -9,11 +9,10 @@ import { useSyncExternalStore } from "react";
  * media queries still saw 300px and drew the phone layout for a frame or two: the Next pane went, the toolbar
  * wrapped, the graph culled the cards that had left its smaller canvas and drew them all again a moment later.
  *
- * So the width is the larger of the window's and `<html>`'s, and the narrow rules key off attributes on `<html>`
- * that say which lines it is under. In a browser `<html>` is never wider than the window, so this is the window's
- * width, exactly what the media queries read. Container queries were the other way to read an element, and they do
- * not fit: a query container also becomes the box `position: fixed` pins to, and the Reviews page scrolls the
- * window with panes fixed to it.
+ * So the width is `<html>`'s while a host holds it at one (a side bar's can be under the 300px too), and otherwise the
+ * window's, exactly what the media queries read, and the narrow rules key off attributes on `<html>` that say which
+ * lines it is under. Container queries were the other way to read an element, and they do not fit: a query container
+ * also becomes the box `position: fixed` pins to, and the Reviews page scrolls the window with panes fixed to it.
  */
 
 /**
@@ -24,14 +23,20 @@ import { useSyncExternalStore } from "react";
  */
 export const NARROW_PX = 640;
 
+/** The widest a host that is always a phone is laid out: under every line of the phone's layout. */
+const PHONE_PX = 600;
+
 /**
  * Each line the stylesheet has a rule for, as the attribute set on `<html>` at or under it: `:root[data-upto-640]`
  * stands where `@media (max-width: 640px)` did, and `:root:not([data-upto-640])` for wider than that.
  */
-const LINES = [600, NARROW_PX] as const;
+const LINES = [259, PHONE_PX, NARROW_PX] as const;
 export const uptoAttribute = (line: (typeof LINES)[number]): string => `data-upto-${line}`;
 
-export const pageWidth = (): number => Math.max(window.innerWidth, document.documentElement.getBoundingClientRect().width);
+export const pageWidth = (): number => {
+  const html = document.documentElement;
+  return html.style.width === "" ? window.innerWidth : html.getBoundingClientRect().width;
+};
 
 const listeners = new Set<() => void>();
 let width = 0;
@@ -47,7 +52,7 @@ function update(): void {
 
 /** A host that is always laid out as a phone, however wide it is dragged: VS Code's side bar (`DIST-28.4`). */
 let alwaysPhone = false;
-const laidOutWidth = (): number => (alwaysPhone ? Math.min(pageWidth(), ...LINES) : pageWidth());
+const laidOutWidth = (): number => (alwaysPhone ? Math.min(pageWidth(), PHONE_PX) : pageWidth());
 
 /**
  * Set the attributes now, before the first render, and keep them current. Called by `mountViewer`, which runs after

@@ -2,6 +2,13 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./console";
 import { answerItemsFromServedStore } from "./stubbedStore";
 
+declare global {
+  interface Window {
+    /** How far above the panel the sheet has been, for the throw's test. */
+    past?: number;
+  }
+}
+
 /** What the VS Code side bar needs of the viewer (`DIST-28`): its own layout, a graph shown elsewhere, and links to it. */
 const item = (ref: string) => ({ ref, area: ref.split("-")[0]!, title: `the ${ref} work`, status: ref === "VIEW-30" ? "done" : "to-do", parent: null });
 const PLAN = { path: "/tmp/repo/attraverso.yaml", store: { projects: [{ key: "apm", name: "AI PM", areas: [], items: ["CTX", "DATA", "MCP", "VIEW"].flatMap((area) => Array.from({ length: 30 }, (_, at) => item(`${area}-${at + 1}`))), next: Array.from({ length: 30 }, (_, at) => `MCP-${at + 1}`) }] } };
@@ -55,13 +62,13 @@ const sheetAt = async (page: Page, share: number) => {
   }).toBe(share * 100);
 };
 /** Dragged by its top edge, or anywhere on the header under it. */
-const dragSheet = async (page: Page, by: number, held = ".sheet__handle") => {
+const dragSheet = async (page: Page, by: number, held = ".sheet__handle", button: "left" | "right" = "left") => {
   const grip = (await page.locator(held).boundingBox())!;
   const [x, y] = [grip.x + grip.width * 0.6, grip.y + grip.height / 2];
   await page.mouse.move(x, y);
-  await page.mouse.down();
+  await page.mouse.down({ button });
   await page.mouse.move(x, y + by, { steps: 8 });
-  await page.mouse.up();
+  await page.mouse.up({ button });
 };
 
 test("an item opens in a sheet over half the list, its row scrolled clear of it, and clicked again it closes", async ({ page }) => {
@@ -213,6 +220,13 @@ test("the toolbar's labels give way to the project's name in a narrow side bar",
   await page.setViewportSize({ width: 220, height: 700 });
   await expect(label).toBeHidden();
   await expect(page.getByRole("button", { name: "Graph", exact: true })).toBeVisible();
+  // Shown again, VS Code's webview is 300x150 for a moment, and the extension holds the page at its own width.
+  await page.evaluate(() => (document.documentElement.style.width = "220px"));
+  await page.setViewportSize({ width: 300, height: 150 });
+  await page.waitForTimeout(100);
+  await expect(label).toBeHidden();
+  await page.evaluate(() => (document.documentElement.style.width = ""));
+  await expect(label).toBeVisible();
 });
 
 test("the sheet's buttons are evenly spaced and level, with an item's menu and without", async ({ page }) => {
@@ -231,4 +245,56 @@ test("the sheet's buttons are evenly spaced and level, with an item's menu and w
   const [alone, shut] = await middles(["Maximise", "Close"]);
   expect(shut!.x - alone!.x).toBe(close!.x - menu!.x);
   expect(alone!.y).toBe(shut!.y);
+});
+
+test("a sheet thrown up keeps its speed, and springs back from past the top", async ({ page }) => {
+  await openSideBar(page);
+  await nextList(page).getByRole("button", { name: "MCP-1 the" }).click();
+  await sheetAt(page, 0.5);
+  await page.evaluate(() => {
+    const [sheet, body] = [document.querySelector(".sheet")!, document.querySelector(".body")!];
+    const watch = () => {
+      const past = body.getBoundingClientRect().top - sheet.getBoundingClientRect().top;
+      window.past = Math.max(window.past ?? 0, past);
+      requestAnimationFrame(watch);
+    };
+    watch();
+  });
+  await dragSheet(page, -320); // let go short of the top, which from rest it would only just reach
+  await sheetAt(page, 1);
+  expect(await page.evaluate(() => window.past)).toBeGreaterThan(5);
+});
+
+test("only the main button drags the sheet, and a tab pressed as it closes doesn't bring it back", async ({ page }) => {
+  await openSideBar(page);
+  await nextList(page).getByRole("button", { name: "MCP-1 the" }).click();
+  await sheetAt(page, 0.5);
+  await dragSheet(page, -320, ".sheet__handle", "right");
+  await sheetAt(page, 0.5);
+  await dragSheet(page, 300);
+  await page.getByRole("tab", { name: "Plan" }).click();
+  await expect(page.locator(".sheet")).toHaveCount(0);
+});
+
+test("an item's menu closes on its own, and showing the item in the plan makes a filled sheet give way", async ({ page }) => {
+  await openSideBar(page);
+  await page.getByRole("tab", { name: "Plan" }).click();
+  await page.getByRole("treeitem", { name: /^▸?\s*DATA/ }).click();
+  const row = page.getByRole("treeitem", { name: /DATA-1 / });
+  await row.getByRole("button").click();
+  const [button, menu] = [page.getByRole("button", { name: "Show this item in" }), page.getByRole("menu")];
+  const closers = [() => page.keyboard.press("Escape"), () => page.locator(".topbar__title").click({ position: { x: 1, y: 1 } }), () => button.click(), () => page.locator(".sheet__handle").click()];
+  for (const close of closers) {
+    await button.click();
+    await expect(menu).toBeVisible();
+    await close();
+    await expect(menu).toHaveCount(0);
+    await sheetAt(page, 0.5);
+  }
+  await page.getByRole("button", { name: "Maximise" }).click();
+  await sheetAt(page, 1);
+  await button.click();
+  await page.getByRole("menuitem", { name: "Show in the plan" }).click();
+  await sheetAt(page, 0.5);
+  await expect.poll(async () => (await page.locator(".sheet").boundingBox())!.y - (await row.boundingBox())!.y).toBeGreaterThan(20);
 });

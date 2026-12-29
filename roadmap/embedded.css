@@ -61,9 +61,9 @@
   display: block;
   font-size: 9.5px;
 }
-/* Too narrow for the labels and the project's name, the name wins and the buttons are icons alone. The window is the
-   side bar here, so a media query reads the right width. Each button added needs about 40px more. */
-@media (max-width: 259px) {
+/* Too narrow for the labels and the project's name, the name wins and the buttons are icons alone. Each button
+   added needs about 40px more. */
+:root[data-upto-259] {
   .app[data-embedded] .topbar {
     height: 42px;
   }

@@ -3,9 +3,8 @@
  * stays live and never moves, where a pane above or beside the list would squeeze or shift it.
  *
  * Drag it by its top edge or anywhere on its content's header, up to fill the panel, down to halve or close it, or press
- * the button. It rests at exactly half
- * whatever it holds, so its edge is always in the same place. The gesture is Corrente's (`useSheetDrag.ts`,
- * `detents.ts`); only the detents and the look are this one's.
+ * the button. It rests at exactly half whatever it holds, so its edge is always in the same place. The gesture is
+ * Corrente's (`useSheetDrag.ts`, `detents.ts`); only the detents and the look are this one's.
  */
 import { useCallback, useEffect, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { icon } from "../icons";
@@ -20,8 +19,8 @@ const CLOSE_MS = 200;
 
 /** What the sheet is held by: its own edge, and the header of whatever it shows. The drag leaves buttons alone itself. */
 const HOLD = ".sheet__handle, .detail__head";
-/** In that header, but an open menu's: a drag would take the click that closes it. */
-const NOT_HELD = ".item-menu, .settings__backdrop";
+/** In that header, but an open menu's: a drag would take the click on it. */
+const NOT_HELD = ".item-menu";
 const onHold = (target: EventTarget) => target instanceof Element && target.closest(HOLD) !== null && target.closest(NOT_HELD) === null;
 
 const GrowIcon = () => icon(<path d="M6 14l6-6 6 6" />);
@@ -44,7 +43,7 @@ export function Sheet({ elementRef, behind, holds, onClose, children }: Props) {
   const [wasBehind, setWasBehind] = useState(behind);
   if (behind !== wasBehind) {
     setWasBehind(behind);
-    setDetent("half");
+    if (detent === "full") setDetent("half");
   }
   const [held, setHeld] = useState(holds);
   if (holds !== held) {
@@ -66,10 +65,10 @@ export function Sheet({ elementRef, behind, holds, onClose, children }: Props) {
     return () => clearTimeout(timer);
   }, [detent, onClose]);
 
-  // On the way down, before a source's popover closes itself: with one open, Escape is for that.
+  // On the way down, before a source's popover or the item's menu closes itself: with one open, Escape is for that.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && document.querySelector(".refs-panel") === null) onClose();
+      if (event.key === "Escape" && document.querySelector(".refs-panel, .item-menu") === null) onClose();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);

@@ -59,8 +59,9 @@ export interface ViewerExtensions {
   extensionTabs?: boolean;
   /**
    * How this host shows the graph somewhere roomier than here: VS Code's side bar opens it in an editor tab (`DIST-28.2`).
-   * Given, the viewer has the phone's layout at any width, with Home and Plan as its tabs (`Embedded.tsx`), and an item's "Show in the graph" calls this with
-   * the hash that opens it; its Graph button calls it with none, for the graph as it was left.
+   * Given, the viewer has the phone's layout at any width, with Home and Plan as its tabs (`Embedded.tsx`), and an
+   * item's "Show in the graph" calls this with the hash that opens it; its Graph button calls it with none, for the
+   * graph as it was left.
    */
   openGraph?: (hash?: string) => void;
   /**

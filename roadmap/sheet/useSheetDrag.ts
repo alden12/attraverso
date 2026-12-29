@@ -178,8 +178,12 @@ export function useSheetDrag({
    * before it dropped to Half. Positioning before the browser paints removes the flash.
    */
   const placed = useRef(false);
+  /** Where a throw is already springing to: following its detent change here would restart it from rest. */
+  const thrownTo = useRef<Detent | null>(null);
   useLayoutEffect(() => {
-    if (dragRef.current) return;
+    const thrown = thrownTo.current === detent;
+    thrownTo.current = null;
+    if (dragRef.current || thrown) return;
     if (!placed.current) {
       placed.current = true;
       commit(detents[detent]);
@@ -192,6 +196,8 @@ export function useSheetDrag({
 
   const onPointerDown = useCallback(
     (event: React.PointerEvent) => {
+      // Only the main button drags, and a second finger doesn't take over from the first.
+      if (event.button !== 0 || dragRef.current) return;
       // Buttons inside the header keep their taps; everything else is drag surface.
       if ((event.target as HTMLElement).closest("button, a, input, select")) return;
       stopSpring();
@@ -241,7 +247,9 @@ export function useSheetDrag({
       const landing = projectDetent(coverRef.current, velocity, height, detents);
       springTo(detents[landing], velocity);
       // The one React write in the whole gesture, and only if it actually moved.
-      if (landing !== detent) onDetentChange(landing);
+      if (landing === detent) return;
+      thrownTo.current = landing;
+      onDetentChange(landing);
     },
     [detent, detents, onDetentChange, onTap, springTo, workspaceHeight],
   );

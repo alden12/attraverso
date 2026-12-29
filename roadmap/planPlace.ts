@@ -20,7 +20,8 @@ export type TreePlace = z.infer<typeof TreePlaceSchema>;
 const PlaceSchema = z.object({ at: z.string(), tree: TreePlaceSchema, hidden: z.array(z.enum(STATUS_VALUES)), flash: z.boolean() });
 type Place = z.infer<typeof PlaceSchema>;
 
-/** Leave the place for the mount of the project `at`, whose row it lights up for a moment if `flash`. Without storage the switch just starts the tree afresh. */
+/** Leave the place for the mount of the project `at`, whose row it lights up for a moment if `flash`. Without storage the
+ *  switch just starts the tree afresh. */
 export function leavePlace(at: string, tree: TreePlace, hidden: ReadonlySet<Status>, { flash = false } = {}): void {
   try {
     sessionStorage.setItem(KEY, JSON.stringify({ at, tree, hidden: [...hidden], flash } satisfies Place));

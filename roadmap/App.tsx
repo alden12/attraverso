@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod/mini";
 import { readStoredText, writeStoredText } from "./stored";
 import { UpdateToast } from "./UpdateToast";
+import { useDismiss } from "./useDismiss";
 import {
   ReactFlow,
   Background,
@@ -658,6 +659,9 @@ export function App({
   // The day the calendar should open on, when an item is shown there from its menu.
   const [calendarFocus, setCalendarFocus] = useState<{ date: string; nonce: number } | null>(null);
   useEffect(() => setItemMenu(false), [selectedId]);
+  useDismiss(itemMenu, setItemMenu, ".detail__tools");
+  // Counts the item menu's asks for a view, so a sheet filling a side bar makes way even for the view already behind it.
+  const [viewAsks, setViewAsks] = useState(0);
   // Whether the graph on screen has started: the instance in `flow` outlives an unmount, so arriving from the
   // calendar or the board, a pan aimed at it went to a graph no longer drawn and was then dropped as done.
   const [flowReady, setFlowReady] = useState(false);
@@ -1162,6 +1166,7 @@ export function App({
     if (target === "graph" && openGraph !== undefined) return openGraph(`${itemHash({ project: projectKey, ref: item.id })}${ON_GRAPH}`);
     bringBack(item, target);
     setView(target);
+    setViewAsks((asks) => asks + 1);
     if (target === "graph") setPanTo(item.id);
     if (target === "board" || target === "plan") setReveal({ ref: item.id, nonce: Date.now() });
     const span = spanBy(item, calendarDates);
@@ -1956,7 +1961,7 @@ export function App({
         {/* The pane docks beside the view on a wide screen and floats over it on a phone, which has no room to
             share; floating, it is only as tall as what it holds, so a short one leaves the view below it showing. */}
         {paneOpen && (
-          <PaneFrame elementRef={paneRef} width={paneWidth} onResizeStart={startResize} sheet={embedded ? { behind: view, holds: selectedId ?? areaShown ?? listShown ?? "", onClose: closePane } : null}>
+          <PaneFrame elementRef={paneRef} width={paneWidth} onResizeStart={startResize} sheet={embedded ? { behind: `${view} ${viewAsks}`, holds: selectedId ?? areaShown ?? listShown ?? "", onClose: closePane } : null}>
         {selected && project !== null && (
           <ItemPane
             item={selected}
@@ -1993,8 +1998,6 @@ export function App({
                   ×
                 </button>
                 {itemMenu && (
-                  <>
-                    <div className="settings__backdrop" onClick={() => setItemMenu(false)} />
                     <div className="item-menu" role="menu" aria-label="Show this item in">
                       {/* Into the agreed order or out of it (VIEW-46): only where the page can write, and not for a
                           finished or `context` item (not open work), which the list drops on read anyway. */}
@@ -2036,7 +2039,6 @@ export function App({
                         );
                       })}
                     </div>
-                  </>
                 )}
               </>
             }
