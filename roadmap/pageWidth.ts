@@ -38,18 +38,23 @@ let width = 0;
 let watching = false;
 
 function update(): void {
-  const now = pageWidth();
+  const now = laidOutWidth();
   if (now === width) return;
   width = now;
   for (const line of LINES) document.documentElement.toggleAttribute(uptoAttribute(line), width <= line);
   listeners.forEach((listener) => listener());
 }
 
+/** A host that is always laid out as a phone, however wide it is dragged: VS Code's side bar (`DIST-28.4`). */
+let alwaysPhone = false;
+const laidOutWidth = (): number => (alwaysPhone ? Math.min(pageWidth(), ...LINES) : pageWidth());
+
 /**
  * Set the attributes now, before the first render, and keep them current. Called by `mountViewer`, which runs after
  * a host's own entry has set itself up, so a host's resize listener (the extension's) runs before this one does.
  */
-export function watchPageWidth(): void {
+export function watchPageWidth({ phone = false } = {}): void {
+  alwaysPhone = phone;
   update();
   if (watching) return;
   watching = true;
@@ -65,5 +70,5 @@ const subscribe = (listener: () => void) => {
 
 /** Whether the viewer is laid out narrow, kept current, for the components that change with it. */
 export function useNarrow(): boolean {
-  return useSyncExternalStore(subscribe, () => (width === 0 ? pageWidth() : width) <= NARROW_PX);
+  return useSyncExternalStore(subscribe, () => (width === 0 ? laidOutWidth() : width) <= NARROW_PX);
 }

@@ -24,6 +24,9 @@ import { Copyright } from "./Copyright";
 // for (VIEW-4).
 import { canWrite, emptyViewNotice, saveLayout, setInNext, type Plan, type Selection } from "./store";
 import { useExtensions, type ViewerPage } from "./extensions";
+import { EMBEDDED_VIEWS, Home, useRowAboveSheet } from "./Embedded";
+import { PaneFrame } from "./PaneFrame";
+import { GraphIcon, HomeIcon, icon, MoreIcon } from "./icons";
 import { areaOf, areasOf, parentRef, STATUSES, type Status, splitScope } from "../scripts/tickets";
 import { areaColours, areaIdFor, areaOfId, boundsOf, buildGraph, buildEdges, EDGE_LIT, EDGE_REST, elsewhereProjectOf, endOnBoxes, filteredOut, foreignBoxIdFor, isAreaId, isElsewhere, memoryOf, nestedEdges, overviewIdFor, remembered, type ColourMode, type LayoutMemory, type NestedPlan, type RoadmapNode } from "./graph";
 import { ItemNodeView } from "./ItemNode";
@@ -68,24 +71,18 @@ const NO_REFS: string[] = [];
 /** A label in sentence case: buttons say "Expand all", where a value they are built from is lower case. */
 const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-type View = "graph" | "calendar" | "board" | "plan";
-const VIEWS: View[] = ["graph", "calendar", "board", "plan"];
-/** The views of a host that shows the graph elsewhere (`openGraph` in `extensions.ts`). */
-const VIEWS_WITHOUT_GRAPH = VIEWS.filter((view) => view !== "graph");
+const VIEWS = ["graph", "calendar", "board", "plan"] as const;
+/** Home is the side bar's alone (`Embedded.tsx`). */
+type View = (typeof VIEWS)[number] | "home";
+/** Where an item can be shown from a side bar: it has no board or calendar. */
+const SHOWN_IN_EMBEDDED = ["graph", "plan"] as const;
 
-/** Toolbar icons, drawn inline in `currentColor` so they follow the theme and need no asset or icon library. */
-const icon = (paths: React.ReactNode) => (
-  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {paths}
-  </svg>
-);
 const CalendarIcon = () => icon(<><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>);
 // Three columns of cards, the shape of the board.
 const BoardIcon = () => icon(<><rect x="2.5" y="4" width="5" height="16" rx="1.5" /><rect x="9.5" y="4" width="5" height="10" rx="1.5" /><rect x="16.5" y="4" width="5" height="13" rx="1.5" /></>);
 // A box with two branching off it: a tree.
 const PlanIcon = () => icon(<><rect x="2" y="2" width="10" height="4.5" rx="1.5" /><rect x="12" y="9.75" width="10" height="4.5" rx="1.5" /><rect x="12" y="17.5" width="10" height="4.5" rx="1.5" /><path d="M6 6.5v13.25h6M6 12h6" /></>);
-const VIEW_ICONS: Record<View, () => React.JSX.Element> = { graph: () => <GraphIcon />, calendar: () => <CalendarIcon />, board: () => <BoardIcon />, plan: () => <PlanIcon /> };
-const GraphIcon = () => icon(<><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="8" r="2.5" /><circle cx="9" cy="18" r="2.5" /><path d="M8.3 7.2l7.4 0.6M7 8.4l1.6 7.2" /></>);
+const VIEW_ICONS: Record<View, () => React.JSX.Element> = { home: () => <HomeIcon />, graph: () => <GraphIcon />, calendar: () => <CalendarIcon />, board: () => <BoardIcon />, plan: () => <PlanIcon /> };
 /** No built-in pages, from a host that adds none: one array, so a hook's dependency on it holds still. */
 const NO_PAGES: readonly ViewerPage[] = [];
 // Two branches meeting: the usual sign for a pull request.
@@ -117,8 +114,6 @@ const VIEWER_VERSION: string | null = typeof __ATTRAVERSO_VERSION__ === "string"
 const LIST_KINDS = ["next", "search", "view"] as const;
 type ListKind = (typeof LIST_KINDS)[number];
 
-// Three dots stacked: the usual "more" menu.
-const MoreIcon = () => icon(<><circle cx="12" cy="5" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="12" cy="19" r="1.4" /></>);
 // A circular arrow: start again.
 const ResetIcon = () => icon(<><path d="M4 12a8 8 0 1 0 2.3-5.6" /><path d="M4 4v4h4" /></>);
 const MapIcon = () => icon(<><path d="M9 4l-6 2v14l6-2 6 2 6-2V4l-6 2-6-2z" /><path d="M9 4v14M15 6v14" /></>);
@@ -194,7 +189,9 @@ export function App({
 }) {
   const project = selection.project;
   const { MenuActions, EmptyPlan, openGraph } = useExtensions();
-  const views = openGraph === undefined ? VIEWS : VIEWS_WITHOUT_GRAPH;
+  // In a side bar, whose host shows the graph elsewhere: the phone's layout, with what `Embedded.tsx` adds.
+  const embedded = openGraph !== undefined;
+  const views = embedded ? EMBEDDED_VIEWS : VIEWS;
   // Manual layout is stored per project, since a node id is a ticket ref and those repeat across projects.
   const scope = project?.key ?? "";
   const items = project?.items ?? NO_ITEMS; // fetched once and held in state above, so the reference is stable
@@ -243,6 +240,7 @@ export function App({
   const [handover] = useState(readHandover);
   useEffect(() => sessionStorage.removeItem(HANDOVER), []);
   const [listShown, setListShown] = useState<ListKind | null>(() => {
+    if (embedded) return null; // its lists are the views
     if (handover?.kind === "next" && handover.at === selection.project?.key) return "next";
     const kept = readStoredText(LIST_KEY, z.enum([...LIST_KINDS, "none"]), "none");
     return kept === "none" ? null : kept;
@@ -314,6 +312,11 @@ export function App({
     setAreaShown(null);
     setListShown(kind);
   }
+  const closePane = useCallback(() => {
+    setSelectedId(null);
+    setAreaShown(null);
+    setListShown(null);
+  }, []);
   /** Back from an item to where it was opened from. */
   const goBack = (from: CameFrom) => {
     setCameFrom(null);
@@ -351,7 +354,7 @@ export function App({
     const area = selectedId?.split("-")[0];
     if (area !== undefined) expandArea(area);
   }, [selectedId, expandArea]);
-  const [view, setViewShown] = usePreference<View>("attraverso.view", openGraph === undefined ? "graph" : "plan", views);
+  const [view, setViewShown] = usePreference<View>("attraverso.view", embedded ? "home" : "graph", views);
   // A link to an item opens it, and on the graph brings the map to it as "Show in the graph" does, unhidden first: a pan
   // left waiting for a hidden card would fire whenever it was next drawn. The same link asked for again runs it again,
   // but only when it names an item: a hash naming only a project would close the one open each time. One asking for the
@@ -1011,6 +1014,8 @@ export function App({
   // computed, since the answer changes with scrolling, with an item's details arriving, with a section opening
   // and with a resize; the scroller is looked up each time, because what the pane holds swaps it for another.
   const paneRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+  useRowAboveSheet(viewRef, embedded ? (selectedId ?? areaShown) : null, view);
   useEffect(() => {
     const pane = paneRef.current;
     if (!paneOpen || pane === null) return;
@@ -1073,7 +1078,14 @@ export function App({
     if (key === project?.key) setSelectedId(ref);
     else window.location.hash = itemHash({ project: key, ref });
   };
+  /** In a side bar the list stays in view beside the open item, so its row, clicked again, closes it. */
+  const closesOpen = (key: string, ref: string): boolean => {
+    if (!embedded || key !== project?.key || ref !== selectedId) return false;
+    setSelectedId(null);
+    return true;
+  };
   const pickFromPlan = (key: string, ref: string, place: TreePlace) => {
+    if (closesOpen(key, ref)) return;
     if (key !== project?.key) leavePlace(key, place, hiddenStatuses);
     selectInProject(key, ref);
     setCameFrom(null);
@@ -1087,9 +1099,9 @@ export function App({
   /** Open an item of this project from the Next pane, which its pane then offers the way back to. */
   const pickFromNext = (ref: string) => {
     const item = items.find((candidate) => candidate.id === ref);
-    if (item === undefined) return;
+    if (item === undefined || closesOpen(projectKey, ref)) return;
     goToItem(item);
-    setCameFrom("next");
+    setCameFrom(embedded ? null : "next");
   };
   /** A Next lane's row: this project's opens with the way back to Next; another loaded project's switches to it, and
    *  hands the way back over the switch, which remounts the viewer and would otherwise forget it. */
@@ -1477,7 +1489,7 @@ export function App({
   return (
     // On a wide screen the toolbar is a sidebar down the left (VIEW-73), holding the agreed order and the context
     // sections too, so the canvas is left to the graph; a phone keeps the bar across the top.
-    <div className="app" data-sidebar={!narrow} data-page={shownPageKey ?? undefined}>
+    <div className="app" data-sidebar={!narrow} data-embedded={embedded || undefined} data-page={shownPageKey ?? undefined}>
       <header className="topbar">
         <div className="topbar__title">
           {/* The switcher takes the title's place rather than sitting beside it, since both would be saying the
@@ -1486,7 +1498,8 @@ export function App({
           {/* The mark sits in the name's row rather than in a corner of its own spanning the subtitle too: on a phone
               the toolbar has no width to spare for a mark that tall. */}
           <span className="picker-wrap" title={project?.name ?? "no project"}>
-          <Logo className="picker__logo" crop="icon" />
+          {/* None in a side bar, which VS Code shows it beside already. */}
+          {!embedded && <Logo className="picker__logo" crop="icon" />}
           {/* The name reads as a title, and shows it is a switcher only when hovered, with the plan file as a faint
               caption after it: "which file is this?" is occasional, so it gets a whisper rather than a line. Absent
               in cloud mode, where there is no file (OPS-11).
@@ -1550,7 +1563,7 @@ export function App({
                 role="tab"
                 aria-selected={shownPageKey === null && candidate === view}
                 data-on={shownPageKey === null && candidate === view}
-                title={`Show the ${candidate}`}
+                title={candidate === "home" ? "Show what is next" : `Show the ${candidate}`}
                 onClick={() => setView(candidate)}
               >
                 <span className="toolbtn__main">{VIEW_ICONS[candidate]()}</span>
@@ -1575,10 +1588,17 @@ export function App({
             ))}
           </div>
           {narrow && searchButton}
+          {openGraph !== undefined && (
+            <button className="toolbtn" aria-label="Graph" title="Go to the graph's tab, or open it" onClick={() => openGraph()}>
+              <span className="toolbtn__main">
+                <GraphIcon />
+              </span>
+            </button>
+          )}
           {/* Every setting behind one gear (VIEW-37, VIEW-73): on a phone the toolbar was most of the screen, so they
               live in one dialog, what is shown first and what is set rarely below it, as the wide screen's pane has
               them. How much the filters hide is the dialog's first line. */}
-          {narrow && (
+          {narrow && !embedded && (
             <button
               className="toolbtn"
               data-on={settingsOpen}
@@ -1643,7 +1663,7 @@ export function App({
           enough to leave canvas showing beside it, rarely the case, and made every camera move allow for a pane
           over part of the canvas (VIEW-69); docked, the canvas is just the part you can see. */}
       <div className="body" data-pane={paneOpen ? "open" : undefined}>
-        <div className="graph">
+        <div className="graph" ref={viewRef}>
           {/* The page the hash names, over the view, which stays mounted underneath so its canvas keeps its zoom. */}
           {shownPage !== undefined && page !== null && (
             <div className="host-page">
@@ -1735,7 +1755,12 @@ export function App({
           )}
           </div>
           )}
-          {view === "board" && project !== null ? (
+          {view === "home" ? (
+            project !== null &&
+            viewNotice === null && (
+              <Home key={project.key} board={nextTiles} project={project.key} rows={{ ...itemListRows, pick: pickRowFromNext }} openItem={selectedId} onPick={pickFromNext} />
+            )
+          ) : view === "board" && project !== null ? (
             <Board
               corner={
                 <>
@@ -1926,8 +1951,7 @@ export function App({
         {/* The pane docks beside the view on a wide screen and floats over it on a phone, which has no room to
             share; floating, it is only as tall as what it holds, so a short one leaves the view below it showing. */}
         {paneOpen && (
-          <div className="pane" ref={paneRef} style={{ width: paneWidth }}>
-            <div className="pane__resize" onPointerDown={startResize} title="Drag to resize" aria-hidden="true" />
+          <PaneFrame elementRef={paneRef} width={paneWidth} onResizeStart={startResize} sheet={embedded ? { behind: view, holds: selectedId ?? areaShown ?? listShown ?? "", onClose: closePane } : null}>
         {selected && project !== null && (
           <ItemPane
             item={selected}
@@ -1955,7 +1979,7 @@ export function App({
                   aria-label="Show this item in"
                   aria-haspopup="menu"
                   aria-expanded={itemMenu}
-                  title="Show it in the graph, calendar, board or plan"
+                  title={embedded ? "Show it in the graph or plan" : "Show it in the graph, calendar, board or plan"}
                   onClick={() => setItemMenu((open) => !open)}
                 >
                   <MoreIcon />
@@ -1989,7 +2013,7 @@ export function App({
                             : "Add to Next"}
                         </button>
                       )}
-                      {VIEWS.map((target) => {
+                      {(embedded ? SHOWN_IN_EMBEDDED : VIEWS).map((target) => {
                         // Only a dated item (or a finished one, which dates itself) has a day to land on.
                         const undated = target === "calendar" && spanBy(selected, calendarDates) === null;
                         return (
@@ -2070,7 +2094,7 @@ export function App({
             onClose={() => setListShown(null)}
           />
         )}
-          </div>
+          </PaneFrame>
         )}
       </div>
       <UpdateToast />

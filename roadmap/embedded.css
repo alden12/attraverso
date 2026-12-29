@@ -1,0 +1,192 @@
+/* The phone's layout at a desktop side bar's sizes (`Embedded.tsx`). Only the backgrounds, text and font are VS Code's;
+   the tiles, and the status and area colours, are the viewer's own. */
+.app[data-embedded] {
+  --bg: var(--vscode-sideBar-background, #0b0f14);
+  --panel: color-mix(in srgb, var(--bg) 94%, white);
+  --panel-2: color-mix(in srgb, var(--bg) 97%, white);
+  --line: color-mix(in srgb, var(--bg) 87%, white);
+  --text: var(--vscode-foreground, #dce3ec);
+  --muted: var(--vscode-descriptionForeground, #8896a6);
+  --row-open: color-mix(in srgb, var(--bg) 78%, #4f9dff);
+  --tabs: 41px;
+  padding-bottom: var(--tabs);
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 var(--vscode-font-family, var(--font-sans));
+}
+.app[data-embedded] :is(button, .picker) {
+  font-family: inherit;
+}
+.app[data-embedded] :is(button:focus-visible, .picker:focus-within) {
+  outline: 1px solid var(--vscode-focusBorder, #4f9dff);
+  outline-offset: -1px;
+}
+
+/* The header */
+.app[data-embedded] .topbar {
+  gap: 4px;
+  height: 42px;
+  flex: none;
+  box-sizing: border-box;
+  padding: 0 8px 0 10px;
+  background: var(--bg);
+}
+.app[data-embedded] .topbar__title {
+  flex: 1;
+  min-width: 0;
+}
+.app[data-embedded] .picker {
+  margin-left: 0;
+  padding-left: 0;
+  border: 0;
+  background-color: transparent;
+  font-size: 13px;
+  font-weight: 600;
+}
+.app[data-embedded] .filters {
+  gap: 2px;
+}
+.app[data-embedded] .filters > .toolbtn {
+  padding: 5px 6px;
+  border-radius: 7px;
+}
+.app[data-embedded] .filters > .toolbtn svg {
+  width: 16px;
+  height: 16px;
+}
+.app[data-embedded] .filters > .toolbtn:is(:hover, [data-on="true"]) {
+  background: var(--row-hover);
+}
+
+/* The tabs along the bottom, each icon beside its label rather than over it */
+.app[data-embedded] .view-tabs {
+  box-sizing: border-box;
+  height: var(--tabs);
+  gap: 4px;
+  padding: 5px 8px;
+  background: var(--bg);
+}
+.app[data-embedded] .view-tabs .toolbtn {
+  flex-direction: row;
+  justify-content: center;
+  gap: 6px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.app[data-embedded] .view-tabs .toolbtn__sub {
+  font-size: 12px;
+  color: inherit;
+}
+.app[data-embedded] .view-tabs .toolbtn:hover {
+  background: var(--row-hover);
+}
+.app[data-embedded] .view-tabs .toolbtn[data-on="true"] {
+  border-color: color-mix(in srgb, var(--row-open) 80%, white);
+  background: var(--row-open);
+  color: var(--text);
+}
+
+/* Each tab's one scroll. With the sheet up, its end can scroll clear of it, and a row brought into view stops above it:
+   the sheet rests at half the body, which `50cqh` is. */
+.app[data-embedded] .body {
+  overflow: hidden;
+  container-type: size;
+}
+.app[data-embedded] :is(.home, .plan-tree) {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.home {
+  position: absolute;
+  inset: 0;
+  padding: 0 8px 12px;
+}
+.app[data-embedded] .plan-tree {
+  padding: 6px 4px 12px;
+}
+.app[data-embedded] .body:has(.sheet) :is(.home, .plan-tree) {
+  padding-bottom: calc(50cqh + 8px);
+  scroll-padding: 8px 0 calc(50cqh + 8px);
+}
+
+/* Home */
+.home__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 4px;
+}
+.home__head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.home__count {
+  color: var(--muted);
+  font-size: 11px;
+}
+.home__more {
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--vscode-textLink-foreground, #4f9dff);
+  font-size: 12px;
+  cursor: pointer;
+}
+.home__more:hover {
+  background: var(--row-hover);
+}
+.home .next-board {
+  padding: 0;
+  overflow: visible;
+}
+
+/* Rows and tiles */
+.app[data-embedded] :is(.next-tile__main, .item-row, .plan-tree__row, .next-tile__more, .done-toggle) {
+  font-size: 12.5px;
+}
+.app[data-embedded] :is(.next-tile__main, .item-row, .next-tile__more):hover {
+  background: var(--row-hover);
+}
+.app[data-embedded] :is(.next-tile__head:has([aria-current="true"]), .item-row[aria-current="true"], .plan-tree__row[aria-selected="true"]) {
+  background: var(--row-open);
+}
+.app[data-embedded] .plan-tree__row {
+  min-height: 24px;
+}
+.app[data-embedded] .next-tile__progress {
+  white-space: nowrap;
+}
+.app[data-embedded] .next-tile__bar {
+  flex-shrink: 1;
+  min-width: 30px;
+}
+
+/* The open item, in the sheet */
+.app[data-embedded] .sheet .detail {
+  flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.app[data-embedded] .detail__head {
+  min-height: 28px;
+  padding: 0 10px 4px 14px;
+  border-bottom: 0;
+  background: var(--panel);
+}
+.app[data-embedded] .detail__title {
+  padding: 4px 14px;
+  font-size: 15px;
+}
+.app[data-embedded] :is(.detail__dates, .detail__planned) {
+  padding-inline: 14px;
+  font-size: 11px;
+}
+.app[data-embedded] .detail__doc {
+  padding: 0 14px 12px;
+}

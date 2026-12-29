@@ -13,6 +13,7 @@
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { fmtInstant } from "./instant";
 import { Section } from "./Section";
 import type { ItemComment } from "./store";
 
@@ -21,8 +22,6 @@ interface Props {
   open: boolean;
   onToggle: () => void;
 }
-
-const when = (at: string): string => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
 export function Comments({ comments, open, onToggle }: Props) {
   const [showAgent, setShowAgent] = useState(false);
@@ -37,7 +36,7 @@ export function Comments({ comments, open, onToggle }: Props) {
           <li key={comment.id} className="comment" data-agent={comment.audience === "agent"}>
             <div className="comment__meta">
               <span>{comment.actor}</span>
-              <span>{when(comment.at)}</span>
+              <span>{fmtInstant(comment.at)}</span>
               {comment.audience === "agent" && <span className="comment__tag">Claude's note</span>}
             </div>
             <div className="comment__body">

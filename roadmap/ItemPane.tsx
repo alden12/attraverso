@@ -2,13 +2,14 @@
  * One item in full: its status, title and dates, its prose with its sources, what it depends on and is made of, its
  * readings, images and comments. The viewer docks it beside the graph, the board or the calendar.
  *
- * Apart from `App` so it can be shown with no graph beside it, as the VS Code side bar will (`DIST-28.4`): what it
+ * Apart from `App` so it can be shown with no graph beside it, as the VS Code side bar does (`DIST-28.4`): what it
  * can't know (where a click on a ref goes, the way back, the menu of views) comes from whoever draws it.
  */
 import { useEffect, useState, type ReactNode } from "react";
 import type { RoadmapItem } from "../scripts/tickets";
 import { Attachments } from "./Attachments";
 import { Comments } from "./Comments";
+import { fmtInstant } from "./instant";
 import { ItemList, type Rows } from "./ItemList";
 import { Metrics } from "./Metrics";
 import { ReferencedBody } from "./References";
@@ -23,10 +24,6 @@ const EMPTY: never[] = [];
  *  not an instant: in local time, midnight UTC is still the previous evening for anyone west of Greenwich. */
 const fmtDay = (day: string): string =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-
-/** When something happened, "2 Dec 2026, 14:05", in the reader's own time zone, as it is an instant rather than a day. */
-const fmtInstant = (at: string): string =>
-  new Date(at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** A section's fold, by its name. */
 export type SectionProps = (name: string) => { open: boolean; onToggle: () => void };

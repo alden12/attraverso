@@ -17,7 +17,7 @@
  *   its members' progress ring in place of its icon once some are under way or done (`ringStandsIn`); the tile's bar
  *   draws the same parts in the same colours (`progressParts`), so the two read alike.
  */
-import { useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod/mini";
 import {
   describeGroupWith,
@@ -30,6 +30,7 @@ import {
 } from "../scripts/nextBoard";
 import { STATUSES } from "../scripts/tickets";
 import { DoneToggle, ExpandableRow, progressParts, progressTitle, type Rows } from "./ItemList";
+import { OpenItem } from "./ItemRow";
 import { readStored, readStoredText, writeStoredText } from "./stored";
 import { StatusIcon } from "./StatusIcon";
 
@@ -120,27 +121,23 @@ function useFolded(project: string): [Set<string>, (ref: string) => void] {
   return [folded, toggle];
 }
 
-export function NextPane({
-  board,
-  project,
-  projectName,
-  rows,
-  onPick,
-  onClose,
-}: {
+interface ListProps {
   board: NextBoard;
   project: string;
-  /** Named beside the pane's heading, so which project's order this is never has to be inferred. */
-  projectName: string;
   /** What a lane's rows need, as the item pane's lists have it: another project's member opens that project with the
    *  item selected. */
   rows: Rows;
   /** Select an item of this project, from a tile. */
   onPick: (ref: string) => void;
-  onClose: () => void;
-}) {
+  /** Tiles start folded, and the ones opened are what is kept, apart from the pane's folds: Home is a short preview. */
+  startFolded?: boolean;
+}
+
+/** The list itself, for the pane below and for the side bar's Home, which has a heading of its own. */
+export function NextList({ board, project, rows, onPick, startFolded = false }: ListProps) {
   const { colourOf, hidden } = rows;
-  const [folded, toggle] = useFolded(project);
+  const openItem = useContext(OpenItem);
+  const [folded, toggle] = useFolded(startFolded ? `${project}.home` : project);
   // The tiles whose whole lane is listed, past the first `MEMBERS_SHOWN`, and those whose done members are listed.
   // Neither is kept: a list opened to look is not a setting, unlike a fold.
   const [listedWhole, toggleWhole] = useToggledRefs();
@@ -168,7 +165,7 @@ export function NextPane({
 
   const tile = (t: BoardTile) => {
     const hasLane = t.members.length > 0 || t.elsewhere.length > 0;
-    const open = hasLane && !folded.has(t.ref);
+    const open = hasLane && folded.has(t.ref) === startFolded;
     const status = STATUSES[t.item.status];
     const rest = t.members.length - MEMBERS_SHOWN;
     const whole = rest > 0 && listedWhole.has(t.ref);
@@ -186,7 +183,7 @@ export function NextPane({
     return (
       <li key={t.ref} className="next-tile" data-hidden={hidden.has(t.ref)}>
         <div className="next-tile__head">
-          <button className="next-tile__main" onClick={() => onPick(t.ref)} title={t.item.title}>
+          <button className="next-tile__main" aria-current={t.ref === openItem || undefined} onClick={() => onPick(t.ref)} title={t.item.title}>
             <span className="next__pos">{t.position}</span>
             {/* Named rather than hovered, as `ItemRow`'s is, so the button's title shows over the whole head. Always
                 the item's own status: the tile's bar already says how far along its members are, so the icon is never
@@ -271,6 +268,31 @@ export function NextPane({
   };
 
   return (
+    <div className="next-board" ref={kept.ref} onScroll={kept.onScroll}>
+      {/* The pane's own heading names it, so the list has none (a "Next" under "Next" read as a stutter). */}
+      {board.next.length === 0 ? (
+        // Opened on an empty list rather than disabled, so the pane says how to fill it: the order is the agent's to
+        // write, with set_next, and there is no control for it here.
+        <p className="next-board__empty">Nothing on Next yet. Ask the agent to add items to the Next list.</p>
+      ) : (
+        <ul className="next-board__tiles" aria-label="Next entries">
+          {board.next.map((t) => tile(t))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function NextPane({
+  projectName,
+  onClose,
+  ...list
+}: ListProps & {
+  /** Named beside the pane's heading, so which project's order this is never has to be inferred. */
+  projectName: string;
+  onClose: () => void;
+}) {
+  return (
     <aside className="detail" aria-label="Next">
       <div className="detail__head">
         <span className="next__head">
@@ -281,18 +303,7 @@ export function NextPane({
           ×
         </button>
       </div>
-      <div className="next-board" ref={kept.ref} onScroll={kept.onScroll}>
-        {/* The pane's own heading names it, so the list has none (a "Next" under "Next" read as a stutter). */}
-        {board.next.length === 0 ? (
-          // Opened on an empty list rather than disabled, so the pane says how to fill it: the order is the agent's to
-          // write, with set_next, and there is no control for it here.
-          <p className="next-board__empty">Nothing on Next yet. Ask the agent to add items to the Next list.</p>
-        ) : (
-          <ul className="next-board__tiles" aria-label="Next entries">
-            {board.next.map((t) => tile(t))}
-          </ul>
-        )}
-      </div>
+      <NextList {...list} />
     </aside>
   );
 }

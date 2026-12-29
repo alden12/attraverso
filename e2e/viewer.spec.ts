@@ -2346,6 +2346,7 @@ test.describe("an item's comments in the pane (VIEW-5, VIEW-29)", () => {
     await comments.getByRole("button", { name: /Comments/ }).click();
     await expect(comments.locator(".comment")).toHaveCount(1);
     await expect(comments.locator(".comment")).toContainText("Moved to the pane");
+    await expect(comments.locator(".comment__meta")).toContainText(/20\d\d, \d\d:\d\d/); // to the minute, not only its day (VIEW-93)
 
     await comments.getByRole("button", { name: "Show Claude's note" }).click();
     await expect(comments.locator(".comment")).toHaveCount(2);

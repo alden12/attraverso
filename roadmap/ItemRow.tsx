@@ -7,9 +7,12 @@
  * nowhere to go, so it says why and takes no click: its plan is not loaded here, or its plan is loaded and does not
  * have it (a dangling dependency, which `apm:check` reports but a hand edit still loads).
  */
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { splitScope, STATUSES, type RoadmapItem } from "../scripts/tickets";
 import { StatusIcon } from "./StatusIcon";
+
+/** The ref of the item open beside a list, whose row in it is marked; null where the list doesn't mark one. */
+export const OpenItem = createContext<string | null>(null);
 
 /** Why a row has no item to show. */
 export type Missing = "plan-not-loaded" | "not-in-plan";
@@ -47,6 +50,7 @@ interface Props {
 
 export function ItemRow({ itemRef, item, colour, hidden = false, onPick, className, lead, icon, progress, tabIndex, children }: Props) {
   const scope = splitScope(itemRef);
+  const isOpen = useContext(OpenItem) === itemRef;
   const found = typeof item === "string" ? null : item;
   const status = found === null ? null : STATUSES[found.status];
   const text = typeof item === "string" ? MISSING_TEXT[item] : item.title;
@@ -54,6 +58,7 @@ export function ItemRow({ itemRef, item, colour, hidden = false, onPick, classNa
     <button
       className={className === undefined ? "item-row" : `item-row ${className}`}
       data-hidden={hidden}
+      aria-current={isOpen || undefined}
       disabled={found === null || onPick === undefined}
       onClick={onPick}
       tabIndex={tabIndex}

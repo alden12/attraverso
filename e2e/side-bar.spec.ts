@@ -2,9 +2,9 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./console";
 import { answerItemsFromServedStore } from "./stubbedStore";
 
-/** What the VS Code side bar needs of the viewer (`DIST-28.2`): a host that shows the graph elsewhere, and links to it. */
+/** What the VS Code side bar needs of the viewer (`DIST-28`): its own layout, a graph shown elsewhere, and links to it. */
 const item = (ref: string) => ({ ref, area: ref.split("-")[0]!, title: `the ${ref} work`, status: ref === "VIEW-30" ? "done" : "to-do", parent: null });
-const PLAN = { path: "/tmp/repo/attraverso.yaml", store: { projects: [{ key: "apm", name: "AI PM", areas: [], items: ["CTX", "DATA", "MCP", "VIEW"].flatMap((area) => Array.from({ length: 30 }, (_, at) => item(`${area}-${at + 1}`))) }] } };
+const PLAN = { path: "/tmp/repo/attraverso.yaml", store: { projects: [{ key: "apm", name: "AI PM", areas: [], items: ["CTX", "DATA", "MCP", "VIEW"].flatMap((area) => Array.from({ length: 30 }, (_, at) => item(`${area}-${at + 1}`))), next: Array.from({ length: 30 }, (_, at) => `MCP-${at + 1}`) }] } };
 
 test.beforeEach(async ({ page }) => {
   await answerItemsFromServedStore(page);
@@ -16,28 +16,128 @@ const openSideBar = async (page: Page) => {
   await page.setViewportSize({ width: 300, height: 800 });
   await page.route("**/", async (route) => {
     const html = await (await route.fetch()).text();
-    const host = `<script type="module">import { mountViewer } from "/mount.tsx"; mountViewer({ extensionTabs: false, openGraph: (hash) => { window.asked = hash; } });</script>`;
+    const host = `<script type="module">import { mountViewer } from "/mount.tsx"; mountViewer({ extensionTabs: false, openGraph: (hash) => { window.asked = hash ?? "as it was"; } });</script>`;
     const swapped = html.replace(/<script type="module" src="[^"]*main\.tsx[^"]*"><\/script>/, host);
     expect(swapped).not.toBe(html);
     await route.fulfill({ body: swapped, contentType: "text/html" });
   });
   await page.goto("/#apm");
 };
+const asked = (page: Page) => page.evaluate(() => (window as unknown as { asked: string }).asked);
+const nextList = (page: Page) => page.getByRole("list", { name: "Next entries" });
 
-test("a host with its own graph gets the plan first, no graph tab, and is asked to show an item there", async ({ page }) => {
+test("a host with its own graph gets Home and Plan, and is asked for the graph, or an item on it", async ({ page }) => {
   await openSideBar(page);
-  await expect(page.getByRole("tab", { name: "plan" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tab", { name: "graph" })).toHaveCount(0);
+  await expect(page.getByRole("tab")).toHaveText(["Home", "Plan"]);
+  await expect(page.getByRole("tab", { name: "Home" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "Graph", exact: true }).click();
+  expect(await asked(page)).toBe("as it was");
+  await page.getByRole("tab", { name: "Plan" }).click();
   await page.getByRole("treeitem", { name: /^▸?\s*DATA/ }).click();
   await page.getByRole("treeitem", { name: /DATA-1 / }).getByRole("button").click();
   await page.getByRole("button", { name: "Show this item in" }).click();
   await page.getByRole("menuitem", { name: "Show in the graph" }).click();
-  expect(await page.evaluate(() => (window as unknown as { asked: string }).asked)).toBe("#apm/DATA-1?graph");
+  expect(await asked(page)).toBe("#apm/DATA-1?graph");
   await expect(page.locator(".detail__id")).toHaveText("DATA-1"); // still open here
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("button", { name: "About DATA" }).click();
   await expect(page.getByRole("complementary", { name: "Area DATA" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Fit to view" })).toHaveCount(0); // it has no graph to fit it in
+});
+
+/** The sheet at rest, slid all the way in and covering this share of the panel. */
+const sheetAt = async (page: Page, share: number) => {
+  const sheet = page.locator(".sheet:not([data-moving])");
+  await expect.poll(async () => {
+    const [box, body] = [await sheet.boundingBox(), await page.locator(".body").boundingBox()];
+    if (box === null || body === null || Math.abs(box.y + box.height - body.y - body.height) > 1) return null;
+    return Math.round((box.height / body.height) * 100);
+  }).toBe(share * 100);
+};
+const dragSheet = async (page: Page, by: number) => {
+  const grip = (await page.locator(".sheet__handle").boundingBox())!;
+  const [x, y] = [grip.x + 60, grip.y + 9];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + by, { steps: 8 });
+  await page.mouse.up();
+};
+
+test("an item opens in a sheet over half the list, its row scrolled clear of it, and clicked again it closes", async ({ page }) => {
+  await openSideBar(page);
+  await page.getByRole("button", { name: "Show more" }).click();
+  const row = nextList(page).getByRole("button", { name: "MCP-9 " });
+  const above = nextList(page).getByRole("button", { name: "MCP-7 " });
+  await expect(row).toBeInViewport({ ratio: 1 });
+  await row.click(); // low enough to be under the sheet
+  await expect(page.locator(".sheet .detail__id")).toHaveText("MCP-9");
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await sheetAt(page, 0.5);
+  const clearOfSheet = async () => {
+    const [sheet, box] = [(await page.locator(".sheet").boundingBox())!, (await row.boundingBox())!];
+    return sheet.y - (box.y + box.height);
+  };
+  await expect.poll(clearOfSheet).toBeGreaterThan(7); // it stops 8px above, so by then the scroll is over
+  const before = (await above.boundingBox())!.y;
+  await above.click(); // already in view, so nothing moves
+  await expect(page.locator(".sheet .detail__id")).toHaveText("MCP-7");
+  await page.waitForTimeout(300);
+  expect((await above.boundingBox())!.y).toBeCloseTo(before, 0);
+  await above.click();
+  await expect(page.locator(".sheet")).toHaveCount(0);
+});
+
+test("the sheet is dragged or maximised to fill the panel, back to half, and closed", async ({ page }) => {
+  await openSideBar(page);
+  const row = nextList(page).getByRole("button", { name: "MCP-1 the" });
+  await row.click();
+  await sheetAt(page, 0.5);
+  await dragSheet(page, -320);
+  await sheetAt(page, 1);
+  await page.getByRole("button", { name: "Restore to half" }).click();
+  await sheetAt(page, 0.5);
+  await page.getByRole("button", { name: "Maximise" }).click();
+  await sheetAt(page, 1);
+  await page.getByRole("tab", { name: "Plan" }).click(); // behind it, so it makes room to see it
+  await sheetAt(page, 0.5);
+  await dragSheet(page, 320);
+  await expect(page.locator(".sheet")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Home" }).click();
+  await row.click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".sheet")).toHaveCount(0);
+});
+
+test("an area and search open in the sheet too, and the area's row stays in view", async ({ page }) => {
+  await openSideBar(page);
+  await page.setViewportSize({ width: 300, height: 260 }); // four areas reach past half of it
+  await page.getByRole("tab", { name: "Plan" }).click();
+  const about = page.getByRole("button", { name: "About VIEW" });
+  await about.click();
+  await expect(page.locator(".sheet").getByRole("complementary", { name: "Area VIEW" })).toBeVisible();
+  await expect.poll(async () => (await page.locator(".sheet").boundingBox())!.y - (await about.boundingBox())!.y).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(page.locator(".sheet").getByRole("searchbox").or(page.locator(".sheet input"))).toBeFocused();
+});
+
+test("Home shows the first few on Next, and more or fewer when asked", async ({ page }) => {
+  await openSideBar(page);
+  const tiles = nextList(page).getByRole("listitem");
+  await expect(tiles).toHaveCount(4);
+  await page.getByRole("button", { name: "Show more" }).click();
+  await expect(tiles).toHaveCount(14);
+  await page.getByRole("button", { name: "Show fewer" }).click();
+  await expect(tiles).toHaveCount(4);
+  await expect(page.getByRole("heading", { name: "Next" })).toBeInViewport();
+});
+
+test("a side bar dragged wide keeps its layout", async ({ page }) => {
+  await openSideBar(page);
+  await page.setViewportSize({ width: 900, height: 700 });
+  await nextList(page).getByRole("button", { name: "MCP-1 the" }).click();
+  await sheetAt(page, 0.5);
+  const tabs = (await page.getByRole("tablist").boundingBox())!;
+  expect(tabs.y).toBeGreaterThan(600);
 });
 
 test("a link to an item brings the graph to it, and opens it again after it is closed", async ({ page }) => {

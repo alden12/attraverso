@@ -192,7 +192,7 @@ function useHashProject(): ReturnType<typeof parseHash> {
  */
 export function mountViewer(extensions: ViewerExtensions = {}): void {
   // Before the first render, so the narrow layout's attributes are on `<html>` from the first frame.
-  watchPageWidth();
+  watchPageWidth({ phone: extensions.openGraph !== undefined });
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <Root extensions={extensions} />

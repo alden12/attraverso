@@ -59,10 +59,10 @@ export interface ViewerExtensions {
   extensionTabs?: boolean;
   /**
    * How this host shows the graph somewhere roomier than here: VS Code's side bar opens it in an editor tab (`DIST-28.2`).
-   * Given, the viewer has no Graph tab and starts on the Plan, and an item's "Show in the graph" calls this with the
-   * hash that opens it.
+   * Given, the viewer has the phone's layout at any width, with Home and Plan as its tabs (`Embedded.tsx`), and an item's "Show in the graph" calls this with
+   * the hash that opens it; its Graph button calls it with none, for the graph as it was left.
    */
-  openGraph?: (hash: string) => void;
+  openGraph?: (hash?: string) => void;
   /**
    * Pages built in beside the views, each shown when the host serves its package (`ViewerPage`). Only the local entry
    * (`main.tsx`) fills it: the hosted viewer and the static site have neither the package nor anything to serve it.
