@@ -123,6 +123,25 @@ test("an area and search open in the sheet too, and the area's row stays in view
   await expect(page.locator(".sheet").getByRole("searchbox").or(page.locator(".sheet input"))).toBeFocused();
 });
 
+test("opening search leaves the list where it is while the sheet slides in", async ({ page }) => {
+  await openSideBar(page);
+  await expect(nextList(page)).toBeVisible();
+  // The box is focused while the sheet is still below the panel, which a browser answers by scrolling to it.
+  const moved = await page.evaluate(async () => {
+    const list = document.querySelector(".home")!;
+    const start = list.getBoundingClientRect().top;
+    let furthest = 0;
+    document.querySelector<HTMLElement>('button[aria-label="Search"]')!.click();
+    for (const until = performance.now() + 400; performance.now() < until; ) {
+      await new Promise(requestAnimationFrame);
+      furthest = Math.max(furthest, Math.abs(list.getBoundingClientRect().top - start));
+    }
+    return furthest;
+  });
+  expect(moved).toBe(0);
+  await expect(page.locator(".sheet input")).toBeFocused();
+});
+
 test("Home shows the first few on Next, and more or fewer when asked", async ({ page }) => {
   await openSideBar(page);
   const tiles = nextList(page).getByRole("listitem");

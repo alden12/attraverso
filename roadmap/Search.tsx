@@ -40,7 +40,8 @@ export function Search({
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
 
-  useEffect(() => input.current?.focus(), []);
+  // Without scrolling to it: in a side bar the sheet it is in is still below the panel, and the list would jump up.
+  useEffect(() => input.current?.focus({ preventScroll: true }), []);
 
   useEffect(() => {
     if (query.trim() === "") {
