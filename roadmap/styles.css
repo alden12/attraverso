@@ -1113,7 +1113,6 @@ button.item-list__fold:hover {
 }
 .next-tile__head {
   display: flex;
-  align-items: flex-start;
 }
 .next-tile__main {
   display: grid;
@@ -1163,14 +1162,28 @@ button.item-list__fold:hover {
 .next-tile__bar i {
   height: 100%;
 }
+/* The tile's whole height, so it is easy to hit. */
 .next-tile__fold {
-  padding: 8px 10px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  min-width: 44px;
+  padding: 0 8px;
   border: 0;
   background: none;
   color: var(--muted);
   font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
+}
+.next-tile__fold:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.next-tile__fold[aria-expanded="true"] svg {
+  transform: rotate(90deg);
 }
 .next-tile__lane {
   border-top: 1px solid var(--line);

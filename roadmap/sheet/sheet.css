@@ -29,8 +29,11 @@
   display: grid;
   place-items: center;
   height: 18px;
+}
+.sheet :is(.sheet__handle, .detail__head) {
   cursor: ns-resize;
   touch-action: none; /* or a touch screen scrolls the page instead of dragging */
+  user-select: none; /* or a mouse selects the text it is dragged over */
 }
 .sheet__grip {
   width: 36px;

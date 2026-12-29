@@ -1593,6 +1593,7 @@ export function App({
               <span className="toolbtn__main">
                 <GraphIcon />
               </span>
+              <span className="toolbtn__sub">Graph</span>
             </button>
           )}
           {/* Every setting behind one gear (VIEW-37, VIEW-73): on a phone the toolbar was most of the screen, so they

@@ -29,6 +29,7 @@ import {
   type NextBoard,
 } from "../scripts/nextBoard";
 import { STATUSES } from "../scripts/tickets";
+import { FoldIcon } from "./icons";
 import { DoneToggle, ExpandableRow, progressParts, progressTitle, type Rows } from "./ItemList";
 import { OpenItem } from "./ItemRow";
 import { readStored, readStoredText, writeStoredText } from "./stored";
@@ -215,7 +216,8 @@ export function NextList({ board, project, rows, onPick, startFolded = false }: 
               onClick={() => toggle(t.ref)}
             >
               {/* A lane can hold only drawn-above notes, every open member ranking higher, and "0" reads as empty */}
-              {open ? "▾" : t.members.length > 0 ? `▸ ${t.members.length}` : "▸"}
+              {!open && t.members.length > 0 && t.members.length}
+              <FoldIcon />
             </button>
           )}
         </div>

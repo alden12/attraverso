@@ -926,7 +926,7 @@ test.describe("several projects in one store", () => {
     await expect(above.locator(".next-tile__member")).toHaveCount(0);
     await expect(above.locator(".next-tile__note")).toHaveText("MCP-1 already appears above in PUSH-1");
     await above.getByRole("button", { name: "Fold PUSH-3" }).click();
-    await expect(above.getByRole("button", { name: "Unfold PUSH-3" })).toHaveText("▸");
+    await expect(above.getByRole("button", { name: "Unfold PUSH-3" })).toHaveText("");
     await above.getByRole("button", { name: "Unfold PUSH-3" }).click();
     // Its refs are links to their items.
     await above.locator(".next-tile__note-ref", { hasText: "PUSH-1" }).click();

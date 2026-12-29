@@ -25,7 +25,7 @@
 /* The header */
 .app[data-embedded] .topbar {
   gap: 4px;
-  height: 42px;
+  height: 46px;
   flex: none;
   box-sizing: border-box;
   padding: 0 8px 0 10px;
@@ -46,13 +46,34 @@
 .app[data-embedded] .filters {
   gap: 2px;
 }
+/* Icon over label, as in the wide viewer's own sidebar. */
 .app[data-embedded] .filters > .toolbtn {
-  padding: 5px 6px;
+  min-width: 38px;
+  gap: 1px;
+  padding: 4px 3px;
   border-radius: 7px;
 }
 .app[data-embedded] .filters > .toolbtn svg {
   width: 16px;
   height: 16px;
+}
+.app[data-embedded] .filters > .toolbtn .toolbtn__sub {
+  display: block;
+  font-size: 9.5px;
+}
+/* Too narrow for the labels and the project's name, the name wins and the buttons are icons alone. The window is the
+   side bar here, so a media query reads the right width. Each button added needs about 40px more. */
+@media (max-width: 259px) {
+  .app[data-embedded] .topbar {
+    height: 42px;
+  }
+  .app[data-embedded] .filters > .toolbtn {
+    min-width: 28px;
+    padding: 6px;
+  }
+  .app[data-embedded] .filters > .toolbtn .toolbtn__sub {
+    display: none;
+  }
 }
 .app[data-embedded] .filters > .toolbtn:is(:hover, [data-on="true"]) {
   background: var(--row-hover);
@@ -149,7 +170,7 @@
 .app[data-embedded] :is(.next-tile__main, .item-row, .plan-tree__row, .next-tile__more, .done-toggle) {
   font-size: 12.5px;
 }
-.app[data-embedded] :is(.next-tile__main, .item-row, .next-tile__more):hover {
+.app[data-embedded] :is(.next-tile__main, .next-tile__fold, .item-row, .next-tile__more):hover {
   background: var(--row-hover);
 }
 .app[data-embedded] :is(.next-tile__head:has([aria-current="true"]), .item-row[aria-current="true"], .plan-tree__row[aria-selected="true"]) {

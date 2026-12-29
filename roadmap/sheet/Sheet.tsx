@@ -2,11 +2,12 @@
  * A sheet over the lower half of what it sits in, for the open item in a side bar (`DIST-28.4`): the list behind it
  * stays live and never moves, where a pane above or beside the list would squeeze or shift it.
  *
- * Drag its top edge up to fill the panel, down to halve or close it, or press the button. It rests at exactly half
+ * Drag it by its top edge or anywhere on its content's header, up to fill the panel, down to halve or close it, or press
+ * the button. It rests at exactly half
  * whatever it holds, so its edge is always in the same place. The gesture is Corrente's (`useSheetDrag.ts`,
  * `detents.ts`); only the detents and the look are this one's.
  */
-import { useCallback, useEffect, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { icon } from "../icons";
 import type { Detent, DetentSet } from "./detents";
 import { useSheetDrag } from "./useSheetDrag";
@@ -16,6 +17,12 @@ import "./sheet.css";
 const DETENTS: DetentSet = { peek: 0, half: 0.5, full: 1 };
 /** How long a sheet thrown down is left to slide out before it is taken away. */
 const CLOSE_MS = 200;
+
+/** What the sheet is held by: its own edge, and the header of whatever it shows. The drag leaves buttons alone itself. */
+const HOLD = ".sheet__handle, .detail__head";
+/** In that header, but an open menu's: a drag would take the click that closes it. */
+const NOT_HELD = ".item-menu, .settings__backdrop";
+const onHold = (target: EventTarget) => target instanceof Element && target.closest(HOLD) !== null && target.closest(NOT_HELD) === null;
 
 const GrowIcon = () => icon(<path d="M6 14l6-6 6 6" />);
 const ShrinkIcon = () => icon(<path d="M6 10l6 6 6-6" />);
@@ -70,9 +77,12 @@ export function Sheet({ elementRef, behind, holds, onClose, children }: Props) {
 
   const full = detent === "full";
   const toggle = () => setDetent(full ? "half" : "full");
+  const startDrag = (event: PointerEvent) => {
+    if (onHold(event.target)) handleProps.onPointerDown(event);
+  };
   return (
-    <div ref={attach} className="sheet" data-detent={detent}>
-      <div className="sheet__handle" {...handleProps} onDoubleClick={toggle}>
+    <div ref={attach} className="sheet" data-detent={detent} {...handleProps} onPointerDown={startDrag} onDoubleClick={(event) => onHold(event.target) && toggle()}>
+      <div className="sheet__handle">
         <span className="sheet__grip" aria-hidden="true" />
       </div>
       <button className="sheet__size" aria-label={full ? "Restore to half" : "Maximise"} title={full ? "Back to half the panel" : "Fill the panel"} onClick={toggle}>

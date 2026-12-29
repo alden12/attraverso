@@ -54,9 +54,10 @@ const sheetAt = async (page: Page, share: number) => {
     return Math.round((box.height / body.height) * 100);
   }).toBe(share * 100);
 };
-const dragSheet = async (page: Page, by: number) => {
-  const grip = (await page.locator(".sheet__handle").boundingBox())!;
-  const [x, y] = [grip.x + 60, grip.y + 9];
+/** Dragged by its top edge, or anywhere on the header under it. */
+const dragSheet = async (page: Page, by: number, held = ".sheet__handle") => {
+  const grip = (await page.locator(held).boundingBox())!;
+  const [x, y] = [grip.x + grip.width * 0.6, grip.y + grip.height / 2];
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x, y + by, { steps: 8 });
@@ -100,7 +101,9 @@ test("the sheet is dragged or maximised to fill the panel, back to half, and clo
   await sheetAt(page, 1);
   await page.getByRole("tab", { name: "Plan" }).click(); // behind it, so it makes room to see it
   await sheetAt(page, 0.5);
-  await dragSheet(page, 320);
+  await dragSheet(page, -320, ".sheet .detail__head");
+  await sheetAt(page, 1);
+  await dragSheet(page, 600, ".sheet .detail__head");
   await expect(page.locator(".sheet")).toHaveCount(0);
   await page.getByRole("tab", { name: "Home" }).click();
   await row.click();
@@ -182,4 +185,13 @@ test("a link asking for the graph goes to it from another view, and any other li
   await expect(page.getByRole("tab", { name: "graph" })).toHaveAttribute("aria-selected", "true");
   const card = page.locator('.react-flow__node[data-id="VIEW-30"]');
   await expect.poll(async () => (await card.boundingBox())?.width ?? 0).toBeGreaterThan(150); // zoomed to, not a speck
+});
+
+test("the toolbar's labels give way to the project's name in a narrow side bar", async ({ page }) => {
+  await openSideBar(page);
+  const label = page.locator(".filters .toolbtn__sub", { hasText: "Graph" });
+  await expect(label).toBeVisible();
+  await page.setViewportSize({ width: 220, height: 700 });
+  await expect(label).toBeHidden();
+  await expect(page.getByRole("button", { name: "Graph", exact: true })).toBeVisible();
 });
