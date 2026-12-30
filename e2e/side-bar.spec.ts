@@ -305,3 +305,15 @@ test("an item's menu closes on its own, and showing the item in the plan makes a
   await sheetAt(page, 0.5);
   await expect.poll(async () => (await page.locator(".sheet").boundingBox())!.y - (await row.boundingBox())!.y).toBeGreaterThan(20);
 });
+
+test("Escape closes the sheet, unless something open over it has used the press", async ({ page }) => {
+  await openSideBar(page);
+  await nextList(page).locator(".next-tile__main").first().click();
+  await sheetAt(page, 0.5);
+  // Any popover, by the contract they share (`useEscape`) rather than by one of their names.
+  await page.evaluate(() => document.addEventListener("keydown", (event) => event.preventDefault(), { once: true }));
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".sheet")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".sheet")).toHaveCount(0);
+});

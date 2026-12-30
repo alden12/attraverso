@@ -4,6 +4,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { normaliseClaim, parsePointers } from "../scripts/references";
 import type { ItemReference } from "./store";
+import { useEscape } from "./useDismiss";
 
 /** The name the claim's range is registered under for `::highlight()` in the stylesheet. */
 const CLAIM_HIGHLIGHT = "ref-claim";
@@ -294,18 +295,14 @@ export function ReferencedBody({ body, references }: { body: string; references:
   }, [visible, active]);
 
   // Escape, or a click anywhere but a reference or the popover, closes it; Escape hands focus back.
+  useEscape(active !== null, useCallback(() => close(true), [close]));
   useEffect(() => {
     if (active === null) return;
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && close(true);
     const onPointer = (event: PointerEvent) => {
       if (!(event.target instanceof Element) || event.target.closest(".ref-link, .refs-panel") === null) close(false);
     };
-    document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointer);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointer);
-    };
+    return () => document.removeEventListener("pointerdown", onPointer);
   }, [active, close]);
 
   // Made once per numbering, not per open reference or render: a renderer given a new component remounts every

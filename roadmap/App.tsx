@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod/mini";
 import { readStoredText, writeStoredText } from "./stored";
 import { UpdateToast } from "./UpdateToast";
-import { useDismiss } from "./useDismiss";
+import { useDismiss, useEscape } from "./useDismiss";
 import {
   ReactFlow,
   Background,
@@ -268,12 +268,7 @@ export function App({
     window.addEventListener("keydown", open);
     return () => window.removeEventListener("keydown", open);
   }, []);
-  useEffect(() => {
-    if (menu === null) return;
-    const close = (event: KeyboardEvent) => event.key === "Escape" && setMenu(null);
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [menu]);
+  useEscape(menu !== null, useCallback(() => setMenu(null), []));
   // **Nothing moves outside move mode** (VIEW-54). VIEW-41 let the selected card or box move, but selecting an
   // area to read it is exactly what made it draggable, so a group still moved by accident. A mode is one rule with
   // a visible state. Off on every load rather than remembered: left on from last week, it is the accident again.
@@ -281,18 +276,7 @@ export function App({
   // The reset button's "are you sure?": a small popover beside it rather than a browser dialog, since it is
   // one click from the canvas and forgets every position. Escape or a click anywhere else declines.
   const [confirmingReset, setConfirmingReset] = useState(false);
-  useEffect(() => {
-    if (!confirmingReset) return;
-    const close = (event: Event) => {
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !(event.target as Element | null)?.closest(".reset-confirm, .reset-control")) setConfirmingReset(false);
-    };
-    window.addEventListener("keydown", close);
-    window.addEventListener("pointerdown", close);
-    return () => {
-      window.removeEventListener("keydown", close);
-      window.removeEventListener("pointerdown", close);
-    };
-  }, [confirmingReset]);
+  useDismiss(confirmingReset, setConfirmingReset, ".reset-confirm, .reset-control");
   // An item the board should scroll to and open the lane of (VIEW-46): set by a search hit or a jump-list row, and
   // a fresh object each time so picking the same item twice still scrolls back to it.
   const [reveal, setReveal] = useState<{ ref: string; nonce: number } | null>(null);
@@ -1006,12 +990,7 @@ export function App({
     ghostedRef.current = ghosts;
   }, [hoveredId, previewReveal, hiddenIds, setNodes]);
 
-  useEffect(() => {
-    if (!moving) return;
-    const leave = (event: KeyboardEvent) => event.key === "Escape" && setMoving(false);
-    window.addEventListener("keydown", leave);
-    return () => window.removeEventListener("keydown", leave);
-  }, [moving]);
+  useEscape(moving, useCallback(() => setMoving(false), []));
 
   const selected = selectedId ? (items.find((item) => item.id === selectedId) ?? null) : null;
   const paneOpen = selected !== null || areaShown !== null || listShown !== null;

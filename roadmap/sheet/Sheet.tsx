@@ -69,13 +69,13 @@ export function Sheet({ elementRef, full, onFullChange, holds, onClose, children
     return () => clearTimeout(timer);
   }, [leaving, onClose]);
 
-  // On the way down, before a source's popover or the item's menu closes itself: with one open, Escape is for that.
+  // Unless something open over it has used the press to close itself (`useEscape`), which is heard before the window.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && document.querySelector(".refs-panel, .item-menu") === null) onClose();
+      if (event.key === "Escape" && !event.defaultPrevented) onClose();
     };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
   const toggle = () => setDetent(full ? "half" : "full");
