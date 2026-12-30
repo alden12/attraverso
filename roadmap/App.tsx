@@ -406,9 +406,12 @@ export function App({
     }
     window.location.hash = pageHash(projectKey, { key, route: lastRoutes.current.get(key) ?? null });
   };
+  // A side bar's sheet filling the panel rather than half of it.
+  const [sheetFull, setSheetFull] = useState(false);
   // Choosing a view, from its button or from an item's "show in", leaves a page for it: a new entry in the history, so
-  // the browser's back returns to the page where it was.
+  // the browser's back returns to the page where it was. A sheet filling the panel makes way for it, shown already or not.
   const setView = (target: View) => {
+    setSheetFull(false);
     if (shownPageKey !== null) window.location.hash = encodeURIComponent(projectKey);
     setViewShown(target);
   };
@@ -660,8 +663,6 @@ export function App({
   const [calendarFocus, setCalendarFocus] = useState<{ date: string; nonce: number } | null>(null);
   useEffect(() => setItemMenu(false), [selectedId]);
   useDismiss(itemMenu, setItemMenu, ".detail__tools");
-  // Counts the item menu's asks for a view, so a sheet filling a side bar makes way even for the view already behind it.
-  const [viewAsks, setViewAsks] = useState(0);
   // Whether the graph on screen has started: the instance in `flow` outlives an unmount, so arriving from the
   // calendar or the board, a pan aimed at it went to a graph no longer drawn and was then dropped as done.
   const [flowReady, setFlowReady] = useState(false);
@@ -1014,6 +1015,9 @@ export function App({
 
   const selected = selectedId ? (items.find((item) => item.id === selectedId) ?? null) : null;
   const paneOpen = selected !== null || areaShown !== null || listShown !== null;
+  useEffect(() => {
+    if (!paneOpen) setSheetFull(false); // the next one opens at half
+  }, [paneOpen]);
   // Whether the pane's content runs on below its bottom edge, for the fade that says so. Watched rather than
   // computed, since the answer changes with scrolling, with an item's details arriving, with a section opening
   // and with a resize; the scroller is looked up each time, because what the pane holds swaps it for another.
@@ -1166,7 +1170,6 @@ export function App({
     if (target === "graph" && openGraph !== undefined) return openGraph(`${itemHash({ project: projectKey, ref: item.id })}${ON_GRAPH}`);
     bringBack(item, target);
     setView(target);
-    setViewAsks((asks) => asks + 1);
     if (target === "graph") setPanTo(item.id);
     if (target === "board" || target === "plan") setReveal({ ref: item.id, nonce: Date.now() });
     const span = spanBy(item, calendarDates);
@@ -1961,7 +1964,7 @@ export function App({
         {/* The pane docks beside the view on a wide screen and floats over it on a phone, which has no room to
             share; floating, it is only as tall as what it holds, so a short one leaves the view below it showing. */}
         {paneOpen && (
-          <PaneFrame elementRef={paneRef} width={paneWidth} onResizeStart={startResize} sheet={embedded ? { behind: `${view} ${viewAsks}`, holds: selectedId ?? areaShown ?? listShown ?? "", onClose: closePane } : null}>
+          <PaneFrame elementRef={paneRef} width={paneWidth} onResizeStart={startResize} sheet={embedded ? { full: sheetFull, onFullChange: setSheetFull, holds: selectedId ?? areaShown ?? listShown ?? "", onClose: closePane } : null}>
         {selected && project !== null && (
           <ItemPane
             item={selected}

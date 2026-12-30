@@ -114,8 +114,12 @@ test("the sheet is dragged or maximised to fill the panel, back to half, and clo
   await expect(page.locator(".sheet")).toHaveCount(0);
   await page.getByRole("tab", { name: "Home" }).click();
   await row.click();
+  await page.getByRole("button", { name: "Maximise" }).click();
+  await sheetAt(page, 1);
   await page.keyboard.press("Escape");
   await expect(page.locator(".sheet")).toHaveCount(0);
+  await row.click(); // closed full, and opened at half again
+  await sheetAt(page, 0.5);
 });
 
 test("an area and search open in the sheet too, and the area's row stays in view", async ({ page }) => {

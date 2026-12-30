@@ -26,29 +26,33 @@ const onHold = (target: EventTarget) => target instanceof Element && target.clos
 const GrowIcon = () => icon(<path d="M6 14l6-6 6 6" />);
 const ShrinkIcon = () => icon(<path d="M6 10l6 6 6-6" />);
 
-interface Props {
+export interface SheetProps {
   /** Hears the sheet's element, for a caller that measures it. */
   elementRef: RefObject<HTMLDivElement | null>;
-  /** What is behind it: a change of this brings a filled sheet back to half, or the change would go unseen. */
-  behind: string;
+  /** Filling the panel rather than half of it: the caller's, which knows when what is behind it has to be seen. */
+  full: boolean;
+  onFullChange: (full: boolean) => void;
   /** What it shows: something new asked for while it is sliding out brings it back. */
   holds: string;
   onClose: () => void;
   children: ReactNode;
 }
 
-export function Sheet({ elementRef, behind, holds, onClose, children }: Props) {
-  const [detent, setDetent] = useState<Detent>("half");
-  // Adjusted while rendering rather than in an effect, so it is never drawn full over the new view first.
-  const [wasBehind, setWasBehind] = useState(behind);
-  if (behind !== wasBehind) {
-    setWasBehind(behind);
-    if (detent === "full") setDetent("half");
-  }
+export function Sheet({ elementRef, full, onFullChange, holds, onClose, children }: SheetProps) {
+  // Let go of out of sight, and sliding there before it is closed.
+  const [leaving, setLeaving] = useState(false);
+  const detent: Detent = leaving ? "peek" : full ? "full" : "half";
+  const setDetent = useCallback(
+    (next: Detent) => {
+      setLeaving(next === "peek");
+      onFullChange(next === "full");
+    },
+    [onFullChange],
+  );
   const [held, setHeld] = useState(holds);
   if (holds !== held) {
     setHeld(holds);
-    if (detent === "peek") setDetent("half");
+    setLeaving(false);
   }
   const { sheetRef, handleProps } = useSheetDrag({ detent, detents: DETENTS, onDetentChange: setDetent });
   const attach = useCallback(
@@ -60,10 +64,10 @@ export function Sheet({ elementRef, behind, holds, onClose, children }: Props) {
   );
 
   useEffect(() => {
-    if (detent !== "peek") return;
+    if (!leaving) return;
     const timer = setTimeout(onClose, CLOSE_MS);
     return () => clearTimeout(timer);
-  }, [detent, onClose]);
+  }, [leaving, onClose]);
 
   // On the way down, before a source's popover or the item's menu closes itself: with one open, Escape is for that.
   useEffect(() => {
@@ -74,7 +78,6 @@ export function Sheet({ elementRef, behind, holds, onClose, children }: Props) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
-  const full = detent === "full";
   const toggle = () => setDetent(full ? "half" : "full");
   const startDrag = (event: PointerEvent) => {
     if (onHold(event.target)) handleProps.onPointerDown(event);

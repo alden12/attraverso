@@ -1,13 +1,13 @@
 /** What the pane is drawn in: docked beside the view (floating on a phone), or a sheet over a side bar's list. */
 import type { PointerEvent, ReactNode, RefObject } from "react";
-import { Sheet } from "./sheet/Sheet";
+import { Sheet, type SheetProps } from "./sheet/Sheet";
 
 interface Props {
   elementRef: RefObject<HTMLDivElement | null>;
   width: number;
   onResizeStart: (event: PointerEvent) => void;
-  /** Given in a side bar: what the sheet is over and holds, and how to close it. */
-  sheet: { behind: string; holds: string; onClose: () => void } | null;
+  /** Given in a side bar: how much the sheet covers, what it holds, and how to close it. */
+  sheet: Omit<SheetProps, "elementRef" | "children"> | null;
   children: ReactNode;
 }
 
