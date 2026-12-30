@@ -6,7 +6,7 @@
  * One stop for the Tab key, the arrow keys moving within it: a tree of hundreds of rows, each a stop, would be a wall
  * to anyone getting past it with a keyboard. An area's button is a stop only while its row is the one.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { z } from "zod/mini";
 import { doneWords, type Progress } from "../scripts/nextBoard";
 import { STATUSES, type Status } from "../scripts/tickets";
@@ -48,8 +48,9 @@ interface Props {
   /** Both with the tree's place, to hand over if opening it switches project (`planPlace.ts`). */
   onPick: (project: string, ref: string, place: TreePlace) => void;
   onOpenArea: (project: string, area: string, place: TreePlace) => void;
-  /** Set to read the tree's place while it is up, for a project switch made from outside it. */
-  placeRef: RefObject<(() => TreePlace) | null>;
+  /** The tree puts a function here while it is up, telling where it is: the project switcher, outside the tree, calls it
+   *  just before a switch rebuilds the viewer. */
+  placeRef: Ref<() => TreePlace>;
   /** Shown above the tree: the project switcher. */
   corner?: ReactNode;
 }
@@ -77,10 +78,7 @@ export function PlanTree({ projects, project, colours, progress, hiddenStatuses,
     scroll: scroller.current?.scrollTop ?? 0,
     focus: tree.current?.contains(document.activeElement) ? (document.activeElement?.closest<HTMLElement>("[data-row]")?.dataset.row ?? null) : null,
   });
-  useEffect(() => {
-    placeRef.current = place;
-    return () => void (placeRef.current = null);
-  }, [placeRef]);
+  useImperativeHandle(placeRef, () => place, []); // it reads only refs, so the first render's serves
   // Back where it was left, when this mount is a switch made with the tree up. Before the paint and before the selection's
   // scroll below, which then finds its row in view and moves nothing.
   const [left] = useState(() => readPlace(project));
