@@ -18,9 +18,9 @@ const DETENTS: DetentSet = { peek: 0, half: 0.5, full: 1 };
 const CLOSE_MS = 200;
 
 /** What the sheet is held by: its own edge, and the header of whatever it shows. The drag leaves buttons alone itself. */
-const HOLD = ".sheet__handle, .detail__head";
+const HOLD = "[data-sheet-hold]";
 /** In that header, but an open menu's: a drag would take the click on it. */
-const NOT_HELD = ".item-menu";
+const NOT_HELD = '[role="menu"]';
 const onHold = (target: EventTarget) => target instanceof Element && target.closest(HOLD) !== null && target.closest(NOT_HELD) === null;
 
 const GrowIcon = () => icon(<path d="M6 14l6-6 6 6" />);
@@ -84,7 +84,7 @@ export function Sheet({ elementRef, full, onFullChange, holds, onClose, children
   };
   return (
     <div ref={attach} className="sheet" data-detent={detent} {...handleProps} onPointerDown={startDrag} onDoubleClick={(event) => onHold(event.target) && toggle()}>
-      <div className="sheet__handle">
+      <div className="sheet__handle" data-sheet-hold>
         <span className="sheet__grip" aria-hidden="true" />
       </div>
       <button className="sheet__size" aria-label={full ? "Restore to half" : "Maximise"} title={full ? "Back to half the panel" : "Fill the panel"} onClick={toggle}>

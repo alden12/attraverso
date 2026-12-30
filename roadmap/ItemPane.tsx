@@ -107,7 +107,7 @@ export function ItemPane({
   const loaded = "body" in detail ? detail : null;
   return (
     <aside className="detail">
-      <div className="detail__head">
+      <div className="detail__head" data-sheet-hold>
         <div>
           {before}
           <span className="detail__id" style={{ color: rows.colourOf(item.id) }}>
@@ -115,7 +115,7 @@ export function ItemPane({
           </span>
           <StatusPicker projectKey={project.key} ref_={item.id} status={item.status} reload={reload} />
         </div>
-        <div className="detail__tools">{tools}</div>
+        <div className="detail__tools" data-menu="item">{tools}</div>
       </div>
       {/* The title in full (VIEW-44): the card on the graph clamps it, and on a narrow screen the pane covers
           the card, so without it nothing here said which item you were reading. */}

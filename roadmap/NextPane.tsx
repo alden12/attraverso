@@ -184,7 +184,7 @@ export function NextList({ board, project, rows, onPick, startFolded = false }: 
       );
     return (
       <li key={t.ref} className="next-tile" data-hidden={hidden.has(t.ref)}>
-        <div className="next-tile__head">
+        <div className="next-tile__head" data-row>
           <button className="next-tile__main" aria-current={t.ref === openItem || undefined} onClick={() => onPick(t.ref)} title={t.item.title}>
             <span className="next__pos">{t.position}</span>
             {/* Named rather than hovered, as `ItemRow`'s is, so the button's title shows over the whole head. Always
@@ -297,7 +297,7 @@ export function NextPane({
 }) {
   return (
     <aside className="detail" aria-label="Next">
-      <div className="detail__head">
+      <div className="detail__head" data-sheet-hold>
         <span className="next__head">
           <span className="detail__id">Next</span>
           <span className="next__project">{projectName}</span>

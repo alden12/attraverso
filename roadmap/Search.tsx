@@ -90,7 +90,7 @@ export function Search({
 
   return (
     <aside className="detail search" aria-label="Search">
-      <div className="detail__head">
+      <div className="detail__head" data-sheet-hold>
         <span className="detail__id">Search</span>
         <button className="detail__close" onClick={onClose} aria-label="Close">
           ×

@@ -86,7 +86,7 @@ export function ProjectMenu(props: {
 }) {
   const { label, current, projects, nested, drawn, shown, onSwitch, onShow } = props;
   const [open, setOpen] = useState(false);
-  useDismiss(open, setOpen, ".project-menu");
+  useDismiss(open, setOpen, "project");
   // Opened on the plan shown, so in a long list you start where you are rather than at the top. Centred, so the
   // heading that stays at the top of the list never covers it.
   const panel = useRef<HTMLDivElement>(null);
@@ -98,7 +98,7 @@ export function ProjectMenu(props: {
   const tickable = new Map(nested.map((plan) => [plan.key, plan]));
   const keys = nested.map((plan) => plan.key);
   return (
-    <div className="project-menu">
+    <div className="project-menu" data-menu="project">
       <button type="button" className="next-fab project-fab" aria-haspopup="true" aria-expanded={open} title="Switch project, or show the plans nested in this one" onClick={() => setOpen(!open)}>
         <span className="next-fab__label">{label}</span>
         {more > 0 && <span className="project-fab__more" title={`${more} nested plan${more === 1 ? "" : "s"} drawn on the graph`}>+{more}</span>}

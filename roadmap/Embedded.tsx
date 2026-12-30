@@ -79,9 +79,9 @@ export function useRowAboveSheet(list: RefObject<HTMLElement | null>, open: stri
       const from = clicked.current?.isConnected ? clicked.current : null;
       clicked.current = null;
       // An area's row is not marked as open, so it is found by the click alone.
-      const row = from?.closest(OPEN_ROW) ?? list.current?.querySelector(OPEN_ROW) ?? from?.closest(".plan-tree__row");
+      const row = from?.closest(OPEN_ROW) ?? list.current?.querySelector(OPEN_ROW) ?? from?.closest("[data-row]");
       const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      (row?.closest(".next-tile__head") ?? row)?.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+      (row?.closest("[data-row]") ?? row)?.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
     }, DRAWN_MS);
     return () => clearTimeout(timer);
   }, [list, open, view]);

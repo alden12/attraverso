@@ -276,7 +276,7 @@ export function App({
   // The reset button's "are you sure?": a small popover beside it rather than a browser dialog, since it is
   // one click from the canvas and forgets every position. Escape or a click anywhere else declines.
   const [confirmingReset, setConfirmingReset] = useState(false);
-  useDismiss(confirmingReset, setConfirmingReset, ".reset-confirm, .reset-control");
+  useDismiss(confirmingReset, setConfirmingReset, "reset");
   // An item the board should scroll to and open the lane of (VIEW-46): set by a search hit or a jump-list row, and
   // a fresh object each time so picking the same item twice still scrolls back to it.
   const [reveal, setReveal] = useState<{ ref: string; nonce: number } | null>(null);
@@ -646,7 +646,7 @@ export function App({
   // The day the calendar should open on, when an item is shown there from its menu.
   const [calendarFocus, setCalendarFocus] = useState<{ date: string; nonce: number } | null>(null);
   useEffect(() => setItemMenu(false), [selectedId]);
-  useDismiss(itemMenu, setItemMenu, ".detail__tools");
+  useDismiss(itemMenu, setItemMenu, "item");
   // Whether the graph on screen has started: the instance in `flow` outlives an unmount, so arriving from the
   // calendar or the board, a pan aimed at it went to a graph no longer drawn and was then dropped as done.
   const [flowReady, setFlowReady] = useState(false);
@@ -1905,7 +1905,7 @@ export function App({
                   {/* Lay the map out afresh, with the other ways of handling it, under move mode. One click from the
                       canvas rather than inside the settings, so it asks first, beside the button: it forgets every
                       position, and getting them back means git. */}
-                  <div className="reset-control">
+                  <div className="reset-control" data-menu="reset">
                     <ControlButton
                       onClick={() => setConfirmingReset(!confirmingReset)}
                       title="Reset the layout: lay the map out afresh"
@@ -2045,7 +2045,7 @@ export function App({
         )}
         {!selected && areaShown === null && listShown === "view" && (
           <aside className="detail" aria-label="Settings">
-            <div className="detail__head">
+            <div className="detail__head" data-sheet-hold>
               <span className="detail__id">Settings</span>
               <button className="detail__close" onClick={() => setListShown(null)} aria-label="Close">
                 ×

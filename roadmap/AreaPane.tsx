@@ -67,7 +67,7 @@ export function AreaPane({
 
   return (
     <aside className="detail" aria-label={`Area ${area}`}>
-      <div className="detail__head">
+      <div className="detail__head" data-sheet-hold>
         <div className="area-pane__tools">
           {onZoom !== undefined && (
             <button className="chip area-pane__zoom" onClick={onZoom}>

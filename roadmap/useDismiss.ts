@@ -17,15 +17,16 @@ export function useEscape(active: boolean, onEscape: () => void): void {
   }, [active, onEscape]);
 }
 
-/** While `open`, closes a menu on Escape or a press outside `within`, a selector for the menu with its button. */
-export function useDismiss(open: boolean, setOpen: (open: boolean) => void, within: string): void {
+/** While `open`, closes a menu on Escape or a press outside the element marked `data-menu={menu}`, which holds it and its
+ *  button. An attribute rather than a class, so a class is only ever styling. */
+export function useDismiss(open: boolean, setOpen: (open: boolean) => void, menu: string): void {
   useEscape(open, useCallback(() => setOpen(false), [setOpen]));
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
-      if (!(event.target instanceof Element && event.target.closest(within))) setOpen(false);
+      if (!(event.target instanceof Element && event.target.closest(`[data-menu="${menu}"]`))) setOpen(false);
     };
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
-  }, [open, setOpen, within]);
+  }, [open, setOpen, menu]);
 }
