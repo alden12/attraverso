@@ -105,21 +105,22 @@ function useToggledRefs(): [ReadonlySet<string>, (ref: string) => void] {
   return [refs, toggle];
 }
 
-/** The tiles folded in this project, kept in this browser. The pane is keyed by project, so another project's
- *  pane reads its own. */
-function useFolded(project: string): [Set<string>, (ref: string) => void] {
-  const [folded, setFolded] = useState(() => new Set(readStored(foldedKey(project), z.array(z.string()), [])));
+/** Which tiles are open, kept in this browser under `key` as the ones turned from how they start, so a tile new to the
+ *  list starts as the rest do. The pane is keyed by project, so another project's pane reads its own. */
+function useOpenTiles(key: string, startFolded: boolean): { isOpen: (ref: string) => boolean; toggle: (ref: string) => void } {
+  const [turned, setTurned] = useState(() => new Set(readStored(foldedKey(key), z.array(z.string()), [])));
+  const isOpen = (ref: string) => turned.has(ref) === startFolded;
   const toggle = (ref: string) => {
-    const refs = new Set(folded);
+    const refs = new Set(turned);
     if (!refs.delete(ref)) refs.add(ref);
-    setFolded(refs);
+    setTurned(refs);
     try {
-      localStorage.setItem(foldedKey(project), JSON.stringify([...refs]));
+      localStorage.setItem(foldedKey(key), JSON.stringify([...refs]));
     } catch {
       // unavailable storage: the fold still holds until the pane is drawn afresh
     }
   };
-  return [folded, toggle];
+  return { isOpen, toggle };
 }
 
 interface ListProps {
@@ -130,7 +131,7 @@ interface ListProps {
   rows: Rows;
   /** Select an item of this project, from a tile. */
   onPick: (ref: string) => void;
-  /** Tiles start folded, and the ones opened are what is kept, apart from the pane's folds: Home is a short preview. */
+  /** Tiles start folded, and are kept apart from the pane's: Home is a short preview. */
   startFolded?: boolean;
 }
 
@@ -138,7 +139,7 @@ interface ListProps {
 export function NextList({ board, project, rows, onPick, startFolded = false }: ListProps) {
   const { colourOf, hidden } = rows;
   const openItem = useContext(OpenItem);
-  const [folded, toggle] = useFolded(startFolded ? `${project}.home` : project);
+  const { isOpen, toggle } = useOpenTiles(startFolded ? `${project}.home` : project, startFolded);
   // The tiles whose whole lane is listed, past the first `MEMBERS_SHOWN`, and those whose done members are listed.
   // Neither is kept: a list opened to look is not a setting, unlike a fold.
   const [listedWhole, toggleWhole] = useToggledRefs();
@@ -166,7 +167,7 @@ export function NextList({ board, project, rows, onPick, startFolded = false }: 
 
   const tile = (t: BoardTile) => {
     const hasLane = t.members.length > 0 || t.elsewhere.length > 0;
-    const open = hasLane && folded.has(t.ref) === startFolded;
+    const open = hasLane && isOpen(t.ref);
     const status = STATUSES[t.item.status];
     const rest = t.members.length - MEMBERS_SHOWN;
     const whole = rest > 0 && listedWhole.has(t.ref);
