@@ -37,6 +37,12 @@ export interface ViewerPage {
   Page: ComponentType<PageProps>;
 }
 
+/** The views roomy enough to be a page of their own, which a host can open beside each other (`pageType`, `openView`). */
+export type TabView = "graph" | "calendar" | "board";
+
+/** What a host's page is, short of the whole viewer: its side bar, or one view in a tab of its own. */
+export type PageType = "side-bar" | TabView;
+
 export interface ViewerExtensions {
   /** How this host signs people in. Absent: there is nobody to sign in, and requests go out bare. */
   session?: SessionProvider;
@@ -58,12 +64,16 @@ export interface ViewerExtensions {
    */
   extensionTabs?: boolean;
   /**
-   * How this host shows the graph somewhere roomier than here: VS Code's side bar opens it in an editor tab (`DIST-28.2`).
-   * Given, the viewer has the phone's layout at any width, with Home and Plan as its tabs (`Embedded.tsx`), and an
-   * item's "Show in the graph" calls this with the hash that opens it; its Graph button calls it with none, for the
-   * graph as it was left.
+   * How this host shows a view on a page of its own: VS Code opens each in an editor tab (`DIST-11.5`). Called with the
+   * hash of an item to show there, or with none for the view as it was left.
    */
-  openGraph?: (hash?: string) => void;
+  openView?: (view: TabView, hash?: string) => void;
+  /**
+   * What this page is, when it is not the whole viewer. A side bar gets the phone's layout at any width, with Home and
+   * Plan as its tabs (`Embedded.tsx`); a view's own tab has no menu, the project switcher and the settings floating
+   * over the view instead.
+   */
+  pageType?: PageType;
   /**
    * Pages built in beside the views, each shown when the host serves its package (`ViewerPage`). Only the local entry
    * (`main.tsx`) fills it: the hosted viewer and the static site have neither the package nor anything to serve it.

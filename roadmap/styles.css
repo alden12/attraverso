@@ -364,6 +364,14 @@ body {
   gap: 16px; /* the switcher's hover box reaches 9px left of its text, and should not touch the logo */
   max-width: 100%;
 }
+.picker__home {
+  flex: none;
+  display: flex;
+  border-radius: 50%;
+}
+.picker__home:hover {
+  filter: brightness(1.2);
+}
 .picker__logo {
   flex: none;
   width: 38px;
@@ -2935,6 +2943,18 @@ button.item-list__fold:hover {
   color: #d8e0ea;
   font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+}
+
+/* A page that is one view (`pageType` in extensions.ts) has no toolbar, nor the phone's room for tabs under it. */
+.app[data-only] {
+  padding-bottom: 0;
+}
+/* The board's settings, at the bottom right; its last cards scroll clear of them. */
+.fabs--foot {
+  inset: auto 16px 16px auto;
+}
+.app[data-only="board"] .board {
+  padding-bottom: 64px;
 }
 
 /* The toolbar as a sidebar (VIEW-73) ------------------------------------------

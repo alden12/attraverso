@@ -2,6 +2,9 @@ import { useStore } from "@xyflow/react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
+/** The project's own page, which the logo links to as well. */
+export const REPO_PAGE = "https://github.com/alden12/attraverso";
+
 /**
  * The viewer's copyright, beside React Flow's credit in the canvas's corner, so the two read as one line (Alden,
  * 2026-12-24). Drawn into the credit's own element, which React Flow renders and owns, rather than as a panel of its
@@ -17,7 +20,7 @@ export function Copyright() {
   // copyright holder.
   return createPortal(
     <span className="graph-copyright">
-      <a href="https://github.com/alden12/attraverso" target="_blank" rel="noreferrer">
+      <a href={REPO_PAGE} target="_blank" rel="noreferrer">
         © {new Date().getFullYear()} alden12
       </a>
       <span aria-hidden="true">·</span>

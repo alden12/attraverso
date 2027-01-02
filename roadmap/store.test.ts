@@ -42,13 +42,12 @@ describe("selectProject", () => {
 
 describe("parseHash", () => {
   it("reads a project, and an item in it when one is named (CAL-3)", () => {
-    expect(parseHash("")).toEqual({ project: null, item: null, onGraph: false });
+    expect(parseHash("")).toEqual({ project: null, item: null });
     expect(parseHash("#apm")).toMatchObject({ project: "apm", item: null });
     expect(parseHash("#apm/CAL-1.2")).toMatchObject({ project: "apm", item: "CAL-1.2" });
     // A trailing slash names no item, rather than an item called "".
     expect(parseHash("#apm/")).toMatchObject({ project: "apm", item: null });
     expect(parseHash("#my%20plan/CAL-1")).toMatchObject({ project: "my plan", item: "CAL-1" });
-    expect(parseHash("#apm/CAL-1?graph")).toEqual({ project: "apm", item: "CAL-1", onGraph: true });
   });
 });
 

@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./console";
+import { asked, openInHost } from "./hostPage";
 import { answerItemsFromServedStore } from "./stubbedStore";
 
 declare global {
@@ -21,30 +22,24 @@ test.beforeEach(async ({ page }) => {
 /** The viewer mounted by a host with a graph of its own, as the extension's side bar page does. */
 const openSideBar = async (page: Page) => {
   await page.setViewportSize({ width: 300, height: 800 });
-  await page.route("**/", async (route) => {
-    const html = await (await route.fetch()).text();
-    const host = `<script type="module">import { mountViewer } from "/mount.tsx"; mountViewer({ extensionTabs: false, openGraph: (hash) => { window.asked = hash ?? "as it was"; } });</script>`;
-    const swapped = html.replace(/<script type="module" src="[^"]*main\.tsx[^"]*"><\/script>/, host);
-    expect(swapped).not.toBe(html);
-    await route.fulfill({ body: swapped, contentType: "text/html" });
-  });
-  await page.goto("/#apm");
+  await openInHost(page);
 };
-const asked = (page: Page) => page.evaluate(() => (window as unknown as { asked: string }).asked);
 const nextList = (page: Page) => page.getByRole("list", { name: "Next entries" });
 
-test("a host with its own graph gets Home and Plan, and is asked for the graph, or an item on it", async ({ page }) => {
+test("a host with the views in tabs of their own gets Home and Plan, and is asked for a view, or an item on it", async ({ page }) => {
   await openSideBar(page);
   await expect(page.getByRole("tab")).toHaveText(["Home", "Plan"]);
   await expect(page.getByRole("tab", { name: "Home" })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("button", { name: "Graph", exact: true }).click();
-  expect(await asked(page)).toBe("as it was");
+  for (const view of ["Graph", "Calendar", "Board"]) {
+    await page.getByRole("button", { name: view, exact: true }).click();
+    expect(await asked(page)).toBe(`${view.toLowerCase()} as it was`);
+  }
   await page.getByRole("tab", { name: "Plan" }).click();
   await page.getByRole("treeitem", { name: /^▸?\s*DATA/ }).click();
   await page.getByRole("treeitem", { name: /DATA-1 / }).getByRole("button").click();
   await page.getByRole("button", { name: "Show this item in" }).click();
   await page.getByRole("menuitem", { name: "Show in the graph" }).click();
-  expect(await asked(page)).toBe("#apm/DATA-1?graph");
+  expect(await asked(page)).toBe("graph #apm/DATA-1");
   await expect(page.locator(".detail__id")).toHaveText("DATA-1"); // still open here
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("button", { name: "About DATA" }).click();
@@ -204,30 +199,29 @@ test("a link to an item the filters hide shows it again, on the map", async ({ p
   await expect(card).toBeInViewport();
 });
 
-test("a link asking for the graph goes to it from another view, and any other link stays put", async ({ page }) => {
+test("a link to an item opens it on the view it was followed from", async ({ page }) => {
   await page.goto("/#apm");
   await page.getByRole("tab", { name: "board" }).click();
   await page.evaluate(() => void (window.location.hash = "#apm/DATA-1"));
   await expect(page.locator(".detail__id")).toHaveText("DATA-1");
   await expect(page.getByRole("tab", { name: "board" })).toHaveAttribute("aria-selected", "true");
-  await page.evaluate(() => void (window.location.hash = "#apm/VIEW-30?graph"));
-  await expect(page.locator(".detail__id")).toHaveText("VIEW-30");
-  await expect(page.getByRole("tab", { name: "graph" })).toHaveAttribute("aria-selected", "true");
-  const card = page.locator('.react-flow__node[data-id="VIEW-30"]');
-  await expect.poll(async () => (await card.boundingBox())?.width ?? 0).toBeGreaterThan(150); // zoomed to, not a speck
 });
 
-test("the toolbar's labels give way to the project's name in a narrow side bar", async ({ page }) => {
+test("the logo and the toolbar's labels give way to the project's name in a narrow side bar", async ({ page }) => {
   await openSideBar(page);
+  await page.setViewportSize({ width: 380, height: 700 });
   const label = page.locator(".filters .toolbtn__sub", { hasText: "Graph" });
   await expect(label).toBeVisible();
+  const logo = page.getByRole("link", { name: "Attraverso on GitHub" });
+  await expect(logo).toHaveAttribute("href", "https://github.com/alden12/attraverso");
   await page.setViewportSize({ width: 220, height: 700 });
   await expect(label).toBeHidden();
+  await expect(logo).toBeHidden();
   await expect(page.getByRole("button", { name: "Graph", exact: true })).toBeVisible();
-  // Shown again, VS Code's webview is 300x150 for a moment, and the extension holds the page at its own width.
+  // Shown again, VS Code's webview is another size for a moment, and the extension holds the page at its own width.
   await page.evaluate(() => (document.documentElement.style.width = "220px"));
-  await page.setViewportSize({ width: 300, height: 150 });
-  await page.waitForFunction(() => window.innerWidth === 300);
+  await page.setViewportSize({ width: 400, height: 150 });
+  await page.waitForFunction(() => window.innerWidth === 400);
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); // handled by now
   await expect(label).toBeHidden();
   await page.evaluate(() => (document.documentElement.style.width = ""));

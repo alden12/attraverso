@@ -47,6 +47,8 @@ interface Props {
   /** The agreed order's button beside "today": its count, whether its pane is open, and what a click does. Absent
    *  when there is no order to show. The calendar has no floating buttons, so this is its way to the list. */
   nextList?: { count: number; open: boolean; toggle: () => void };
+  /** Opens the settings, from a button beside "today", on a page with no menu to open them from. */
+  onSettings?: () => void;
   /** The key of projects, when the calendar shows more than one. */
   projects?: CalendarProject[];
 }
@@ -57,7 +59,7 @@ const DATE_CHOICES: { key: CalendarDates; text: string; hint: string }[] = [
   { key: "updated", text: "Modified", hint: "Place items on the day they last changed" },
 ];
 
-export function Calendar({ entries, multiProject, selected, onSelect, focus = null, dates = "planned", onDates, nextList, projects }: Props) {
+export function Calendar({ entries, multiProject, selected, onSelect, focus = null, dates = "planned", onDates, nextList, onSettings, projects }: Props) {
   const calendar = useRef<FullCalendar>(null);
   useEffect(() => {
     if (focus !== null) calendar.current?.getApi().gotoDate(focus.date);
@@ -119,7 +121,7 @@ export function Calendar({ entries, multiProject, selected, onSelect, focus = nu
         plugins={[dayGridPlugin]}
         initialView="dayGridMonth"
         headerToolbar={{
-          left: nextList === undefined ? "prev,next today" : "prev,next today nextList",
+          left: ["prev,next today", nextList && "nextList", onSettings && "settings"].filter(Boolean).join(" "),
           center: "title",
           right: onDates === undefined ? "dayGridMonth,dayGridWeek,dayGridDay" : "planned,created,updated dayGridMonth,dayGridWeek,dayGridDay",
         }}
@@ -128,6 +130,7 @@ export function Calendar({ entries, multiProject, selected, onSelect, focus = nu
           ...(nextList === undefined
             ? {}
             : { nextList: { text: `Next ${nextList.count}`, hint: "The order agreed with set_next", click: nextList.toggle } }),
+          ...(onSettings && { settings: { text: "Settings", click: onSettings } }),
         }}
         // A day on its own (the "day" button, or a day's "+3 more"): every item at full height with its whole title,
         // for the days too full to read in a week.

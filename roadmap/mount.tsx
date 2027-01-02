@@ -93,7 +93,6 @@ function Root({ extensions }: { extensions: ViewerExtensions }) {
         selection={selection}
         focus={page === null ? requested.item : null}
         asked={requested}
-        onGraph={requested.onGraph}
         page={page}
         reload={load}
       />
@@ -192,7 +191,7 @@ function useHashProject(): ReturnType<typeof parseHash> {
  */
 export function mountViewer(extensions: ViewerExtensions = {}): void {
   // Before the first render, so the narrow layout's attributes are on `<html>` from the first frame.
-  watchPageWidth({ phone: extensions.openGraph !== undefined });
+  watchPageWidth({ phone: extensions.pageType === "side-bar" });
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <Root extensions={extensions} />

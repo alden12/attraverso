@@ -1,6 +1,6 @@
 /**
- * What the viewer has only inside a host that shows the graph elsewhere, VS Code's side bar (`DIST-28.4`): its Home tab,
- * and keeping the row you clicked clear of the sheet.
+ * What the viewer has only inside a host that shows the other views elsewhere, VS Code's side bar (`DIST-28.4`): its
+ * Home tab, and keeping the row you clicked clear of the sheet.
  *
  * The rest is the phone's layout, header, tabs along the bottom and all, which such a host gets at any width
  * (`watchPageWidth`); `embedded.css` slims it down and takes its backgrounds, text and font from VS Code. The open item

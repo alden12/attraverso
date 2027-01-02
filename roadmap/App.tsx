@@ -19,12 +19,12 @@ import {
   type Edge,
   type ReactFlowInstance,
 } from "@xyflow/react";
-import { Copyright } from "./Copyright";
+import { Copyright, REPO_PAGE } from "./Copyright";
 // The plan is fetched at runtime and handed in by `main.tsx` (VIEW-11), so this component renders whichever
 // store was served to it rather than one baked into the bundle, and whichever project of it the URL asked
 // for (VIEW-4).
 import { canWrite, emptyViewNotice, saveLayout, setInNext, type Plan, type Selection } from "./store";
-import { useExtensions, type ViewerPage } from "./extensions";
+import { useExtensions, type TabView, type ViewerPage } from "./extensions";
 import { EMBEDDED_VIEWS, Home, useRowAboveSheet } from "./Embedded";
 import { PaneFrame } from "./PaneFrame";
 import { GraphIcon, HomeIcon, icon, MoreIcon } from "./icons";
@@ -46,7 +46,7 @@ import { Search } from "./Search";
 import { depsNamedFrom, membersOf, ProgressByRef } from "./ItemList";
 import type { Missing } from "./ItemRow";
 import { ProjectMenu, useShownNested } from "./ProjectMenu";
-import { fetchHostTabs, itemHash, ON_GRAPH, pageHash, writeToken, type HostTab, type PageRoute, type SearchHit } from "./store";
+import { fetchHostTabs, itemHash, pageHash, writeToken, type HostTab, type PageRoute, type SearchHit } from "./store";
 import { AreaPane } from "./AreaPane";
 import { ZoomFade } from "./ZoomFade";
 import { PanFromEdges } from "./PanFromEdges";
@@ -72,11 +72,10 @@ const NO_REFS: string[] = [];
 /** A label in sentence case: buttons say "Expand all", where a value they are built from is lower case. */
 const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-const VIEWS = ["graph", "calendar", "board", "plan"] as const;
+const TAB_VIEWS = ["graph", "calendar", "board"] as const satisfies readonly TabView[];
+const VIEWS = [...TAB_VIEWS, "plan"] as const;
 /** Home is the side bar's alone (`Embedded.tsx`). */
 type View = (typeof VIEWS)[number] | "home";
-/** Where an item can be shown from a side bar: it has no board or calendar. */
-const SHOWN_IN_EMBEDDED = ["graph", "plan"] as const;
 
 const CalendarIcon = () => icon(<><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>);
 // Three columns of cards, the shape of the board.
@@ -173,7 +172,6 @@ export function App({
   selection,
   focus,
   asked,
-  onGraph,
   page,
   reload,
 }: {
@@ -182,17 +180,16 @@ export function App({
   focus: string | null;
   /** A new value each time the hash changes or is asked for again, so a link to an item closed since opens it again. */
   asked: unknown;
-  /** Whether the link asks for its item on the graph (`ON_GRAPH`). */
-  onGraph: boolean;
   /** The built-in page the hash names, and where in it (`pageRouteOf`); null for a view. */
   page: PageRoute | null;
   reload: () => void;
 }) {
   const project = selection.project;
-  const { MenuActions, EmptyPlan, openGraph } = useExtensions();
-  // In a side bar, whose host shows the graph elsewhere: the phone's layout, with what `Embedded.tsx` adds.
-  const embedded = openGraph !== undefined;
-  const views = embedded ? EMBEDDED_VIEWS : VIEWS;
+  const { MenuActions, EmptyPlan, openView, pageType } = useExtensions();
+  // In a side bar, whose host shows the other views elsewhere: the phone's layout, with what `Embedded.tsx` adds.
+  const embedded = pageType === "side-bar";
+  const only = embedded ? undefined : pageType; // the one view this page is the tab of
+  const views = only !== undefined ? [only] : embedded ? EMBEDDED_VIEWS : VIEWS;
   // Manual layout is stored per project, since a node id is a ticket ref and those repeat across projects.
   const scope = project?.key ?? "";
   const items = project?.items ?? NO_ITEMS; // fetched once and held in state above, so the reference is stable
@@ -241,7 +238,7 @@ export function App({
   const [handover] = useState(readHandover);
   useEffect(() => sessionStorage.removeItem(HANDOVER), []);
   const [listShown, setListShown] = useState<ListKind | null>(() => {
-    if (embedded) return null; // its lists are the views
+    if (embedded || only !== undefined) return null; // its lists are the views, or the side bar's
     if (handover?.kind === "next" && handover.at === selection.project?.key) return "next";
     const kept = readStoredText(LIST_KEY, z.enum([...LIST_KINDS, "none"]), "none");
     return kept === "none" ? null : kept;
@@ -339,18 +336,15 @@ export function App({
     const area = selectedId?.split("-")[0];
     if (area !== undefined) expandArea(area);
   }, [selectedId, expandArea]);
-  const [view, setViewShown] = usePreference<View>("attraverso.view", embedded ? "home" : "graph", views);
+  const [view, setViewShown] = usePreference<View>("attraverso.view", only ?? (embedded ? "home" : "graph"), views);
   // A link to an item opens it, and on the graph brings the map to it as "Show in the graph" does, unhidden first: a pan
   // left waiting for a hidden card would fire whenever it was next drawn. The same link asked for again runs it again,
-  // but only when it names an item: a hash naming only a project would close the one open each time. One asking for the
-  // graph goes to it first; any other (a calendar entry from another project) keeps the view it was followed from.
+  // but only when it names an item: a hash naming only a project would close the one open each time. On another view it
+  // only opens (a calendar entry from another project), unless that is all this page is: then the view goes to it too.
   useEffect(() => {
     setSelectedId(focus);
     const item = items.find((candidate) => candidate.id === focus);
-    if ((view !== "graph" && !onGraph) || item === undefined) return;
-    if (onGraph) setViewShown("graph");
-    bringBack(item, "graph");
-    setPanTo(item.id);
+    if (item !== undefined && (view === "graph" || only !== undefined)) bringTo(item, view);
   }, [focus, focus === null ? null : asked]);
   // Which of the built-in pages (a reviewer's PRs, `extensions.ts`) this host serves the data of, from its list of
   // packages; none where there are none, or no pages to look for.
@@ -1142,17 +1136,21 @@ export function App({
     setHiddenStatuses((set) => (set.has(item.status) ? toggle(set, item.status) : set));
     if (!across) setHiddenAreas((set) => (set.has(item.area) ? toggle(set, item.area) : set));
   };
-  /** Show an item in a given view, from its pane's menu: panned to on the graph, its month on the calendar, its
-   *  card on the board. Brought back first if the filters hide it, as a search hit is. */
-  const showIn = (item: RoadmapItem, target: View) => {
-    setItemMenu(false);
-    if (target === "graph" && openGraph !== undefined) return openGraph(`${itemHash({ project: projectKey, ref: item.id })}${ON_GRAPH}`);
+  /** Bring a view to an item: panned to on the graph, its month on the calendar, its card on the board. Brought back
+   *  first if the filters hide it, as a search hit is. */
+  const bringTo = (item: RoadmapItem, target: View) => {
     bringBack(item, target);
-    setView(target);
     if (target === "graph") setPanTo(item.id);
     if (target === "board" || target === "plan") setReveal({ ref: item.id, nonce: Date.now() });
     const span = spanBy(item, calendarDates);
     if (target === "calendar" && span !== null) setCalendarFocus({ date: span.start, nonce: Date.now() });
+  };
+  /** Show an item in a given view, from its pane's menu: here, or on the page of its own the host has for it. */
+  const showIn = (item: RoadmapItem, target: View) => {
+    setItemMenu(false);
+    if (openView !== undefined && target !== only && target !== "home" && target !== "plan") return openView(target, itemHash({ project: projectKey, ref: item.id }));
+    setView(target);
+    bringTo(item, target);
   };
   const goToItem = (item: RoadmapItem) => {
     bringBack(item, view);
@@ -1455,13 +1453,15 @@ export function App({
     if (place !== undefined) leavePlace(key, place, hiddenStatuses, { flash: true });
     window.location.hash = shownPageKey === null ? encodeURIComponent(key) : pageHash(key, { key: shownPageKey, route: page?.route ?? null });
   };
+  // One project is still something to switch to when the hash names another that is gone.
+  const nothingToSwitchTo = plan.projects.length === 0 || (plan.projects.length === 1 && project !== null);
   // On a wide screen the switcher is a menu of our own rather than the browser's list (a phone keeps that, for its own
   // picker and the screen reader), because it holds more than a choice of one: the projects to switch to, and below
   // them, checkboxes for the plans nested in this one to draw on its graph (`VIEW-63.2`). The pill says how many are
   // drawn ("+1"), so what the graph is showing is clear with the menu closed.
   const projectFab =
-    !narrow &&
-    (plan.projects.length <= 1 ? (
+    (!narrow || only !== undefined) &&
+    (nothingToSwitchTo ? (
       <span className="next-fab project-fab">{project?.name ?? "no project"}</span>
     ) : (
       <ProjectMenu
@@ -1476,10 +1476,20 @@ export function App({
       />
     ));
 
+  // With no menu to hold it, the gear floats: beside the switcher, or in the board's bottom right corner (the
+  // calendar has a button of its own).
+  const toggleSettings = () => (listShown === "view" ? setListShown(null) : openList("view"));
+  const settingsFab = only !== undefined && (
+    <button className="next-fab next-fab--icon" data-on={listShown === "view"} aria-label="Settings" title="Settings" onClick={toggleSettings}>
+      <GearIcon />
+    </button>
+  );
+
   return (
     // On a wide screen the toolbar is a sidebar down the left (VIEW-73), holding the agreed order and the context
     // sections too, so the canvas is left to the graph; a phone keeps the bar across the top.
-    <div className="app" data-sidebar={!narrow} data-embedded={embedded || undefined} data-page={shownPageKey ?? undefined}>
+    <div className="app" data-sidebar={!narrow} data-embedded={embedded || undefined} data-only={only} data-page={shownPageKey ?? undefined}>
+      {only === undefined && (
       <header className="topbar">
         <div className="topbar__title">
           {/* The switcher takes the title's place rather than sitting beside it, since both would be saying the
@@ -1488,8 +1498,9 @@ export function App({
           {/* The mark sits in the name's row rather than in a corner of its own spanning the subtitle too: on a phone
               the toolbar has no width to spare for a mark that tall. */}
           <span className="picker-wrap" title={project?.name ?? "no project"}>
-          {/* None in a side bar, which VS Code shows it beside already. */}
-          {!embedded && <Logo className="picker__logo" crop="icon" />}
+          <a className="picker__home" href={REPO_PAGE} target="_blank" rel="noreferrer" aria-label="Attraverso on GitHub" title="Attraverso on GitHub">
+            <Logo className="picker__logo" crop="icon" />
+          </a>
           {/* The name reads as a title, and shows it is a switcher only when hovered, with the plan file as a faint
               caption after it: "which file is this?" is occasional, so it gets a whisper rather than a line. Absent
               in cloud mode, where there is no file (OPS-11).
@@ -1508,7 +1519,7 @@ export function App({
                 <bdi>{file}</bdi>
               </span>
             );
-            if (plan.projects.length <= 1) {
+            if (nothingToSwitchTo) {
               return (
                 <span className="picker picker--static">
                   <strong className="picker__name">{project?.name ?? "no project"}</strong>
@@ -1578,14 +1589,13 @@ export function App({
             ))}
           </div>
           {narrow && searchButton}
-          {openGraph !== undefined && (
-            <button className="toolbtn" aria-label="Graph" title="Go to the graph's tab, or open it" onClick={() => openGraph()}>
-              <span className="toolbtn__main">
-                <GraphIcon />
-              </span>
-              <span className="toolbtn__sub">Graph</span>
-            </button>
-          )}
+          {embedded &&
+            TAB_VIEWS.map((target) => (
+              <button key={target} className="toolbtn" aria-label={sentence(target)} title={`Go to the ${target}'s tab, or open it`} onClick={() => openView?.(target)}>
+                <span className="toolbtn__main">{VIEW_ICONS[target]()}</span>
+                <span className="toolbtn__sub">{sentence(target)}</span>
+              </button>
+            ))}
           {/* Every setting behind one gear (VIEW-37, VIEW-73): on a phone the toolbar was most of the screen, so they
               live in one dialog, what is shown first and what is set rarely below it, as the wide screen's pane has
               them. How much the filters hide is the dialog's first line. */}
@@ -1648,6 +1658,7 @@ export function App({
           </>
         )}
       </header>
+      )}
 
       {/* The pane docks on a wide screen, in every view (see `.body .pane` in the styles): the view narrows
           beside it rather than hiding under it. The graph floated it until VIEW-76, which only helped a pane short
@@ -1734,7 +1745,8 @@ export function App({
           {view === "graph" && (project !== null || projectFab) && (
           <div className="fabs">
           {projectFab}
-          {narrow && (
+          {settingsFab}
+          {narrow && only === undefined && (
             <button
               className="next-fab"
               data-on={listShown === "next"}
@@ -1746,6 +1758,10 @@ export function App({
           )}
           </div>
           )}
+          {/* The board has the switcher in its corner, and with no project there is no board. */}
+          {view === "board" && project === null && projectFab && <div className="fabs">{projectFab}</div>}
+          {/* The board's corner is a small cell of its grid, with room for the switcher alone. */}
+          {view === "board" && settingsFab && <div className="fabs fabs--foot">{settingsFab}</div>}
           {view === "home" ? (
             project !== null &&
             viewNotice === null && (
@@ -1753,11 +1769,7 @@ export function App({
             )
           ) : view === "board" && project !== null ? (
             <Board
-              corner={
-                <>
-                  {projectFab}
-                </>
-              }
+              corner={projectFab}
               group={boardGroup}
               items={visibleItems}
               areas={areas}
@@ -1808,10 +1820,11 @@ export function App({
               onDates={setCalendarDates}
               // The calendar's own Next button only on a phone: a wide screen has it in the sidebar (VIEW-73).
               nextList={
-                !narrow
+                !narrow || only !== undefined
                   ? undefined
                   : { count: nextTiles.next.length, open: listShown === "next", toggle: () => (listShown === "next" ? setListShown(null) : openList("next")) }
               }
+              onSettings={only === undefined ? undefined : toggleSettings}
               selected={project && selectedId ? { project: project.key, ref: selectedId } : null}
               onSelect={selectInProject}
             />
@@ -1971,7 +1984,7 @@ export function App({
                   aria-label="Show this item in"
                   aria-haspopup="menu"
                   aria-expanded={itemMenu}
-                  title={embedded ? "Show it in the graph or plan" : "Show it in the graph, calendar, board or plan"}
+                  title={only === undefined ? "Show it in the graph, calendar, board or plan" : "Show it in the graph, calendar or board"}
                   onClick={() => setItemMenu((open) => !open)}
                 >
                   <MoreIcon />
@@ -2003,9 +2016,11 @@ export function App({
                           : "Add to Next"}
                       </button>
                     )}
-                    {(embedded ? SHOWN_IN_EMBEDDED : VIEWS).map((target) => {
+                    {(only === undefined ? VIEWS : TAB_VIEWS).map((target) => {
                       // Only a dated item (or a finished one, which dates itself) has a day to land on.
-                      const undated = target === "calendar" && spanBy(selected, calendarDates) === null;
+                      // A calendar on another page places items by a date setting of its own, which this page can't see.
+                      const calendarHere = openView === undefined || only === "calendar";
+                      const undated = target === "calendar" && calendarHere && spanBy(selected, calendarDates) === null;
                       return (
                         <button
                           key={target}
@@ -2039,7 +2054,7 @@ export function App({
               goToItem(item);
               setCameFrom({ area: areaShown });
             }}
-            onZoom={openGraph === undefined ? () => zoomToArea(areaShown) : undefined}
+            onZoom={openView === undefined || only === "graph" ? () => zoomToArea(areaShown) : undefined}
             onClose={() => setAreaShown(null)}
           />
         )}

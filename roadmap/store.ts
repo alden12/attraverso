@@ -410,10 +410,6 @@ export async function fetchPlan(): Promise<Plan> {
   };
 }
 
-/** Ends a link that wants its item on the graph, whichever view is open (`DIST-28.2`). A key or ref never holds a bare
- *  `?`, since `itemHash` encodes them. */
-export const ON_GRAPH = "?graph";
-
 /**
  * What the URL hash asks for: a project (`#spanish`), and optionally an item in it (`#spanish/GRAM-3`).
  *
@@ -422,13 +418,12 @@ export const ON_GRAPH = "?graph";
  * has to survive it - the URL is the one thing that does. It is also a link to an item, which `VIEW-4`
  * anticipated. A ref never contains a `/`, so the first one is the split.
  */
-export function parseHash(hash: string): { project: string | null; item: string | null; onGraph: boolean } {
-  const onGraph = hash.endsWith(ON_GRAPH);
-  const raw = decodeURIComponent((onGraph ? hash.slice(0, -ON_GRAPH.length) : hash).replace(/^#/, ""));
+export function parseHash(hash: string): { project: string | null; item: string | null } {
+  const raw = decodeURIComponent(hash.replace(/^#/, ""));
   const cut = raw.indexOf("/");
   const project = (cut === -1 ? raw : raw.slice(0, cut)) || null;
   const item = cut === -1 ? null : raw.slice(cut + 1) || null;
-  return { project, item, onGraph };
+  return { project, item };
 }
 
 /** The hash that opens an item: the inverse of `parseHash`. */

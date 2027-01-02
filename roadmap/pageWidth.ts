@@ -27,10 +27,16 @@ export const NARROW_PX = 640;
 const PHONE_PX = 600;
 
 /**
+ * The side bar's line: at or under it the logo and the buttons' labels go, to leave the project's name room. It moves
+ * with the number of buttons, and `embedded.css` repeats it as `data-upto-373`, so change the two together.
+ */
+const SIDE_BAR_LABELS_PX = 373;
+
+/**
  * Each line the stylesheet has a rule for, as the attribute set on `<html>` at or under it: `:root[data-upto-640]`
  * stands where `@media (max-width: 640px)` did, and `:root:not([data-upto-640])` for wider than that.
  */
-const LINES = [259, PHONE_PX, NARROW_PX] as const;
+const LINES = [SIDE_BAR_LABELS_PX, PHONE_PX, NARROW_PX] as const;
 export const uptoAttribute = (line: (typeof LINES)[number]): string => `data-upto-${line}`;
 
 export const pageWidth = (): number => {
